@@ -1,0 +1,62 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --sal: env(safe-area-inset-left, 0px);
+  --sar: env(safe-area-inset-right, 0px);
+
+  --bg-obsidian: #0c090a;
+  --bg-iron: #171315;
+  --border-iron: rgba(214, 180, 146, 0.2);
+  --crimson: #b91c1c;
+  --crimson-bright: #ef4444;
+  --bone: #f5efe6;
+  --ash: #a89f96;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-obsidian);
+  color: var(--bone);
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: none;
+}
+
+/* Solid dark iron surfaces — zero backdrop-filter over 60 FPS WebGL canvas */
+.iron-panel {
+  background: linear-gradient(160deg, rgba(28, 22, 24, 0.94) 0%, rgba(16, 12, 14, 0.96) 100%);
+  border: 1px solid var(--border-iron);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+
+.crimson-cta {
+  background: linear-gradient(180deg, #dc2626 0%, #991b1b 100%);
+  border: 1px solid rgba(254, 202, 202, 0.28);
+  box-shadow: 0 8px 24px rgba(153, 27, 27, 0.45);
+}
+
+.crimson-cta:hover {
+  background: linear-gradient(180deg, #ef4444 0%, #b91c1c 100%);
+}
+
+.crimson-cta:active {
+  transform: translateY(1px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

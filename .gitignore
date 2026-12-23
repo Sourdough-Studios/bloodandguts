@@ -1,0 +1,33 @@
+# Dependencies
+node_modules/
+app/node_modules/
+app/dist/
+
+# Capacitor / Xcode local artifacts (for future iOS target)
+app/ios/App/Pods/
+app/ios/App/build/
+*.ipa
+*.xcarchive
+*.p12
+*.p8
+*.mobileprovision
+
+# Env & secrets
+.env
+.env.local
+.env.*.local
+
+# Test & audit outputs
+app/test-results/
+app/playwright-report/
+coverage/
+.device-audit/
+app/.device-audit/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+
+# Python
+__pycache__/
+*.pyc
