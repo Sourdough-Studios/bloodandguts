@@ -1,12 +1,13 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { useGameStore } from '../store/gameStore';
 import { createMaterialLibrary } from './materialFactory';
 import { createArenaShowcase } from './models/arenaProps';
 
-const DEFAULT_YAW = 0.55;
-const DEFAULT_PITCH = 0.34;
-const DEFAULT_RADIUS = 5.4;
+const DEFAULT_YAW = 0.35;
+const DEFAULT_PITCH = 0.3;
+const DEFAULT_RADIUS = 5.3;
 const TARGET_Y = 1.05;
 
 export function SceneViewport() {
@@ -70,12 +71,19 @@ export function SceneViewport() {
     renderer.domElement.style.display = 'block';
     container.appendChild(renderer.domElement);
 
+    // Procedural PMREM environment so PBR metals (steel blade, bronze rivets, iron) gleam cleanly
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    scene.environment = envRT.texture;
+    scene.environmentIntensity = 0.55;
+    pmrem.dispose();
+
     // 3-point dramatic lighting rig (zero per-entity PointLights)
-    const hemiLight = new THREE.HemisphereLight(0x8899bb, 0x261412, 0.72);
+    const hemiLight = new THREE.HemisphereLight(0xaab8d6, 0x3b1d17, 1.05);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xffb478, 2.35);
-    keyLight.position.set(4.5, 6.8, 3.8);
+    const keyLight = new THREE.DirectionalLight(0xffbf86, 2.8);
+    keyLight.position.set(4.5, 6.8, 4.2);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(1024, 1024);
     keyLight.shadow.camera.near = 1;
@@ -87,8 +95,8 @@ export function SceneViewport() {
     keyLight.shadow.bias = -0.0005;
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0x5b7db8, 1.25);
-    rimLight.position.set(-5.2, 4.0, -4.6);
+    const rimLight = new THREE.DirectionalLight(0x6e95d6, 1.8);
+    rimLight.position.set(-5.2, 4.2, -4.6);
     scene.add(rimLight);
 
     const materials = createMaterialLibrary();
@@ -212,6 +220,7 @@ export function SceneViewport() {
       showcase.dispose();
       materials.dispose();
       materialsRef.current = null;
+      envRT.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);

@@ -219,10 +219,10 @@ export function createArenaShowcase(materials: MaterialLibrary): ArenaShowcaseRi
   sword.rotation.set(0.06, 0.35, Math.PI + 0.05);
   root.add(sword);
 
-  // Spiked war shield leaning against the plinth
+  // Spiked war shield resting cleanly atop the upper plinth tier inside the altar ring
   const shield = createWarShield(materials);
-  shield.position.set(0.76, 0.94, 0.52);
-  shield.rotation.set(-0.34, -0.52, 0.08);
+  shield.position.set(0.54, 1.18, 0.36);
+  shield.rotation.set(-0.28, -0.45, 0.06);
   root.add(shield);
 
   // Flanking forged-iron braziers
