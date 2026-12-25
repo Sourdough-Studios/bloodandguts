@@ -1,0 +1,351 @@
+import React, { useEffect, useState } from 'react';
+import {
+  ChevronRight,
+  Coins,
+  Crown,
+  Home,
+  RotateCcw,
+  Shield,
+  ShoppingBag,
+  Skull,
+  Sparkles,
+  Trophy,
+} from 'lucide-react';
+import { soundEngine } from '../audio/soundEngine';
+import { POTIONS, TIERS, WEAPONS } from '../game/catalog';
+import type { PotionId } from '../game/types';
+import { useGameStore } from '../store/gameStore';
+
+export interface BattleOverlaysProps {
+  onNextRound?: () => void;
+  onRematch?: () => void;
+  onOpenArmory?: () => void;
+  onReturnToTitle?: () => void;
+}
+
+export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
+  onNextRound,
+  onRematch,
+  onOpenArmory,
+  onReturnToTitle,
+}) => {
+  const banners = useGameStore((s) => s.banners);
+  const pruneBanners = useGameStore((s) => s.pruneBanners);
+  const matchHud = useGameStore((s) => s.matchHud);
+  const matchNonce = useGameStore((s) => s.matchNonce);
+  const tournament = useGameStore((s) => s.tournament);
+  const lastPrize = useGameStore((s) => s.lastPrize);
+  const muted = useGameStore((s) => s.muted);
+
+  const nextTournamentRound = useGameStore((s) => s.nextTournamentRound);
+  const rematch = useGameStore((s) => s.rematch);
+  const openArmory = useGameStore((s) => s.openArmory);
+  const returnToTitle = useGameStore((s) => s.returnToTitle);
+
+  const [endModalReady, setEndModalReady] = useState(false);
+
+  const isMatchEnded = matchHud?.phase === 'ended' && matchHud.outcome !== null;
+
+  useEffect(() => {
+    if (!isMatchEnded) {
+      setEndModalReady(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setEndModalReady(true);
+    }, 1350);
+    return () => window.clearTimeout(timer);
+  }, [isMatchEnded, matchNonce]);
+
+  useEffect(() => {
+    if (banners.length === 0) return;
+    const timer = window.setInterval(() => {
+      pruneBanners(Date.now());
+    }, 200);
+    return () => window.clearInterval(timer);
+  }, [banners.length, pruneBanners]);
+
+  const playClick = () => {
+    if (!muted) soundEngine.playUiClick();
+  };
+
+  const activeBanner = banners.length > 0 ? banners[banners.length - 1] : null;
+  const showEndModal = isMatchEnded && endModalReady;
+  const isVictory = matchHud?.outcome === 'victory';
+  const canAdvanceTournament =
+    isVictory &&
+    matchHud?.mode === 'tournament' &&
+    tournament !== null &&
+    !tournament.completed;
+
+  return (
+    <>
+      {/* Dramatic Full-Width Callout Banners ("BLOOD AND GUTS, GO!", "<WEAPON> KO!", "LAVA RISE BLOCKED!") */}
+      {activeBanner && !showEndModal && (
+        <div
+          className="pointer-events-none fixed inset-x-0 top-1/4 z-30 flex flex-col items-center px-4 text-center"
+          role="status"
+          aria-live="assertive"
+        >
+          {activeBanner.kind === 'start' && (
+            <div className="rounded-2xl border-2 border-amber-400 bg-[#1a090c]/95 px-6 py-4 shadow-2xl sm:px-10 sm:py-5">
+              <div className="text-2xl font-black uppercase tracking-[0.16em] text-amber-300 sm:text-4xl">
+                {activeBanner.text}
+              </div>
+              {activeBanner.subtext && (
+                <div className="mt-1 text-xs font-extrabold uppercase tracking-[0.2em] text-red-200 sm:text-sm">
+                  {activeBanner.subtext}
+                </div>
+              )}
+            </div>
+          )}
+
+          {activeBanner.kind === 'ko' && (
+            <div className="rounded-2xl border-2 border-red-500 bg-[#1f070a]/95 px-6 py-3.5 shadow-2xl sm:px-9">
+              <div className="flex items-center justify-center gap-2 text-2xl font-black uppercase tracking-[0.14em] text-white sm:text-4xl">
+                <Skull className="h-7 w-7 text-red-400 sm:h-9 sm:w-9" />
+                <span>{activeBanner.text}</span>
+              </div>
+              {activeBanner.subtext && (
+                <div className="mt-0.5 text-xs font-bold uppercase tracking-widest text-red-300">
+                  {activeBanner.subtext}
+                </div>
+              )}
+            </div>
+          )}
+
+          {activeBanner.kind === 'counter' && (
+            <div className="rounded-2xl border-2 border-sky-400 bg-[#0b1b29]/95 px-6 py-3 shadow-2xl">
+              <div className="flex items-center justify-center gap-2 text-xl font-black uppercase tracking-[0.14em] text-sky-200 sm:text-3xl">
+                <Shield className="h-6 w-6 text-sky-300" />
+                <span>{activeBanner.text}</span>
+              </div>
+              {activeBanner.subtext && (
+                <div className="mt-0.5 text-xs font-bold text-sky-100/85">
+                  {activeBanner.subtext}
+                </div>
+              )}
+            </div>
+          )}
+
+          {activeBanner.kind === 'info' && (
+            <div className="iron-panel rounded-xl px-5 py-2.5 text-base font-black uppercase tracking-wider text-amber-200">
+              {activeBanner.text}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Victory / Defeat / Tournament Bracket Summary Modal */}
+      {showEndModal && matchHud && (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-[#090607]/85 p-3"
+          style={{
+            paddingTop: 'max(0.75rem, var(--sat))',
+            paddingBottom: 'max(0.75rem, var(--sab))',
+            paddingLeft: 'max(0.75rem, var(--sal))',
+            paddingRight: 'max(0.75rem, var(--sar))',
+          }}
+          role="dialog"
+          aria-modal="true"
+          aria-label={isVictory ? 'Victory Summary' : 'Defeat Summary'}
+        >
+          <div className="iron-panel flex max-h-[90vh] w-full max-w-lg flex-col overflow-y-auto rounded-2xl border border-amber-400/40 p-5">
+            {/* Outcome Header */}
+            <div className="text-center">
+              <div
+                className={`mx-auto mb-2 flex h-14 w-14 items-center justify-center rounded-2xl border ${
+                  isVictory
+                    ? 'border-amber-300/60 bg-gradient-to-b from-amber-500/30 to-amber-900/40 text-amber-300'
+                    : 'border-red-500/60 bg-gradient-to-b from-red-600/30 to-red-950/60 text-red-400'
+                }`}
+              >
+                {isVictory ? <Trophy className="h-7 w-7" /> : <Skull className="h-7 w-7" />}
+              </div>
+
+              <h2
+                className={`text-3xl font-black uppercase tracking-[0.18em] ${
+                  isVictory ? 'text-amber-300' : 'text-red-400'
+                }`}
+              >
+                {isVictory ? 'Victory!' : 'Defeat'}
+              </h2>
+
+              {matchHud.wonWithAcer && (
+                <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-950/80 px-3 py-0.5 text-xs font-extrabold text-amber-200">
+                  <Crown className="h-3.5 w-3.5 text-amber-400" />
+                  Last One Standing with Acer (Creator)!
+                </div>
+              )}
+
+              {matchHud.winnerNames.length > 0 && (
+                <p className="mt-1.5 text-xs font-bold uppercase tracking-wider text-[#c7bdb3]">
+                  Winner: {matchHud.winnerNames.join(' & ')}
+                </p>
+              )}
+            </div>
+
+            {/* Prize Drops */}
+            {isVictory && lastPrize && (
+              <div className="mt-4 rounded-xl border border-amber-400/30 bg-[#1a1410] p-3.5">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-amber-300">
+                    <Sparkles className="h-4 w-4" />
+                    Battle Rewards
+                  </span>
+                  <span className="flex items-center gap-1 rounded-lg bg-amber-500/20 px-2.5 py-0.5 text-xs font-black text-amber-200">
+                    <Coins className="h-3.5 w-3.5 text-amber-400" />+{lastPrize.hydrobucks} HB
+                  </span>
+                </div>
+
+                <p className="text-xs font-semibold text-[#f5efe6]">{lastPrize.headline}</p>
+
+                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  {lastPrize.unlockedArmors.map((tierId) => {
+                    const tier = TIERS[tierId];
+                    return (
+                      <span
+                        key={tierId}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-[#261d12] px-2.5 py-1 text-xs font-extrabold text-amber-200"
+                      >
+                        <span
+                          className="h-2.5 w-2.5 rounded-full"
+                          style={{ backgroundColor: tier.material.primaryHex }}
+                        />
+                        {tier.name} Armor {tier.winOnly ? '(* Win Only!)' : ''}
+                      </span>
+                    );
+                  })}
+
+                  {lastPrize.unlockedWeapons.map((weaponId) => {
+                    const weapon = WEAPONS[weaponId];
+                    return (
+                      <span
+                        key={weaponId}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-[#261d12] px-2.5 py-1 text-xs font-extrabold text-amber-200"
+                      >
+                        <Trophy className="h-3 w-3 text-amber-400" />
+                        {weapon.displayName} {weapon.winOnly ? '(* Win Only!)' : ''}
+                      </span>
+                    );
+                  })}
+
+                  {Object.entries(lastPrize.potions).map(([pid, count]) => {
+                    if (!count) return null;
+                    const pot = POTIONS[pid as PotionId];
+                    return (
+                      <span
+                        key={pid}
+                        className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#191418] px-2 py-1 text-[11px] font-bold text-[#e2d8ce]"
+                      >
+                        <span
+                          className="h-2 w-2 rounded-full"
+                          style={{ backgroundColor: pot.colorHex }}
+                        />
+                        +{count} {pot.shortName}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Tournament Bracket Summary */}
+            {matchHud.mode === 'tournament' && tournament && (
+              <div className="mt-3 rounded-xl border border-white/10 bg-[#151013] p-3">
+                <div className="mb-2 flex items-center justify-between text-xs font-black uppercase tracking-wider text-amber-300">
+                  <span>8-Fighter Tournament Bracket</span>
+                  <span>
+                    {tournament.completed
+                      ? tournament.championName
+                        ? `Champion: ${tournament.championName}`
+                        : 'Eliminated'
+                      : `Next: ${tournament.roundName}`}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                  {tournament.participants.map((p) => (
+                    <div
+                      key={p.id}
+                      className={`flex items-center justify-between rounded-lg border px-2 py-1 ${
+                        p.eliminated
+                          ? 'border-white/5 bg-[#110d0f] text-[#756b65] line-through'
+                          : p.isPlayer
+                            ? 'border-amber-400/60 bg-[#261b12] font-extrabold text-amber-200'
+                            : 'border-white/15 bg-[#1b1518] text-[#e5dcd3]'
+                      }`}
+                    >
+                      <span className="truncate">{p.displayName}</span>
+                      <span className="ml-1 shrink-0 text-[10px]">
+                        {p.eliminated ? 'KO' : p.isPlayer ? 'YOU' : 'IN'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Action Buttons */}
+            <div className="mt-5 flex flex-col gap-2">
+              {canAdvanceTournament ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playClick();
+                    if (onNextRound) onNextRound();
+                    else nextTournamentRound();
+                  }}
+                  className="crimson-cta flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl text-sm font-black uppercase tracking-widest text-white"
+                >
+                  <span>Next Tournament Round</span>
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playClick();
+                    if (onRematch) onRematch();
+                    else rematch();
+                  }}
+                  className="crimson-cta flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl text-sm font-black uppercase tracking-widest text-white"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  <span>Rematch</span>
+                </button>
+              )}
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playClick();
+                    if (onOpenArmory) onOpenArmory();
+                    else openArmory();
+                  }}
+                  className="flex min-h-[46px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-amber-400/45 bg-[#231a14] text-xs font-extrabold uppercase tracking-wider text-amber-200 hover:border-amber-300"
+                >
+                  <ShoppingBag className="h-4 w-4" />
+                  Armory
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    playClick();
+                    if (onReturnToTitle) onReturnToTitle();
+                    else returnToTitle();
+                  }}
+                  className="flex min-h-[46px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-[#1b1518] text-xs font-extrabold uppercase tracking-wider text-[#e5dcd3] hover:border-white/35"
+                >
+                  <Home className="h-4 w-4" />
+                  Title
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+};

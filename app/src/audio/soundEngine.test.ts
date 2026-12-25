@@ -1,0 +1,335 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createSoundEngine, soundEngine } from './soundEngine';
+
+function createMockAudioParam(initialValue = 0) {
+  return {
+    value: initialValue,
+    setValueAtTime: vi.fn(),
+    linearRampToValueAtTime: vi.fn(),
+    exponentialRampToValueAtTime: vi.fn(),
+    setTargetAtTime: vi.fn(),
+  };
+}
+
+function createMockAudioContext(initialState: AudioContextState = 'running') {
+  const makeOscillator = () => ({
+    type: 'sine' as OscillatorType,
+    frequency: createMockAudioParam(440),
+    detune: createMockAudioParam(0),
+    connect: vi.fn(),
+    start: vi.fn(),
+    stop: vi.fn(),
+  });
+
+  const makeBufferSource = () => ({
+    buffer: null as AudioBuffer | null,
+    connect: vi.fn(),
+    start: vi.fn(),
+    stop: vi.fn(),
+  });
+
+  const makeGain = () => ({
+    gain: createMockAudioParam(1),
+    connect: vi.fn(),
+  });
+
+  const makeFilter = () => ({
+    type: 'lowpass' as BiquadFilterType,
+    frequency: createMockAudioParam(1000),
+    Q: createMockAudioParam(1),
+    connect: vi.fn(),
+  });
+
+  const makeCompressor = () => ({
+    threshold: createMockAudioParam(-24),
+    knee: createMockAudioParam(30),
+    ratio: createMockAudioParam(12),
+    attack: createMockAudioParam(0.003),
+    release: createMockAudioParam(0.25),
+    connect: vi.fn(),
+  });
+
+  const oscillators: Array<ReturnType<typeof makeOscillator>> = [];
+  const bufferSources: Array<ReturnType<typeof makeBufferSource>> = [];
+  const gains: Array<ReturnType<typeof makeGain>> = [];
+  const filters: Array<ReturnType<typeof makeFilter>> = [];
+  const compressors: Array<ReturnType<typeof makeCompressor>> = [];
+
+  const ctx = {
+    state: initialState,
+    currentTime: 1.5,
+    sampleRate: 44100,
+    destination: { id: 'mock-destination' },
+    resume: vi.fn(() => {
+      ctx.state = 'running';
+      return Promise.resolve();
+    }),
+    close: vi.fn(() => Promise.resolve()),
+    createOscillator: vi.fn(() => {
+      const node = makeOscillator();
+      oscillators.push(node);
+      return node;
+    }),
+    createBufferSource: vi.fn(() => {
+      const node = makeBufferSource();
+      bufferSources.push(node);
+      return node;
+    }),
+    createGain: vi.fn(() => {
+      const node = makeGain();
+      gains.push(node);
+      return node;
+    }),
+    createBiquadFilter: vi.fn(() => {
+      const node = makeFilter();
+      filters.push(node);
+      return node;
+    }),
+    createDynamicsCompressor: vi.fn(() => {
+      const node = makeCompressor();
+      compressors.push(node);
+      return node;
+    }),
+    createBuffer: vi.fn((_channels: number, length: number) => {
+      const channelData = new Float32Array(length);
+      return {
+        length,
+        getChannelData: vi.fn(() => channelData),
+      };
+    }),
+    _nodes: { oscillators, bufferSources, gains, filters, compressors },
+  };
+
+  return ctx;
+}
+
+describe('soundEngine', () => {
+  const originalAudioContext = (globalThis as Record<string, unknown>).AudioContext;
+  const originalWebkitAudioContext = (globalThis as Record<string, unknown>).webkitAudioContext;
+
+  beforeEach(() => {
+    delete (globalThis as Record<string, unknown>).AudioContext;
+    delete (globalThis as Record<string, unknown>).webkitAudioContext;
+  });
+
+  afterEach(() => {
+    if (originalAudioContext !== undefined) {
+      (globalThis as Record<string, unknown>).AudioContext = originalAudioContext;
+    } else {
+      delete (globalThis as Record<string, unknown>).AudioContext;
+    }
+    if (originalWebkitAudioContext !== undefined) {
+      (globalThis as Record<string, unknown>).webkitAudioContext = originalWebkitAudioContext;
+    } else {
+      delete (globalThis as Record<string, unknown>).webkitAudioContext;
+    }
+    vi.restoreAllMocks();
+  });
+
+  it('falls back safely when AudioContext is unavailable (jsdom / SSR)', () => {
+    const engine = createSoundEngine({ autoAttachUnlockListeners: false });
+
+    expect(engine.isMuted()).toBe(false);
+    expect(() => {
+      engine.unlock();
+      engine.playBattleStart();
+      engine.playWeaponAttack('sword');
+      engine.playWeaponAttack('shurikens');
+      engine.playDash();
+      engine.playHit();
+      engine.playHit(true);
+      engine.playExplosion();
+      engine.playSpecialCast('lava_rise');
+      engine.playSpecialWarning();
+      engine.playPotionDrink();
+      engine.playPotionCounter();
+      engine.playKO();
+      engine.playVictory();
+      engine.playDefeat();
+      engine.playUiClick();
+      engine.playPurchase();
+      engine.setMuted(true);
+      engine.setMuted(false);
+      engine.dispose();
+    }).not.toThrow();
+  });
+
+  it('exports a singleton soundEngine with the full expected API', () => {
+    expect(typeof soundEngine.unlock).toBe('function');
+    expect(typeof soundEngine.setMuted).toBe('function');
+    expect(typeof soundEngine.isMuted).toBe('function');
+    expect(typeof soundEngine.playBattleStart).toBe('function');
+    expect(typeof soundEngine.playWeaponAttack).toBe('function');
+    expect(typeof soundEngine.playDash).toBe('function');
+    expect(typeof soundEngine.playHit).toBe('function');
+    expect(typeof soundEngine.playExplosion).toBe('function');
+    expect(typeof soundEngine.playSpecialCast).toBe('function');
+    expect(typeof soundEngine.playSpecialWarning).toBe('function');
+    expect(typeof soundEngine.playPotionDrink).toBe('function');
+    expect(typeof soundEngine.playPotionCounter).toBe('function');
+    expect(typeof soundEngine.playKO).toBe('function');
+    expect(typeof soundEngine.playVictory).toBe('function');
+    expect(typeof soundEngine.playDefeat).toBe('function');
+    expect(typeof soundEngine.playUiClick).toBe('function');
+    expect(typeof soundEngine.playPurchase).toBe('function');
+  });
+
+  it('toggles mute state and prevents audio playback while muted', () => {
+    const mockCtx = createMockAudioContext('running');
+    (globalThis as Record<string, unknown>).AudioContext = vi.fn(() => mockCtx);
+
+    const engine = createSoundEngine({ autoAttachUnlockListeners: false });
+    engine.unlock();
+
+    expect(engine.isMuted()).toBe(false);
+    expect(mockCtx._nodes.gains.length).toBe(1);
+    expect(mockCtx._nodes.compressors.length).toBe(1);
+    // Master Gain -> DynamicsCompressor -> destination
+    expect(mockCtx._nodes.gains[0].connect).toHaveBeenCalledWith(mockCtx._nodes.compressors[0]);
+    expect(mockCtx._nodes.compressors[0].connect).toHaveBeenCalledWith(mockCtx.destination);
+
+    engine.setMuted(true);
+    expect(engine.isMuted()).toBe(true);
+    expect(mockCtx._nodes.gains[0].gain.setTargetAtTime).toHaveBeenCalledWith(
+      0,
+      mockCtx.currentTime,
+      0.01
+    );
+
+    const oscCountBefore = mockCtx._nodes.oscillators.length;
+    engine.playBattleStart();
+    engine.playKO();
+    engine.playDash();
+    engine.playPotionDrink();
+    engine.playUiClick();
+    expect(mockCtx._nodes.oscillators.length).toBe(oscCountBefore);
+
+    engine.setMuted(false);
+    expect(engine.isMuted()).toBe(false);
+    engine.playUiClick();
+    expect(mockCtx._nodes.oscillators.length).toBeGreaterThan(oscCountBefore);
+
+    engine.dispose();
+  });
+
+  it('auto-unlocks suspended AudioContext on first user interaction', () => {
+    const mockCtx = createMockAudioContext('suspended');
+    (globalThis as Record<string, unknown>).AudioContext = vi.fn(() => mockCtx);
+
+    const engine = createSoundEngine({ autoAttachUnlockListeners: true });
+    window.dispatchEvent(new Event('pointerdown'));
+
+    expect(mockCtx.resume).toHaveBeenCalledTimes(1);
+    expect(mockCtx.state).toBe('running');
+
+    engine.dispose();
+  });
+
+  it('micro-throttles simultaneous FFA combat triggers within the cooldown window', () => {
+    const mockCtx = createMockAudioContext('running');
+    (globalThis as Record<string, unknown>).AudioContext = vi.fn(() => mockCtx);
+
+    const engine = createSoundEngine({ autoAttachUnlockListeners: false });
+
+    engine.playHit(false);
+    const afterFirst = mockCtx._nodes.oscillators.length;
+    expect(afterFirst).toBeGreaterThan(0);
+
+    // Same timestamp (0ms delta) should be throttled
+    engine.playHit(false);
+    expect(mockCtx._nodes.oscillators.length).toBe(afterFirst);
+
+    // Advancing past 32ms window allows next hit through
+    mockCtx.currentTime += 0.05;
+    engine.playHit(true);
+    expect(mockCtx._nodes.oscillators.length).toBeGreaterThan(afterFirst);
+
+    engine.dispose();
+  });
+
+  it('synthesizes every SFX method, all 10 weapons, and all 3 special abilities cleanly', () => {
+    const mockCtx = createMockAudioContext('running');
+    (globalThis as Record<string, unknown>).AudioContext = vi.fn(() => mockCtx);
+
+    const engine = createSoundEngine({ autoAttachUnlockListeners: false });
+
+    const weapons = [
+      'sword',
+      'dagger',
+      'spear',
+      'axe',
+      'bow',
+      'crossbow',
+      'grenade',
+      'grenade_launcher',
+      'trident',
+      'shurikens',
+      'unknown_weapon_fallback',
+    ];
+
+    for (const weapon of weapons) {
+      mockCtx.currentTime += 0.1;
+      const before =
+        mockCtx._nodes.oscillators.length + mockCtx._nodes.bufferSources.length;
+      engine.playWeaponAttack(weapon);
+      const after =
+        mockCtx._nodes.oscillators.length + mockCtx._nodes.bufferSources.length;
+      expect(after, `weapon "${weapon}" should schedule audio nodes`).toBeGreaterThan(before);
+    }
+
+    const specials = ['lava_rise', 'gold_shot', 'air_burn', 'unknown_special_fallback'];
+    for (const ability of specials) {
+      mockCtx.currentTime += 0.1;
+      const before =
+        mockCtx._nodes.oscillators.length + mockCtx._nodes.bufferSources.length;
+      engine.playSpecialCast(ability);
+      const after =
+        mockCtx._nodes.oscillators.length + mockCtx._nodes.bufferSources.length;
+      expect(after, `special "${ability}" should schedule audio nodes`).toBeGreaterThan(before);
+    }
+
+    const sfxCalls: Array<[string, () => void]> = [
+      ['playBattleStart', () => engine.playBattleStart()],
+      ['playDash', () => engine.playDash()],
+      ['playHit(false)', () => engine.playHit(false)],
+      ['playHit(true)', () => engine.playHit(true)],
+      ['playExplosion', () => engine.playExplosion()],
+      ['playSpecialWarning', () => engine.playSpecialWarning()],
+      ['playPotionDrink', () => engine.playPotionDrink()],
+      ['playPotionCounter', () => engine.playPotionCounter()],
+      ['playKO', () => engine.playKO()],
+      ['playVictory', () => engine.playVictory()],
+      ['playDefeat', () => engine.playDefeat()],
+      ['playUiClick', () => engine.playUiClick()],
+      ['playPurchase', () => engine.playPurchase()],
+    ];
+
+    for (const [label, fn] of sfxCalls) {
+      mockCtx.currentTime += 0.1;
+      const before =
+        mockCtx._nodes.oscillators.length + mockCtx._nodes.bufferSources.length;
+      fn();
+      const after =
+        mockCtx._nodes.oscillators.length + mockCtx._nodes.bufferSources.length;
+      expect(after, `${label} should schedule audio nodes`).toBeGreaterThan(before);
+    }
+
+    // Verify zero raw unfiltered square waves remain
+    expect(mockCtx._nodes.oscillators.filter((o) => o.type === 'square').length).toBe(0);
+
+    // Verify all scheduled oscillators and noise sources were started and stopped
+    expect(mockCtx._nodes.oscillators.length).toBeGreaterThan(50);
+    for (const osc of mockCtx._nodes.oscillators) {
+      expect(osc.start).toHaveBeenCalledTimes(1);
+      expect(osc.stop).toHaveBeenCalledTimes(1);
+    }
+    expect(mockCtx._nodes.bufferSources.length).toBeGreaterThan(20);
+    for (const src of mockCtx._nodes.bufferSources) {
+      expect(src.start).toHaveBeenCalledTimes(1);
+      expect(src.stop).toHaveBeenCalledTimes(1);
+    }
+
+    engine.dispose();
+    expect(mockCtx.close).toHaveBeenCalledTimes(1);
+  });
+});

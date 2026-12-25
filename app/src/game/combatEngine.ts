@@ -1,0 +1,1261 @@
+import {
+  ARENA_RADIUS,
+  BATTLE_START_CALLOUT,
+  POTION_ORDER,
+  SPECIAL_ABILITIES,
+  SPECIAL_ABILITY_ORDER,
+  STARTER_WEAPONS,
+  TIER_ORDER,
+  TIERS,
+  WEAPONS,
+  getMaxHitsForPosition,
+  getWeaponDisplayName,
+} from './catalog';
+import type {
+  ActiveSpecialCast,
+  CombatEvent,
+  CombatMode,
+  FighterState,
+  IncomingSpecialAlert,
+  MatchState,
+  PlayerInput,
+  PotionId,
+  PowerPosition,
+  PrizeDrop,
+  ProfileState,
+  ProjectileState,
+  SpecialAbilityId,
+  TierId,
+  TournamentBracketState,
+  TournamentEntry,
+  WeaponId,
+} from './types';
+
+export const PLAYER_TEAM_ID = 'player_team';
+export const INTRO_DURATION_SECONDS = 1.6;
+export const BASE_MOVE_SPEED = 7.6;
+export const DASH_SPEED = 22;
+export const DASH_DURATION = 0.22;
+export const DASH_COOLDOWN = 1.75;
+export const COUNTER_POTION_WINDOW = 1.85;
+export const FIGHTER_HIT_RADIUS = 1.05;
+
+let uidCounter = 1;
+function nextUid(prefix: string): string {
+  uidCounter += 1;
+  return `${prefix}_${uidCounter}`;
+}
+
+export interface CreateMatchOptions {
+  mode: CombatMode;
+  profile: ProfileState;
+  allyAcer?: boolean;
+  tournamentRound?: 1 | 2 | 3;
+  tournamentOpponent?: TournamentEntry | null;
+  rng?: () => number;
+}
+
+function pickRandom<T>(items: readonly T[], rng: () => number): T {
+  const index = Math.min(items.length - 1, Math.floor(rng() * items.length));
+  return items[index];
+}
+
+function shuffleCopy<T>(items: readonly T[], rng: () => number): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
+  }
+  return arr;
+}
+
+function normalizeAngle(angle: number): number {
+  let a = angle;
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+function clampToArena(x: number, z: number, radius = ARENA_RADIUS - 1.1): { x: number; z: number } {
+  const distSq = x * x + z * z;
+  if (distSq <= radius * radius) return { x, z };
+  const dist = Math.sqrt(distSq);
+  return { x: (x / dist) * radius, z: (z / dist) * radius };
+}
+
+function createFighter(params: {
+  id: string;
+  isPlayer: boolean;
+  isAllyAcer?: boolean;
+  isBoss?: boolean;
+  teamId: string;
+  weaponId: WeaponId;
+  weaponTier: TierId;
+  armorTier: TierId;
+  specialAbility: SpecialAbilityId;
+  positionRank: PowerPosition;
+  x: number;
+  z: number;
+  facingAngle: number;
+  potions: Record<PotionId, number>;
+  infinitePotions?: boolean;
+}): FighterState {
+  const maxHits = getMaxHitsForPosition(params.positionRank);
+  return {
+    id: params.id,
+    isPlayer: params.isPlayer,
+    isAllyAcer: Boolean(params.isAllyAcer),
+    isBoss: Boolean(params.isBoss),
+    teamId: params.teamId,
+    displayName: getWeaponDisplayName(params.weaponId),
+    weaponId: params.weaponId,
+    weaponTier: params.weaponTier,
+    armorTier: params.armorTier,
+    specialAbility: params.specialAbility,
+    positionRank: params.positionRank,
+    hitsRemaining: maxHits,
+    maxHits,
+    alive: true,
+    x: params.x,
+    z: params.z,
+    vx: 0,
+    vz: 0,
+    facingAngle: params.facingAngle,
+    action: 'idle',
+    actionTimer: 0,
+    attackCooldown: 0,
+    dashCooldown: 0,
+    specialCooldown: params.isPlayer ? 0 : 4.2,
+    hitFlashTimer: 0,
+    activeCounterPotion: null,
+    activeCounterTimer: 0,
+    potions: { ...params.potions },
+    infinitePotions: Boolean(params.infinitePotions),
+    koCount: 0,
+  };
+}
+
+function createAcerAllyFighter(x: number, z: number): FighterState {
+  return createFighter({
+    id: 'ally_acer',
+    isPlayer: false,
+    isAllyAcer: true,
+    teamId: PLAYER_TEAM_ID,
+    weaponId: 'shurikens',
+    weaponTier: 'golden_crown',
+    armorTier: 'golden_crown',
+    specialAbility: 'gold_shot',
+    positionRank: 'creator',
+    x,
+    z,
+    facingAngle: 0,
+    potions: {
+      flame_resistance_potion: 99,
+      water_bottle: 99,
+      gold_resistance_potion: 99,
+    },
+    infinitePotions: true,
+  });
+}
+
+const AI_WEAPONS: readonly WeaponId[] = [
+  'sword',
+  'dagger',
+  'spear',
+  'axe',
+  'bow',
+  'crossbow',
+  'grenade',
+  'grenade_launcher',
+];
+
+export function createTournamentBracket(
+  profile: ProfileState,
+  rng: () => number = Math.random,
+): TournamentBracketState {
+  const playerEntry: TournamentEntry = {
+    id: 'player',
+    isPlayer: true,
+    displayName: getWeaponDisplayName(profile.equippedWeapon),
+    weaponId: profile.equippedWeapon,
+    weaponTier: profile.equippedWeaponTier,
+    armorTier: profile.equippedArmor,
+    specialAbility: profile.equippedSpecial,
+    positionRank: profile.position,
+    eliminated: false,
+  };
+
+  const rivalTiers: TierId[] = [
+    'emerald',
+    'gold',
+    'flame',
+    'electric',
+    'amber',
+    'obsidian',
+    'god',
+  ];
+
+  const rivalWeaponPool = shuffleCopy(
+    AI_WEAPONS.filter((w) => w !== profile.equippedWeapon),
+    rng,
+  );
+
+  const rivals: TournamentEntry[] = rivalTiers.map((tier, idx) => {
+    const weaponId = rivalWeaponPool[idx % rivalWeaponPool.length];
+    const specialAbility = SPECIAL_ABILITY_ORDER[idx % SPECIAL_ABILITY_ORDER.length];
+    const positionRank: PowerPosition = idx === 6 ? 'admin' : 'normal';
+    return {
+      id: `tourney_ai_${idx + 1}`,
+      isPlayer: false,
+      displayName: getWeaponDisplayName(weaponId),
+      weaponId,
+      weaponTier: tier,
+      armorTier: tier,
+      specialAbility,
+      positionRank,
+      eliminated: false,
+    };
+  });
+
+  const participants = [playerEntry, ...rivals];
+  return {
+    round: 1,
+    roundName: 'Quarterfinal',
+    participants,
+    currentOpponentId: rivals[0].id,
+    championName: null,
+    completed: false,
+  };
+}
+
+export function advanceTournamentBracket(
+  bracket: TournamentBracketState,
+  playerWon: boolean,
+): TournamentBracketState {
+  const participants = bracket.participants.map((p) => ({ ...p }));
+  const player = participants.find((p) => p.isPlayer);
+  const opponent = participants.find((p) => p.id === bracket.currentOpponentId);
+
+  if (!playerWon) {
+    if (player) player.eliminated = true;
+    return {
+      ...bracket,
+      participants,
+      currentOpponentId: null,
+      championName: opponent?.displayName ?? 'Rival',
+      completed: true,
+    };
+  }
+
+  if (opponent) {
+    opponent.eliminated = true;
+  }
+
+  // Eliminate half of the remaining AI bracket peers to simulate the other side of the 8-fighter bracket.
+  const aliveAi = participants.filter((p) => !p.isPlayer && !p.eliminated);
+  if (bracket.round === 1) {
+    // 6 remaining AI -> keep 3 (1 semifinal opponent + 2 for the other semifinal)
+    for (let i = 0; i < aliveAi.length; i += 2) {
+      if (aliveAi.length - Math.ceil((i + 1) / 2) >= 3) {
+        aliveAi[i].eliminated = true;
+      }
+    }
+    const nextOpp = participants.find((p) => !p.isPlayer && !p.eliminated) ?? null;
+    return {
+      round: 2,
+      roundName: 'Semifinal',
+      participants,
+      currentOpponentId: nextOpp?.id ?? null,
+      championName: null,
+      completed: false,
+    };
+  }
+
+  if (bracket.round === 2) {
+    // Keep only the strongest remaining AI for the Grand Final
+    const remainingAi = participants.filter((p) => !p.isPlayer && !p.eliminated);
+    for (let i = 0; i < remainingAi.length - 1; i += 1) {
+      remainingAi[i].eliminated = true;
+    }
+    const finalist = participants.find((p) => !p.isPlayer && !p.eliminated) ?? null;
+    return {
+      round: 3,
+      roundName: 'Grand Final',
+      participants,
+      currentOpponentId: finalist?.id ?? null,
+      championName: null,
+      completed: false,
+    };
+  }
+
+  // Round 3 Grand Final won!
+  return {
+    round: 3,
+    roundName: 'Grand Final',
+    participants,
+    currentOpponentId: null,
+    championName: player?.displayName ?? 'Champion',
+    completed: true,
+  };
+}
+
+export function createMatch(options: CreateMatchOptions): MatchState {
+  const rng = options.rng ?? Math.random;
+  const { mode, profile } = options;
+  const allyAcer = Boolean(options.allyAcer) && profile.id !== 'acer_creator';
+
+  const fighters: FighterState[] = [];
+
+  // Spawn Player at south side facing north (0 rad = +Z or -Z; let's use atan2(dx, dz) so facing north -Z is Math.PI)
+  const playerStartX = allyAcer ? -2.4 : 0;
+  const playerStartZ = 10;
+  fighters.push(
+    createFighter({
+      id: 'player',
+      isPlayer: true,
+      teamId: PLAYER_TEAM_ID,
+      weaponId: profile.equippedWeapon,
+      weaponTier: profile.equippedWeaponTier,
+      armorTier: profile.equippedArmor,
+      specialAbility: profile.equippedSpecial,
+      positionRank: profile.position,
+      x: playerStartX,
+      z: playerStartZ,
+      facingAngle: Math.PI,
+      potions: profile.potions,
+      infinitePotions: profile.infinitePotions,
+    }),
+  );
+
+  if (allyAcer) {
+    const acer = createAcerAllyFighter(2.4, 10.5);
+    acer.facingAngle = Math.PI;
+    fighters.push(acer);
+  }
+
+  if (mode === '1v1') {
+    const rivalStarters = STARTER_WEAPONS.filter((w) => w !== profile.equippedWeapon);
+    const enemyWeapon = pickRandom(rivalStarters.length > 0 ? rivalStarters : STARTER_WEAPONS, rng);
+    const enemyTier = pickRandom(['emerald', 'gold', 'flame', 'electric'] as const, rng);
+    const enemySpecial = pickRandom(SPECIAL_ABILITY_ORDER, rng);
+    fighters.push(
+      createFighter({
+        id: 'enemy_1',
+        isPlayer: false,
+        teamId: 'enemy_1',
+        weaponId: enemyWeapon,
+        weaponTier: enemyTier,
+        armorTier: enemyTier,
+        specialAbility: enemySpecial,
+        positionRank: 'normal',
+        x: 0,
+        z: -10,
+        facingAngle: 0,
+        potions: {
+          flame_resistance_potion: 1,
+          water_bottle: 1,
+          gold_resistance_potion: 1,
+        },
+      }),
+    );
+  } else if (mode === 'ffa') {
+    const ffaCount = 4;
+    const ffaTiers = shuffleCopy(
+      ['emerald', 'gold', 'flame', 'electric', 'amber', 'obsidian'] as const,
+      rng,
+    );
+    const distinctWeapons = shuffleCopy(
+      AI_WEAPONS.filter((w) => w !== profile.equippedWeapon),
+      rng,
+    );
+    for (let i = 0; i < ffaCount; i += 1) {
+      const angle = ((i + 1) / (ffaCount + 1)) * Math.PI * 2 - Math.PI * 0.5;
+      const spawnDist = 12.5;
+      const weaponId = distinctWeapons[i % distinctWeapons.length];
+      const tier = ffaTiers[i % ffaTiers.length];
+      const specialAbility = SPECIAL_ABILITY_ORDER[i % SPECIAL_ABILITY_ORDER.length];
+      fighters.push(
+        createFighter({
+          id: `ffa_enemy_${i + 1}`,
+          isPlayer: false,
+          // Distinct teamId so FFA enemies fight each other too!
+          teamId: `ffa_team_${i + 1}`,
+          weaponId,
+          weaponTier: tier,
+          armorTier: tier,
+          specialAbility,
+          positionRank: 'normal',
+          x: Math.cos(angle) * spawnDist,
+          z: Math.sin(angle) * spawnDist,
+          facingAngle: Math.atan2(-Math.cos(angle), -Math.sin(angle)),
+          potions: {
+            flame_resistance_potion: 1,
+            water_bottle: 1,
+            gold_resistance_potion: 1,
+          },
+        }),
+      );
+    }
+  } else if (mode === 'tournament') {
+    const opp = options.tournamentOpponent;
+    const round = options.tournamentRound ?? 1;
+    const fallbackTier: TierId = round === 1 ? 'gold' : round === 2 ? 'obsidian' : 'god';
+    const weaponId = opp?.weaponId ?? pickRandom(AI_WEAPONS, rng);
+    const tier = opp?.armorTier ?? fallbackTier;
+    const specialAbility = opp?.specialAbility ?? pickRandom(SPECIAL_ABILITY_ORDER, rng);
+    const positionRank: PowerPosition = opp?.positionRank ?? (round === 3 ? 'admin' : 'normal');
+    fighters.push(
+      createFighter({
+        id: opp?.id ?? `tourney_enemy_r${round}`,
+        isPlayer: false,
+        teamId: 'enemy_tourney',
+        weaponId,
+        weaponTier: opp?.weaponTier ?? tier,
+        armorTier: tier,
+        specialAbility,
+        positionRank,
+        x: 0,
+        z: -10.5,
+        facingAngle: 0,
+        potions: {
+          flame_resistance_potion: round,
+          water_bottle: round,
+          gold_resistance_potion: round,
+        },
+      }),
+    );
+  } else if (mode === 'shadow_king') {
+    fighters.push(
+      createFighter({
+        id: 'boss_shadow_king',
+        isPlayer: false,
+        isBoss: true,
+        teamId: 'shadow_king_team',
+        weaponId: 'trident',
+        weaponTier: 'shadow_king',
+        armorTier: 'shadow_king',
+        specialAbility: 'lava_rise',
+        positionRank: 'god',
+        x: 0,
+        z: -11,
+        facingAngle: 0,
+        potions: {
+          flame_resistance_potion: 2,
+          water_bottle: 2,
+          gold_resistance_potion: 2,
+        },
+      }),
+    );
+  }
+
+  return {
+    mode,
+    allyAcer,
+    arenaRadius: ARENA_RADIUS,
+    phase: 'intro',
+    introTimer: INTRO_DURATION_SECONDS,
+    elapsedTime: 0,
+    fighters,
+    projectiles: [],
+    specialCasts: [],
+    incomingAlert: null,
+    outcome: null,
+    winnerNames: [],
+    wonWithAcer: false,
+    prize: null,
+    tournamentRound: options.tournamentRound,
+  };
+}
+
+export function generateVictoryPrize(
+  mode: CombatMode,
+  profile: ProfileState,
+  tournamentRound?: 1 | 2 | 3,
+  rng: () => number = Math.random,
+): PrizeDrop {
+  const unlockedArmors: TierId[] = [];
+  const unlockedWeapons: WeaponId[] = [];
+  const unlockedWeaponTiers: TierId[] = [];
+  const potions: Partial<Record<PotionId, number>> = {};
+
+  let hydrobucks = 80;
+  let headline = 'Victory Spoils!';
+
+  const randomPotion = pickRandom(POTION_ORDER, rng);
+  potions[randomPotion] = 1;
+
+  const lockedStandardTiers = TIER_ORDER.filter(
+    (t) => !TIERS[t].winOnly && !profile.unlockedArmors.includes(t),
+  );
+
+  if (mode === '1v1') {
+    hydrobucks = 80;
+    headline = '1v1 Duel Victory!';
+    if (lockedStandardTiers.length > 0 && rng() < 0.35) {
+      unlockedArmors.push(lockedStandardTiers[0]);
+    }
+  } else if (mode === 'ffa') {
+    hydrobucks = 180;
+    headline = 'Free for All Champion!';
+    potions[pickRandom(POTION_ORDER, rng)] = (potions[randomPotion] ?? 0) + 1;
+    if (lockedStandardTiers.length > 0) {
+      unlockedArmors.push(lockedStandardTiers[0]);
+    }
+  } else if (mode === 'tournament') {
+    if (tournamentRound === 3) {
+      hydrobucks = 350;
+      headline = 'Tournament Grand Champion!';
+      potions.flame_resistance_potion = 1;
+      potions.water_bottle = 1;
+      potions.gold_resistance_potion = 1;
+      if (!profile.unlockedWeapons.includes('trident')) {
+        unlockedWeapons.push('trident');
+      } else if (!profile.unlockedArmors.includes('golden_crown')) {
+        unlockedArmors.push('golden_crown');
+        unlockedWeaponTiers.push('golden_crown');
+      } else if (lockedStandardTiers.length > 0) {
+        unlockedArmors.push(lockedStandardTiers[0]);
+      }
+    } else {
+      hydrobucks = tournamentRound === 2 ? 150 : 100;
+      headline = `Round ${tournamentRound ?? 1} Victory!`;
+      if (lockedStandardTiers.length > 0 && rng() < 0.5) {
+        unlockedArmors.push(lockedStandardTiers[0]);
+      }
+    }
+  } else if (mode === 'shadow_king') {
+    hydrobucks = 500;
+    headline = 'Shadow King Defeated!';
+    potions.flame_resistance_potion = 2;
+    potions.water_bottle = 2;
+    potions.gold_resistance_potion = 2;
+    if (!profile.unlockedArmors.includes('golden_crown')) {
+      unlockedArmors.push('golden_crown');
+      unlockedWeaponTiers.push('golden_crown');
+    } else if (!profile.unlockedWeapons.includes('trident')) {
+      unlockedWeapons.push('trident');
+    } else if (!profile.unlockedArmors.includes('shadow_king')) {
+      unlockedArmors.push('shadow_king');
+      unlockedWeaponTiers.push('shadow_king');
+    } else if (lockedStandardTiers.length > 0) {
+      unlockedArmors.push(lockedStandardTiers[lockedStandardTiers.length - 1]);
+    }
+  }
+
+  return {
+    hydrobucks,
+    unlockedArmors,
+    unlockedWeapons,
+    unlockedWeaponTiers,
+    potions,
+    headline,
+  };
+}
+
+function findNearestEnemy(fighter: FighterState, fighters: FighterState[]): FighterState | null {
+  let nearest: FighterState | null = null;
+  let bestDistSq = Infinity;
+  for (const other of fighters) {
+    if (!other.alive || other.id === fighter.id || other.teamId === fighter.teamId) continue;
+    const dx = other.x - fighter.x;
+    const dz = other.z - fighter.z;
+    const dSq = dx * dx + dz * dz;
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      nearest = other;
+    }
+  }
+  return nearest;
+}
+
+function applyHitsToFighter(
+  target: FighterState,
+  hits: number,
+  attackerId: string,
+  weaponId: WeaponId,
+  fighters: FighterState[],
+  events: CombatEvent[],
+): void {
+  if (!target.alive || hits <= 0) return;
+
+  target.hitsRemaining = Math.max(0, target.hitsRemaining - hits);
+  target.hitFlashTimer = 0.25;
+
+  events.push({
+    type: 'hit',
+    attackerId,
+    targetId: target.id,
+    weaponId,
+    x: target.x,
+    z: target.z,
+    hitsRemaining: target.hitsRemaining,
+    maxHits: target.maxHits,
+  });
+
+  if (target.hitsRemaining <= 0) {
+    target.alive = false;
+    target.action = 'ko';
+    target.actionTimer = 999;
+    target.vx = 0;
+    target.vz = 0;
+
+    const attacker = fighters.find((f) => f.id === attackerId);
+    if (attacker) {
+      attacker.koCount += 1;
+    }
+
+    events.push({
+      type: 'ko',
+      fighterId: target.id,
+      displayName: target.displayName,
+      killerId: attackerId || null,
+      message: `${target.displayName.toUpperCase()} KO!`,
+      x: target.x,
+      z: target.z,
+    });
+  } else if (target.action !== 'casting_special' && target.action !== 'drinking_potion') {
+    target.action = 'hit';
+    target.actionTimer = 0.16;
+  }
+}
+
+export function triggerDrinkPotion(
+  fighter: FighterState,
+  potionId: PotionId,
+  events: CombatEvent[],
+): boolean {
+  if (!fighter.alive) return false;
+  if (!fighter.infinitePotions && (fighter.potions[potionId] ?? 0) <= 0) {
+    return false;
+  }
+
+  if (!fighter.infinitePotions) {
+    fighter.potions[potionId] = Math.max(0, (fighter.potions[potionId] ?? 0) - 1);
+  }
+
+  fighter.activeCounterPotion = potionId;
+  fighter.activeCounterTimer = COUNTER_POTION_WINDOW;
+  fighter.action = 'drinking_potion';
+  fighter.actionTimer = 0.35;
+
+  events.push({
+    type: 'potion_drink',
+    fighterId: fighter.id,
+    potionId,
+    x: fighter.x,
+    z: fighter.z,
+  });
+  return true;
+}
+
+function executeAttack(
+  attacker: FighterState,
+  fighters: FighterState[],
+  projectiles: ProjectileState[],
+  events: CombatEvent[],
+): void {
+  const weapon = WEAPONS[attacker.weaponId];
+  const tierScale = TIERS[attacker.weaponTier].cooldownScale;
+
+  attacker.attackCooldown = weapon.cooldown * tierScale;
+  attacker.action = 'attack';
+  attacker.actionTimer = 0.28;
+
+  events.push({
+    type: 'attack',
+    attackerId: attacker.id,
+    weaponId: attacker.weaponId,
+    archetype: weapon.archetype,
+    x: attacker.x,
+    z: attacker.z,
+    angle: attacker.facingAngle,
+  });
+
+  // Melee hit check (pure melee weapons AND Trident's hybrid close-quarters strike)
+  if (weapon.archetype === 'melee' || weapon.id === 'trident') {
+    const meleeRange = weapon.id === 'trident' ? 3.8 : weapon.range;
+    const halfArc = (weapon.swingArcRad || 1.2) * 0.5;
+    for (const target of fighters) {
+      if (!target.alive || target.id === attacker.id || target.teamId === attacker.teamId) continue;
+      const dx = target.x - attacker.x;
+      const dz = target.z - attacker.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > meleeRange + FIGHTER_HIT_RADIUS * 0.5) continue;
+
+      if (dist > 1.5) {
+        const angleToTarget = Math.atan2(dx, dz);
+        const diff = Math.abs(normalizeAngle(angleToTarget - attacker.facingAngle));
+        if (diff > halfArc) continue;
+      }
+
+      applyHitsToFighter(target, weapon.hitsPerStrike, attacker.id, attacker.weaponId, fighters, events);
+    }
+  }
+
+  // Ranged / Explosive / Trident thrown projectiles
+  if (weapon.projectileCount > 0 && weapon.projectileSpeed > 0) {
+    const count = weapon.projectileCount;
+    const spreadStep = count > 1 ? 0.14 : 0;
+    const startOffset = -((count - 1) * spreadStep) * 0.5;
+
+    for (let i = 0; i < count; i += 1) {
+      const angle = attacker.facingAngle + startOffset + i * spreadStep;
+      const dirX = Math.sin(angle);
+      const dirZ = Math.cos(angle);
+      const isExplosive = weapon.archetype === 'explosive';
+      const maxAge = Math.max(0.4, weapon.range / weapon.projectileSpeed);
+
+      projectiles.push({
+        id: nextUid('proj'),
+        ownerId: attacker.id,
+        teamId: attacker.teamId,
+        weaponId: attacker.weaponId,
+        weaponTier: attacker.weaponTier,
+        x: attacker.x + dirX * 1.1,
+        y: 1.35,
+        z: attacker.z + dirZ * 1.1,
+        vx: dirX * weapon.projectileSpeed,
+        vy: isExplosive ? (weapon.id === 'grenade' ? 6.2 : 3.2) : 0,
+        vz: dirZ * weapon.projectileSpeed,
+        age: 0,
+        maxAge,
+        aoeRadius: weapon.aoeRadius,
+        isExplosive,
+        hitsDamage: weapon.hitsPerStrike,
+      });
+    }
+  }
+}
+
+export function triggerSpecialAbility(
+  caster: FighterState,
+  fighters: FighterState[],
+  specialCasts: ActiveSpecialCast[],
+  events: CombatEvent[],
+): ActiveSpecialCast | null {
+  if (!caster.alive || caster.specialCooldown > 0) return null;
+
+  const spec = SPECIAL_ABILITIES[caster.specialAbility];
+  const tierScale = TIERS[caster.armorTier].cooldownScale;
+  const target = findNearestEnemy(caster, fighters);
+
+  let targetX = caster.x + Math.sin(caster.facingAngle) * Math.min(8, spec.range * 0.5);
+  let targetZ = caster.z + Math.cos(caster.facingAngle) * Math.min(8, spec.range * 0.5);
+
+  if (target) {
+    const dx = target.x - caster.x;
+    const dz = target.z - caster.z;
+    const dist = Math.hypot(dx, dz);
+    caster.facingAngle = Math.atan2(dx, dz);
+    if (dist <= spec.range) {
+      targetX = target.x;
+      targetZ = target.z;
+    } else if (dist > 0.001) {
+      targetX = caster.x + (dx / dist) * spec.range;
+      targetZ = caster.z + (dz / dist) * spec.range;
+    }
+  }
+
+  const clamped = clampToArena(targetX, targetZ, ARENA_RADIUS - 1.5);
+  const targetIds = fighters
+    .filter((f) => {
+      if (!f.alive || f.teamId === caster.teamId) return false;
+      const dist = Math.hypot(f.x - clamped.x, f.z - clamped.z);
+      return dist <= spec.radius + 2.5 || (target !== null && f.id === target.id);
+    })
+    .map((f) => f.id);
+
+  caster.specialCooldown = spec.cooldown * tierScale;
+  caster.action = 'casting_special';
+  caster.actionTimer = 0.55;
+
+  const cast: ActiveSpecialCast = {
+    id: nextUid('spec'),
+    casterId: caster.id,
+    casterName: caster.displayName,
+    teamId: caster.teamId,
+    abilityId: spec.id,
+    counterPotion: spec.counterPotion,
+    targetIds,
+    originX: caster.x,
+    originZ: caster.z,
+    targetX: clamped.x,
+    targetZ: clamped.z,
+    radius: spec.radius,
+    elapsed: 0,
+    telegraphDuration: spec.telegraphDuration,
+    resolved: false,
+    resolveVisualTimer: 0,
+  };
+
+  specialCasts.push(cast);
+  events.push({
+    type: 'special_telegraph',
+    castId: cast.id,
+    casterId: caster.id,
+    casterName: caster.displayName,
+    abilityId: spec.id,
+    counterPotion: spec.counterPotion,
+    targetIds,
+    x: cast.targetX,
+    z: cast.targetZ,
+    radius: cast.radius,
+    duration: cast.telegraphDuration,
+  });
+
+  return cast;
+}
+
+function updateAiFighter(
+  ai: FighterState,
+  state: MatchState,
+  dt: number,
+  events: CombatEvent[],
+  rng: () => number,
+): void {
+  if (!ai.alive) return;
+
+  // Check if an incoming enemy special ability threatens this AI -> reactive potion check
+  if (!ai.activeCounterPotion) {
+    for (const cast of state.specialCasts) {
+      if (cast.resolved || cast.teamId === ai.teamId) continue;
+      const dist = Math.hypot(ai.x - cast.targetX, ai.z - cast.targetZ);
+      if (dist <= cast.radius + 1.0 && cast.elapsed > cast.telegraphDuration * 0.45) {
+        const reactChance = ai.isBoss || ai.isAllyAcer ? 0.55 : 0.25;
+        if (rng() < reactChance * dt * 4) {
+          triggerDrinkPotion(ai, cast.counterPotion, events);
+          break;
+        }
+      }
+    }
+  }
+
+  const target = findNearestEnemy(ai, state.fighters);
+  if (!target) {
+    ai.vx = 0;
+    ai.vz = 0;
+    if (ai.action === 'move') ai.action = 'idle';
+    return;
+  }
+
+  const dx = target.x - ai.x;
+  const dz = target.z - ai.z;
+  const dist = Math.hypot(dx, dz) || 0.001;
+  ai.facingAngle = Math.atan2(dx, dz);
+
+  const weapon = WEAPONS[ai.weaponId];
+  const speed = (BASE_MOVE_SPEED * 0.84) + TIERS[ai.armorTier].speedBonus;
+  const preferredDist =
+    weapon.archetype === 'melee'
+      ? Math.max(1.7, weapon.range * 0.78)
+      : Math.min(12, weapon.range * 0.58);
+
+  // Move toward preferred range with slight orbit strafing
+  const dirX = dx / dist;
+  const dirZ = dz / dist;
+  const strafeSign = ai.id.charCodeAt(ai.id.length - 1) % 2 === 0 ? 1 : -1;
+  const strafeX = -dirZ * strafeSign;
+  const strafeZ = dirX * strafeSign;
+
+  let moveX = 0;
+  let moveZ = 0;
+
+  if (dist > preferredDist + 0.8) {
+    moveX = dirX * 0.9 + strafeX * 0.25;
+    moveZ = dirZ * 0.9 + strafeZ * 0.25;
+  } else if (dist < preferredDist - 1.5 && weapon.archetype !== 'melee') {
+    moveX = -dirX * 0.65 + strafeX * 0.5;
+    moveZ = -dirZ * 0.65 + strafeZ * 0.5;
+  } else {
+    moveX = strafeX * 0.45;
+    moveZ = strafeZ * 0.45;
+  }
+
+  const moveMag = Math.hypot(moveX, moveZ);
+  if (moveMag > 0.01) {
+    ai.vx = (moveX / moveMag) * speed;
+    ai.vz = (moveZ / moveMag) * speed;
+    const nextPos = clampToArena(ai.x + ai.vx * dt, ai.z + ai.vz * dt);
+    ai.x = nextPos.x;
+    ai.z = nextPos.z;
+    if (ai.actionTimer <= 0) ai.action = 'move';
+  }
+
+  // Trigger special ability periodically when in range
+  const spec = SPECIAL_ABILITIES[ai.specialAbility];
+  if (ai.specialCooldown <= 0 && dist <= spec.range * 0.9 && state.elapsedTime > 3.5) {
+    if (rng() < 0.75 * dt) {
+      triggerSpecialAbility(ai, state.fighters, state.specialCasts, events);
+      return;
+    }
+  }
+
+  // Trigger primary weapon attack when in range
+  if (ai.attackCooldown <= 0 && dist <= weapon.range + 0.35) {
+    executeAttack(ai, state.fighters, state.projectiles, events);
+  }
+}
+
+function stepProjectiles(state: MatchState, dt: number, events: CombatEvent[]): void {
+  const remaining: ProjectileState[] = [];
+
+  for (const proj of state.projectiles) {
+    proj.age += dt;
+    proj.x += proj.vx * dt;
+    proj.z += proj.vz * dt;
+    if (proj.isExplosive) {
+      proj.vy -= 14.5 * dt;
+      proj.y += proj.vy * dt;
+    }
+
+    let hitSomething = false;
+    let directHitTarget: FighterState | null = null;
+
+    for (const fighter of state.fighters) {
+      if (!fighter.alive || fighter.teamId === proj.teamId) continue;
+      const dist = Math.hypot(fighter.x - proj.x, fighter.z - proj.z);
+      if (dist <= FIGHTER_HIT_RADIUS + 0.35) {
+        hitSomething = true;
+        directHitTarget = fighter;
+        break;
+      }
+    }
+
+    const outOfBounds = Math.hypot(proj.x, proj.z) > state.arenaRadius + 1;
+    const hitGround = proj.isExplosive && proj.y <= 0.15;
+    const expired = proj.age >= proj.maxAge;
+
+    if (hitSomething || hitGround || (expired && proj.isExplosive)) {
+      if (proj.isExplosive || proj.aoeRadius > 0) {
+        const blastRadius = Math.max(proj.aoeRadius, 1.4);
+        if (proj.isExplosive) {
+          events.push({
+            type: 'explosion',
+            ownerId: proj.ownerId,
+            weaponId: proj.weaponId,
+            x: proj.x,
+            z: proj.z,
+            radius: blastRadius,
+          });
+        }
+        for (const fighter of state.fighters) {
+          if (!fighter.alive || fighter.teamId === proj.teamId) continue;
+          const dist = Math.hypot(fighter.x - proj.x, fighter.z - proj.z);
+          if (dist <= blastRadius) {
+            applyHitsToFighter(
+              fighter,
+              proj.hitsDamage,
+              proj.ownerId,
+              proj.weaponId,
+              state.fighters,
+              events,
+            );
+          }
+        }
+      } else if (directHitTarget) {
+        applyHitsToFighter(
+          directHitTarget,
+          proj.hitsDamage,
+          proj.ownerId,
+          proj.weaponId,
+          state.fighters,
+          events,
+        );
+      }
+      continue;
+    }
+
+    if (!expired && !outOfBounds) {
+      remaining.push(proj);
+    }
+  }
+
+  state.projectiles = remaining;
+}
+
+function stepSpecialCasts(state: MatchState, dt: number, events: CombatEvent[]): void {
+  const active: ActiveSpecialCast[] = [];
+  let incomingAlert: IncomingSpecialAlert | null = null;
+  const player = state.fighters.find((f) => f.isPlayer);
+
+  for (const cast of state.specialCasts) {
+    if (!cast.resolved) {
+      cast.elapsed += dt;
+
+      if (cast.elapsed >= cast.telegraphDuration) {
+        cast.resolved = true;
+        cast.resolveVisualTimer = 1.1;
+
+        const spec = SPECIAL_ABILITIES[cast.abilityId];
+        events.push({
+          type: 'special_resolve',
+          castId: cast.id,
+          casterId: cast.casterId,
+          abilityId: cast.abilityId,
+          x: cast.targetX,
+          z: cast.targetZ,
+          radius: cast.radius,
+        });
+
+        const caster = state.fighters.find((f) => f.id === cast.casterId);
+        const casterWeapon = caster?.weaponId ?? 'sword';
+
+        for (const defender of state.fighters) {
+          if (!defender.alive || defender.teamId === cast.teamId) continue;
+          const dist = Math.hypot(defender.x - cast.targetX, defender.z - cast.targetZ);
+          if (dist > cast.radius + FIGHTER_HIT_RADIUS * 0.5) continue;
+
+          // Reactive Counter Potion Check:
+          // "Potions must be drunk at the time move is being used on you"
+          if (
+            defender.activeCounterPotion === cast.counterPotion &&
+            defender.activeCounterTimer > 0
+          ) {
+            events.push({
+              type: 'special_countered',
+              defenderId: defender.id,
+              defenderName: defender.displayName,
+              casterId: cast.casterId,
+              abilityId: cast.abilityId,
+              potionId: cast.counterPotion,
+              message: `${spec.name.toUpperCase()} BLOCKED!`,
+              x: defender.x,
+              z: defender.z,
+            });
+          } else {
+            applyHitsToFighter(
+              defender,
+              spec.hitsDamage,
+              cast.casterId,
+              casterWeapon,
+              state.fighters,
+              events,
+            );
+          }
+        }
+      } else {
+        // Check if this unresolved enemy special is threatening the player
+        if (player && player.alive && cast.teamId !== player.teamId) {
+          const dist = Math.hypot(player.x - cast.targetX, player.z - cast.targetZ);
+          if (dist <= cast.radius + 2.5 || cast.targetIds.includes(player.id)) {
+            const timeRemaining = Math.max(0, cast.telegraphDuration - cast.elapsed);
+            if (!incomingAlert || timeRemaining < incomingAlert.timeRemaining) {
+              const spec = SPECIAL_ABILITIES[cast.abilityId];
+              incomingAlert = {
+                castId: cast.id,
+                abilityId: cast.abilityId,
+                abilityName: spec.name,
+                casterName: cast.casterName,
+                requiredPotion: cast.counterPotion,
+                timeRemaining,
+                totalDuration: cast.telegraphDuration,
+              };
+            }
+          }
+        }
+      }
+
+      active.push(cast);
+    } else {
+      cast.resolveVisualTimer -= dt;
+      if (cast.resolveVisualTimer > 0) {
+        active.push(cast);
+      }
+    }
+  }
+
+  state.specialCasts = active;
+  state.incomingAlert = incomingAlert;
+}
+
+function checkMatchEnd(state: MatchState, events: CombatEvent[]): void {
+  if (state.phase === 'ended') return;
+
+  const alivePlayerTeam = state.fighters.filter((f) => f.alive && f.teamId === PLAYER_TEAM_ID);
+  const aliveEnemies = state.fighters.filter((f) => f.alive && f.teamId !== PLAYER_TEAM_ID);
+
+  if (aliveEnemies.length === 0 && alivePlayerTeam.length > 0) {
+    state.phase = 'ended';
+    state.outcome = 'victory';
+    state.winnerNames = alivePlayerTeam.map((f) => f.displayName);
+    state.wonWithAcer = state.allyAcer && alivePlayerTeam.some((f) => f.isAllyAcer);
+    events.push({
+      type: 'match_end',
+      outcome: 'victory',
+      winnerNames: state.winnerNames,
+      withAcer: state.wonWithAcer,
+    });
+  } else if (alivePlayerTeam.length === 0) {
+    state.phase = 'ended';
+    state.outcome = 'defeat';
+    state.winnerNames = aliveEnemies.map((f) => f.displayName);
+    state.wonWithAcer = false;
+    events.push({
+      type: 'match_end',
+      outcome: 'defeat',
+      winnerNames: state.winnerNames,
+      withAcer: false,
+    });
+  }
+}
+
+export function stepMatch(
+  state: MatchState,
+  input: PlayerInput,
+  dtRaw: number,
+  rng: () => number = Math.random,
+): CombatEvent[] {
+  const dt = Math.min(0.05, Math.max(0, dtRaw));
+  const events: CombatEvent[] = [];
+
+  if (state.phase === 'ended') {
+    return events;
+  }
+
+  if (state.phase === 'intro') {
+    const wasFresh = state.introTimer === INTRO_DURATION_SECONDS;
+    if (wasFresh) {
+      events.push({ type: 'battle_start', message: BATTLE_START_CALLOUT });
+    }
+    state.introTimer = Math.max(0, state.introTimer - dt);
+    if (state.introTimer <= 0) {
+      state.phase = 'fighting';
+    }
+    return events;
+  }
+
+  state.elapsedTime += dt;
+
+  // Tick fighter cooldowns and timers
+  for (const f of state.fighters) {
+    if (!f.alive) continue;
+    f.attackCooldown = Math.max(0, f.attackCooldown - dt);
+    f.dashCooldown = Math.max(0, f.dashCooldown - dt);
+    f.specialCooldown = Math.max(0, f.specialCooldown - dt);
+    f.hitFlashTimer = Math.max(0, f.hitFlashTimer - dt);
+
+    if (f.activeCounterTimer > 0) {
+      f.activeCounterTimer = Math.max(0, f.activeCounterTimer - dt);
+      if (f.activeCounterTimer <= 0) {
+        f.activeCounterPotion = null;
+      }
+    }
+
+    if (f.actionTimer > 0) {
+      f.actionTimer = Math.max(0, f.actionTimer - dt);
+      if (f.actionTimer <= 0 && f.action !== 'ko') {
+        f.action = 'idle';
+      }
+    }
+  }
+
+  // Player controls
+  const player = state.fighters.find((f) => f.isPlayer);
+  if (player && player.alive) {
+    const inputMag = Math.hypot(input.moveX, input.moveZ);
+    const normX = inputMag > 1 ? input.moveX / inputMag : input.moveX;
+    const normZ = inputMag > 1 ? input.moveZ / inputMag : input.moveZ;
+
+    if (input.drinkPotion) {
+      triggerDrinkPotion(player, input.drinkPotion, events);
+    }
+
+    if (input.dash && player.dashCooldown <= 0) {
+      const dashDirX = inputMag > 0.05 ? normX / Math.max(0.001, Math.hypot(normX, normZ)) : Math.sin(player.facingAngle);
+      const dashDirZ = inputMag > 0.05 ? normZ / Math.max(0.001, Math.hypot(normX, normZ)) : Math.cos(player.facingAngle);
+      player.facingAngle = Math.atan2(dashDirX, dashDirZ);
+      player.vx = dashDirX * DASH_SPEED;
+      player.vz = dashDirZ * DASH_SPEED;
+      player.action = 'dash';
+      player.actionTimer = DASH_DURATION;
+      player.dashCooldown = DASH_COOLDOWN;
+      events.push({
+        type: 'dash',
+        fighterId: player.id,
+        x: player.x,
+        z: player.z,
+        angle: player.facingAngle,
+      });
+    }
+
+    if (player.action === 'dash') {
+      const nextPos = clampToArena(player.x + player.vx * dt, player.z + player.vz * dt);
+      player.x = nextPos.x;
+      player.z = nextPos.z;
+    } else if (inputMag > 0.05) {
+      const speed = BASE_MOVE_SPEED + TIERS[player.armorTier].speedBonus;
+      player.vx = normX * speed;
+      player.vz = normZ * speed;
+      const nextPos = clampToArena(player.x + player.vx * dt, player.z + player.vz * dt);
+      player.x = nextPos.x;
+      player.z = nextPos.z;
+      player.facingAngle = Math.atan2(normX, normZ);
+      if (player.actionTimer <= 0) player.action = 'move';
+    } else {
+      player.vx = 0;
+      player.vz = 0;
+      if (player.action === 'move') player.action = 'idle';
+    }
+
+    if (typeof input.aimAngle === 'number' && Number.isFinite(input.aimAngle)) {
+      player.facingAngle = input.aimAngle;
+    }
+
+    if (input.useSpecial && player.specialCooldown <= 0) {
+      triggerSpecialAbility(player, state.fighters, state.specialCasts, events);
+    } else if (input.attack && player.attackCooldown <= 0) {
+      // Gentle auto-aim toward nearest enemy when player didn't pass an explicit aimAngle
+      if (input.aimAngle == null) {
+        const nearest = findNearestEnemy(player, state.fighters);
+        if (nearest) {
+          const weapon = WEAPONS[player.weaponId];
+          const dist = Math.hypot(nearest.x - player.x, nearest.z - player.z);
+          if (dist <= weapon.range + 5) {
+            player.facingAngle = Math.atan2(nearest.x - player.x, nearest.z - player.z);
+          }
+        }
+      }
+      executeAttack(player, state.fighters, state.projectiles, events);
+    }
+  }
+
+  // AI fighters
+  for (const f of state.fighters) {
+    if (!f.isPlayer && f.alive) {
+      updateAiFighter(f, state, dt, events, rng);
+    }
+  }
+
+  // Soft fighter-to-fighter separation so samurai don't stack on the exact same pixel
+  for (let i = 0; i < state.fighters.length; i += 1) {
+    const a = state.fighters[i];
+    if (!a.alive) continue;
+    for (let j = i + 1; j < state.fighters.length; j += 1) {
+      const b = state.fighters[j];
+      if (!b.alive) continue;
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const dist = Math.hypot(dx, dz);
+      const minSep = 1.6;
+      if (dist > 0.001 && dist < minSep) {
+        const push = (minSep - dist) * 0.5;
+        const nx = dx / dist;
+        const nz = dz / dist;
+        const pa = clampToArena(a.x - nx * push, a.z - nz * push);
+        const pb = clampToArena(b.x + nx * push, b.z + nz * push);
+        a.x = pa.x;
+        a.z = pa.z;
+        b.x = pb.x;
+        b.z = pb.z;
+      }
+    }
+  }
+
+  stepProjectiles(state, dt, events);
+  stepSpecialCasts(state, dt, events);
+  checkMatchEnd(state, events);
+
+  return events;
+}

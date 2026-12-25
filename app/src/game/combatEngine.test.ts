@@ -1,0 +1,352 @@
+import { describe, expect, it, beforeEach } from 'vitest';
+import {
+  BATTLE_START_CALLOUT,
+  POTIONS,
+  POSITIONS_OF_POWER,
+  SPECIAL_ABILITIES,
+  TIER_ORDER,
+  TIERS,
+  WEAPON_ORDER,
+  WEAPONS,
+  createDefaultProfiles,
+  getMaxHitsForPosition,
+  getWeaponDisplayName,
+} from './catalog';
+import {
+  advanceTournamentBracket,
+  createMatch,
+  createTournamentBracket,
+  generateVictoryPrize,
+  stepMatch,
+  triggerDrinkPotion,
+  triggerSpecialAbility,
+} from './combatEngine';
+import { useGameStore } from '../store/gameStore';
+import type { CombatEvent, PlayerInput } from './types';
+
+const IDLE_INPUT: PlayerInput = {
+  moveX: 0,
+  moveZ: 0,
+  attack: false,
+  dash: false,
+  useSpecial: false,
+  drinkPotion: null,
+};
+
+function makeSeededRng(seed = 42): () => number {
+  let s = seed;
+  return () => {
+    s = (s * 1664525 + 1013904223) % 4294967296;
+    return s / 4294967296;
+  };
+}
+
+describe('Blood and Guts Catalog & Rules', () => {
+  it('defines all 12 Armor & Weapon Tiers in exact worst->best order with rarity-scaled prices and win-only Golden Crown', () => {
+    expect(TIER_ORDER).toEqual([
+      'emerald',
+      'gold',
+      'flame',
+      'electric',
+      'amber',
+      'obsidian',
+      'adventurene',
+      'creative',
+      'god',
+      'infinite',
+      'shadow_king',
+      'golden_crown',
+    ]);
+    expect(TIER_ORDER).toHaveLength(12);
+    expect(TIERS.emerald.starter).toBe(true);
+    expect(TIERS.emerald.price).toBe(0);
+    expect(TIERS.golden_crown.winOnly).toBe(true);
+
+    // Non-win-only shop tiers increase strictly in Hydrobucks price
+    const shopTiers = TIER_ORDER.slice(1, 11);
+    for (let i = 1; i < shopTiers.length; i += 1) {
+      expect(TIERS[shopTiers[i]].price).toBeGreaterThan(TIERS[shopTiers[i - 1]].price);
+    }
+
+    // Every tier has complete material descriptors for 3D PBR rendering
+    for (const id of TIER_ORDER) {
+      const mat = TIERS[id].material;
+      expect(mat.primaryHex).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(mat.accentHex).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(mat.emissiveHex).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(mat.metalness).toBeGreaterThanOrEqual(0);
+      expect(mat.roughness).toBeGreaterThanOrEqual(0);
+    }
+  });
+
+  it('defines all 10 Weapons with exact availability flags and displayName = weapon name', () => {
+    expect(WEAPON_ORDER).toEqual([
+      'sword',
+      'dagger',
+      'spear',
+      'axe',
+      'bow',
+      'crossbow',
+      'grenade',
+      'grenade_launcher',
+      'trident',
+      'shurikens',
+    ]);
+    expect(WEAPON_ORDER).toHaveLength(10);
+
+    expect(WEAPONS.grenade.mustBuy).toBe(true);
+    expect(WEAPONS.grenade_launcher.mustBuy).toBe(true);
+    expect(WEAPONS.trident.winOnly).toBe(true);
+    expect(WEAPONS.shurikens.creatorOnly).toBe(true);
+
+    expect(getWeaponDisplayName('sword')).toBe('Sword');
+    expect(getWeaponDisplayName('shurikens')).toBe('Shurikens');
+    expect(getWeaponDisplayName('grenade_launcher')).toBe('Grenade Launcher');
+  });
+
+  it('maps all 3 Special Abilities 1-to-1 to their Counter Potions', () => {
+    expect(SPECIAL_ABILITIES.lava_rise.counterPotion).toBe('flame_resistance_potion');
+    expect(SPECIAL_ABILITIES.gold_shot.counterPotion).toBe('gold_resistance_potion');
+    expect(SPECIAL_ABILITIES.air_burn.counterPotion).toBe('water_bottle');
+
+    expect(POTIONS.flame_resistance_potion.countersAbility).toBe('lava_rise');
+    expect(POTIONS.gold_resistance_potion.countersAbility).toBe('gold_shot');
+    expect(POTIONS.water_bottle.countersAbility).toBe('air_burn');
+  });
+
+  it('enforces exact hit-based HP for all 4 Positions of Power (5 / 10 / 15 / 20)', () => {
+    expect(POSITIONS_OF_POWER.normal.maxHits).toBe(5);
+    expect(POSITIONS_OF_POWER.admin.maxHits).toBe(10);
+    expect(POSITIONS_OF_POWER.god.maxHits).toBe(15);
+    expect(POSITIONS_OF_POWER.creator.maxHits).toBe(20);
+
+    expect(getMaxHitsForPosition('normal')).toBe(5);
+    expect(getMaxHitsForPosition('admin')).toBe(10);
+    expect(getMaxHitsForPosition('god')).toBe(15);
+    expect(getMaxHitsForPosition('creator')).toBe(20);
+  });
+
+  it('configures Normal, Peter (Admin), and Acer (Creator) profiles accurately', () => {
+    const profiles = createDefaultProfiles();
+
+    expect(profiles.normal.position).toBe('normal');
+    expect(profiles.normal.equippedArmor).toBe('emerald');
+    expect(profiles.normal.hydrobucks).toBe(150);
+
+    expect(profiles.peter_admin.position).toBe('admin');
+    expect(getMaxHitsForPosition(profiles.peter_admin.position)).toBe(10);
+    expect(profiles.peter_admin.hydrobucks).toBe(500);
+
+    expect(profiles.acer_creator.position).toBe('creator');
+    expect(getMaxHitsForPosition(profiles.acer_creator.position)).toBe(20);
+    expect(profiles.acer_creator.equippedWeapon).toBe('shurikens');
+    expect(profiles.acer_creator.equippedArmor).toBe('golden_crown');
+    expect(profiles.acer_creator.equippedSpecial).toBe('gold_shot');
+    expect(profiles.acer_creator.infiniteHydrobucks).toBe(true);
+    expect(profiles.acer_creator.infinitePotions).toBe(true);
+  });
+});
+
+describe('Combat Engine Simulation', () => {
+  it('emits "Blood and Guts, Go!" on battle start and transitions intro -> fighting', () => {
+    const profiles = createDefaultProfiles();
+    const match = createMatch({ mode: '1v1', profile: profiles.normal, rng: makeSeededRng(1) });
+    expect(match.phase).toBe('intro');
+
+    const startEvents = stepMatch(match, IDLE_INPUT, 0.05, makeSeededRng(1));
+    expect(startEvents.some((e) => e.type === 'battle_start' && e.message === BATTLE_START_CALLOUT)).toBe(true);
+
+    // Advance past intro duration
+    for (let i = 0; i < 40; i += 1) {
+      stepMatch(match, IDLE_INPUT, 0.05, makeSeededRng(1));
+    }
+    expect(match.phase).toBe('fighting');
+  });
+
+  it('decrements exact hit-based HP and emits "<WEAPON NAME> KO!" when a fighter reaches 0 hits', () => {
+    const profiles = createDefaultProfiles();
+    const match = createMatch({ mode: '1v1', profile: profiles.normal, rng: makeSeededRng(2) });
+    match.phase = 'fighting';
+    match.introTimer = 0;
+
+    const player = match.fighters.find((f) => f.isPlayer)!;
+    const enemy = match.fighters.find((f) => !f.isPlayer)!;
+    expect(player.maxHits).toBe(5);
+    expect(enemy.maxHits).toBe(5);
+
+    // Place player right next to enemy and swing sword 5 times
+    player.x = 0;
+    player.z = 0;
+    enemy.x = 0;
+    enemy.z = -1.8;
+    enemy.specialCooldown = 99;
+    enemy.attackCooldown = 99;
+
+    const allEvents = [];
+    for (let strike = 0; strike < 5; strike += 1) {
+      player.attackCooldown = 0;
+      enemy.x = 0;
+      enemy.z = -1.8;
+      const evs = stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(2));
+      allEvents.push(...evs);
+    }
+
+    expect(enemy.hitsRemaining).toBe(0);
+    expect(enemy.alive).toBe(false);
+
+    const koEvent = allEvents.find((e) => e.type === 'ko' && e.fighterId === enemy.id);
+    expect(koEvent).toBeDefined();
+    if (koEvent && koEvent.type === 'ko') {
+      expect(koEvent.message).toBe(`${enemy.displayName.toUpperCase()} KO!`);
+    }
+    expect(match.phase).toBe('ended');
+    expect(match.outcome).toBe('victory');
+  });
+
+  it('blocks incoming Special Ability when defender drinks the exact counter potion in time, and deals damage if not', () => {
+    const profiles = createDefaultProfiles();
+    const match = createMatch({ mode: '1v1', profile: profiles.normal, rng: makeSeededRng(3) });
+    match.phase = 'fighting';
+    match.introTimer = 0;
+
+    const player = match.fighters.find((f) => f.isPlayer)!;
+    const enemy = match.fighters.find((f) => !f.isPlayer)!;
+    enemy.specialAbility = 'lava_rise';
+    enemy.specialCooldown = 0;
+    enemy.x = 0;
+    enemy.z = -4;
+    player.x = 0;
+    player.z = 0;
+
+    const castEvents: CombatEvent[] = [];
+    const cast = triggerSpecialAbility(enemy, match.fighters, match.specialCasts, castEvents);
+    expect(cast).not.toBeNull();
+    expect(cast?.counterPotion).toBe('flame_resistance_potion');
+
+    // Drink Flame Resistance Potion right before Lava Rise resolves
+    const drinkEvents: CombatEvent[] = [];
+    const drank = triggerDrinkPotion(player, 'flame_resistance_potion', drinkEvents);
+    expect(drank).toBe(true);
+
+    // Step through the 1.5s telegraph window
+    const resolveEvents: CombatEvent[] = [];
+    for (let i = 0; i < 35; i += 1) {
+      enemy.attackCooldown = 99;
+      resolveEvents.push(...stepMatch(match, IDLE_INPUT, 0.05, makeSeededRng(3)));
+    }
+
+    // Player took 0 damage and emitted special_countered!
+    expect(player.hitsRemaining).toBe(5);
+    expect(
+      resolveEvents.some(
+        (e) =>
+          e.type === 'special_countered' &&
+          e.defenderId === player.id &&
+          e.abilityId === 'lava_rise' &&
+          e.potionId === 'flame_resistance_potion',
+      ),
+    ).toBe(true);
+
+    // Now test unblocked Air Burn -> deals 2 hits!
+    enemy.specialAbility = 'air_burn';
+    enemy.specialCooldown = 0;
+    player.activeCounterPotion = null;
+    player.activeCounterTimer = 0;
+    player.x = 0;
+    player.z = 0;
+    enemy.x = 0;
+    enemy.z = -4;
+    triggerSpecialAbility(enemy, match.fighters, match.specialCasts, []);
+
+    for (let i = 0; i < 35; i += 1) {
+      enemy.attackCooldown = 99;
+      stepMatch(match, IDLE_INPUT, 0.05, makeSeededRng(3));
+    }
+    expect(player.hitsRemaining).toBe(3);
+  });
+
+  it('supports 8-fighter 3-round tournament bracket progression and win-only prize drops', () => {
+    const profiles = createDefaultProfiles();
+    const bracket1 = createTournamentBracket(profiles.normal, makeSeededRng(5));
+    expect(bracket1.participants).toHaveLength(8);
+    expect(bracket1.round).toBe(1);
+    expect(bracket1.roundName).toBe('Quarterfinal');
+
+    const bracket2 = advanceTournamentBracket(bracket1, true);
+    expect(bracket2.round).toBe(2);
+    expect(bracket2.roundName).toBe('Semifinal');
+
+    const bracket3 = advanceTournamentBracket(bracket2, true);
+    expect(bracket3.round).toBe(3);
+    expect(bracket3.roundName).toBe('Grand Final');
+
+    const finalPrize = generateVictoryPrize('tournament', profiles.normal, 3, makeSeededRng(5));
+    expect(finalPrize.hydrobucks).toBeGreaterThanOrEqual(350);
+    expect(finalPrize.unlockedWeapons).toContain('trident');
+
+    const bossPrize = generateVictoryPrize('shadow_king', profiles.normal, undefined, makeSeededRng(5));
+    expect(bossPrize.hydrobucks).toBe(500);
+    expect(bossPrize.unlockedArmors).toContain('golden_crown');
+  });
+
+  it('assigns distinct weapon names to every fighter in FFA and 1v1 so every KO banner is unmistakable', () => {
+    const profiles = createDefaultProfiles();
+    for (let seed = 1; seed <= 10; seed += 1) {
+      const ffa = createMatch({ mode: 'ffa', profile: profiles.normal, rng: makeSeededRng(seed) });
+      const names = ffa.fighters.map((f) => f.displayName);
+      expect(new Set(names).size).toBe(names.length);
+
+      const duel = createMatch({ mode: '1v1', profile: profiles.normal, rng: makeSeededRng(seed) });
+      const duelNames = duel.fighters.map((f) => f.displayName);
+      expect(new Set(duelNames).size).toBe(2);
+    }
+  });
+});
+
+describe('Game Store Shop & Profile Integrity', () => {
+  beforeEach(() => {
+    useGameStore.getState().resetProfiles();
+  });
+
+  it('enforces shop rules: blocks win-only Golden Crown & Trident, blocks Creator-only Shurikens, honors infinite Hydrobucks on Acer', () => {
+    const store = useGameStore.getState();
+
+    // Normal profile starts with 150 Hydrobucks
+    expect(store.buyArmor('golden_crown').ok).toBe(false);
+    expect(store.buyWeapon('trident').ok).toBe(false);
+    expect(store.buyWeapon('shurikens').ok).toBe(false);
+
+    // Can buy Gold armor (120 Hydrobucks)
+    expect(store.buyArmor('gold').ok).toBe(true);
+    expect(useGameStore.getState().getActiveProfile().hydrobucks).toBe(30);
+    expect(useGameStore.getState().getActiveProfile().equippedArmor).toBe('gold');
+
+    // Cannot buy Grenade (350 Hydrobucks) with 30 remaining
+    expect(useGameStore.getState().buyWeapon('grenade').ok).toBe(false);
+
+    // Switch to Peter Admin (10 hits, 500 Hydrobucks) -> can buy Grenade (350)
+    useGameStore.getState().switchProfile('peter_admin');
+    expect(useGameStore.getState().getActiveProfile().position).toBe('admin');
+    expect(useGameStore.getState().buyWeapon('grenade').ok).toBe(true);
+    expect(useGameStore.getState().getActiveProfile().hydrobucks).toBe(150);
+
+    // Switch to Acer Creator (20 hits, infinite Hydrobucks, Golden Crown + Shurikens + Gold Shot)
+    useGameStore.getState().switchProfile('acer_creator');
+    const acer = useGameStore.getState().getActiveProfile();
+    expect(acer.position).toBe('creator');
+    expect(acer.infiniteHydrobucks).toBe(true);
+    expect(acer.equippedArmor).toBe('golden_crown');
+    expect(acer.equippedWeapon).toBe('shurikens');
+    expect(acer.equippedSpecial).toBe('gold_shot');
+
+    // View mode cycling: 3d -> 2.5d -> 2d -> 3d
+    useGameStore.getState().setViewMode('3d');
+    expect(useGameStore.getState().viewMode).toBe('3d');
+    useGameStore.getState().cycleViewMode();
+    expect(useGameStore.getState().viewMode).toBe('2.5d');
+    useGameStore.getState().cycleViewMode();
+    expect(useGameStore.getState().viewMode).toBe('2d');
+    useGameStore.getState().cycleViewMode();
+    expect(useGameStore.getState().viewMode).toBe('3d');
+  });
+});

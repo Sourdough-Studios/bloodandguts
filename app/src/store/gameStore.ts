@@ -1,35 +1,718 @@
 import { create } from 'zustand';
+import {
+  BATTLE_START_CALLOUT,
+  POTIONS,
+  TIERS,
+  WEAPONS,
+  createDefaultProfiles,
+} from '../game/catalog';
+import {
+  advanceTournamentBracket,
+  createMatch,
+  createTournamentBracket,
+  generateVictoryPrize,
+} from '../game/combatEngine';
+import type {
+  CalloutBanner,
+  CombatEvent,
+  CombatMode,
+  FighterState,
+  GamePhase,
+  IncomingSpecialAlert,
+  MatchState,
+  PotionId,
+  PrizeDrop,
+  ProfileId,
+  ProfileState,
+  RenderTelemetry,
+  SpecialAbilityId,
+  TierId,
+  TournamentBracketState,
+  ViewMode,
+  WeaponId,
+} from '../game/types';
 
-export type GamePhase = 'title' | 'arena';
+export type { GamePhase, RenderTelemetry, ViewMode } from '../game/types';
 
-export interface RenderTelemetry {
-  fps: number;
-  drawCalls: number;
-  triangles: number;
+const STORAGE_KEY = 'bloodandguts_save_v1';
+
+export interface FighterHudSummary {
+  id: string;
+  isPlayer: boolean;
+  isAllyAcer: boolean;
+  isBoss: boolean;
+  displayName: string;
+  weaponId: WeaponId;
+  armorTier: TierId;
+  specialAbility: SpecialAbilityId;
+  positionRank: FighterState['positionRank'];
+  hitsRemaining: number;
+  maxHits: number;
+  alive: boolean;
+  specialCooldown: number;
+  dashCooldown: number;
+  activeCounterPotion: PotionId | null;
+  potions: Record<PotionId, number>;
+  infinitePotions: boolean;
 }
 
-interface GameState {
+export interface MatchHudSnapshot {
+  mode: CombatMode;
+  phase: MatchState['phase'];
+  elapsedTime: number;
+  aliveCount: number;
+  totalCount: number;
+  player: FighterHudSummary | null;
+  allyAcer: FighterHudSummary | null;
+  enemies: FighterHudSummary[];
+  incomingAlert: IncomingSpecialAlert | null;
+  outcome: 'victory' | 'defeat' | null;
+  winnerNames: string[];
+  wonWithAcer: boolean;
+  tournamentRound?: 1 | 2 | 3;
+}
+
+interface PersistedSave {
+  activeProfileId: ProfileId;
+  profiles: Record<ProfileId, ProfileState>;
+  selectedMode: CombatMode;
+  allyAcer: boolean;
+  muted: boolean;
+  viewMode?: ViewMode;
+}
+
+function loadPersistedSave(): PersistedSave | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedSave>;
+    const defaults = createDefaultProfiles();
+    const mergedProfiles: Record<ProfileId, ProfileState> = {
+      normal: { ...defaults.normal, ...(parsed.profiles?.normal ?? {}) },
+      peter_admin: { ...defaults.peter_admin, ...(parsed.profiles?.peter_admin ?? {}) },
+      // Always enforce Creator perks on Acer's profile
+      acer_creator: {
+        ...defaults.acer_creator,
+        ...(parsed.profiles?.acer_creator ?? {}),
+        position: 'creator',
+        infiniteHydrobucks: true,
+        infinitePotions: true,
+      },
+    };
+    const activeProfileId: ProfileId =
+      parsed.activeProfileId && parsed.activeProfileId in mergedProfiles
+        ? parsed.activeProfileId
+        : 'normal';
+    const selectedMode: CombatMode = parsed.selectedMode ?? '1v1';
+    const viewMode: ViewMode =
+      parsed.viewMode === '3d' || parsed.viewMode === '2.5d' || parsed.viewMode === '2d'
+        ? parsed.viewMode
+        : '3d';
+    return {
+      activeProfileId,
+      profiles: mergedProfiles,
+      selectedMode,
+      allyAcer: Boolean(parsed.allyAcer),
+      muted: Boolean(parsed.muted),
+      viewMode,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function savePersistedState(state: PersistedSave): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore quota or privacy mode errors
+  }
+}
+
+export function buildMatchHudSnapshot(match: MatchState): MatchHudSnapshot {
+  const mapFighter = (f: FighterState): FighterHudSummary => ({
+    id: f.id,
+    isPlayer: f.isPlayer,
+    isAllyAcer: f.isAllyAcer,
+    isBoss: f.isBoss,
+    displayName: f.displayName,
+    weaponId: f.weaponId,
+    armorTier: f.armorTier,
+    specialAbility: f.specialAbility,
+    positionRank: f.positionRank,
+    hitsRemaining: f.hitsRemaining,
+    maxHits: f.maxHits,
+    alive: f.alive,
+    specialCooldown: f.specialCooldown,
+    dashCooldown: f.dashCooldown,
+    activeCounterPotion: f.activeCounterPotion,
+    potions: { ...f.potions },
+    infinitePotions: f.infinitePotions,
+  });
+
+  const player = match.fighters.find((f) => f.isPlayer);
+  const allyAcer = match.fighters.find((f) => f.isAllyAcer);
+  const enemies = match.fighters.filter((f) => !f.isPlayer && !f.isAllyAcer).map(mapFighter);
+
+  return {
+    mode: match.mode,
+    phase: match.phase,
+    elapsedTime: match.elapsedTime,
+    aliveCount: match.fighters.filter((f) => f.alive).length,
+    totalCount: match.fighters.length,
+    player: player ? mapFighter(player) : null,
+    allyAcer: allyAcer ? mapFighter(allyAcer) : null,
+    enemies,
+    incomingAlert: match.incomingAlert ? { ...match.incomingAlert } : null,
+    outcome: match.outcome,
+    winnerNames: [...match.winnerNames],
+    wonWithAcer: match.wonWithAcer,
+    tournamentRound: match.tournamentRound,
+  };
+}
+
+let bannerSeq = 1;
+
+export interface PurchaseResult {
+  ok: boolean;
+  reason?: string;
+}
+
+export interface GameState {
   phase: GamePhase;
+  activeProfileId: ProfileId;
+  profiles: Record<ProfileId, ProfileState>;
+  selectedMode: CombatMode;
+  allyAcer: boolean;
+  viewMode: ViewMode;
+  muted: boolean;
+  showTouchControls: boolean;
   showWireframe: boolean;
   showStats: boolean;
   cameraResetNonce: number;
+  matchNonce: number;
   telemetry: RenderTelemetry;
+
+  activeMatch: MatchState | null;
+  matchHud: MatchHudSnapshot | null;
+  tournament: TournamentBracketState | null;
+  lastPrize: PrizeDrop | null;
+  banners: CalloutBanner[];
+
+  // Helpers / selectors
+  getActiveProfile: () => ProfileState;
+
+  // Navigation & settings
   setPhase: (phase: GamePhase) => void;
+  openArmory: () => void;
+  closeArmory: () => void;
   toggleWireframe: () => void;
   toggleStats: () => void;
+  toggleMute: () => void;
+  setMuted: (muted: boolean) => void;
+  setViewMode: (viewMode: ViewMode) => void;
+  cycleViewMode: () => void;
+  toggleTouchControls: () => void;
   requestCameraReset: () => void;
   setTelemetry: (telemetry: RenderTelemetry) => void;
+
+  // Profile & Mode
+  switchProfile: (profileId: ProfileId) => void;
+  setMode: (mode: CombatMode) => void;
+  setAllyAcer: (enabled: boolean) => void;
+  resetProfiles: () => void;
+
+  // Shop & Loadout
+  buyArmor: (tierId: TierId) => PurchaseResult;
+  buyWeapon: (weaponId: WeaponId) => PurchaseResult;
+  buyPotion: (potionId: PotionId) => PurchaseResult;
+  equipArmor: (tierId: TierId) => void;
+  equipWeapon: (weaponId: WeaponId) => void;
+  equipWeaponTier: (tierId: TierId) => void;
+  equipSpecial: (abilityId: SpecialAbilityId) => void;
+
+  // Match lifecycle
+  startBattle: (modeOverride?: CombatMode) => void;
+  nextTournamentRound: () => void;
+  rematch: () => void;
+  returnToTitle: () => void;
+  syncMatchHud: (match: MatchState) => void;
+  handleCombatEvents: (events: CombatEvent[], match: MatchState) => void;
+  pushBanner: (
+    kind: CalloutBanner['kind'],
+    text: string,
+    subtext?: string,
+    accentHex?: string,
+    durationMs?: number,
+  ) => void;
+  pruneBanners: (now?: number) => void;
 }
 
-export const useGameStore = create<GameState>((set) => ({
+const initialPersisted = loadPersistedSave();
+const initialProfiles = initialPersisted?.profiles ?? createDefaultProfiles();
+const initialProfileId: ProfileId = initialPersisted?.activeProfileId ?? 'normal';
+const initialMode: CombatMode = initialPersisted?.selectedMode ?? '1v1';
+const initialAllyAcer = initialPersisted?.allyAcer ?? false;
+const initialMuted = initialPersisted?.muted ?? false;
+const initialViewMode: ViewMode = initialPersisted?.viewMode ?? '3d';
+
+const VIEW_MODE_CYCLE: readonly ViewMode[] = ['3d', '2.5d', '2d'];
+
+function persistFromState(s: GameState): void {
+  savePersistedState({
+    activeProfileId: s.activeProfileId,
+    profiles: s.profiles,
+    selectedMode: s.selectedMode,
+    allyAcer: s.allyAcer,
+    muted: s.muted,
+    viewMode: s.viewMode,
+  });
+}
+
+export const useGameStore = create<GameState>((set, get) => ({
   phase: 'title',
+  activeProfileId: initialProfileId,
+  profiles: initialProfiles,
+  selectedMode: initialMode,
+  allyAcer: initialAllyAcer,
+  viewMode: initialViewMode,
+  muted: initialMuted,
+  showTouchControls: false,
   showWireframe: false,
   showStats: true,
   cameraResetNonce: 0,
+  matchNonce: 0,
   telemetry: { fps: 0, drawCalls: 0, triangles: 0 },
+
+  activeMatch: null,
+  matchHud: null,
+  tournament: null,
+  lastPrize: null,
+  banners: [],
+
+  getActiveProfile: () => {
+    const s = get();
+    return s.profiles[s.activeProfileId];
+  },
+
   setPhase: (phase) => set({ phase }),
+  openArmory: () => set({ phase: 'armory' }),
+  closeArmory: () => set({ phase: 'title' }),
   toggleWireframe: () => set((s) => ({ showWireframe: !s.showWireframe })),
   toggleStats: () => set((s) => ({ showStats: !s.showStats })),
+  toggleMute: () => {
+    set((s) => ({ muted: !s.muted }));
+    persistFromState(get());
+  },
+  setMuted: (muted) => {
+    set({ muted });
+    persistFromState(get());
+  },
+  setViewMode: (viewMode) => {
+    set({ viewMode });
+    persistFromState(get());
+  },
+  cycleViewMode: () => {
+    const current = get().viewMode;
+    const idx = VIEW_MODE_CYCLE.indexOf(current);
+    const next = VIEW_MODE_CYCLE[(idx + 1) % VIEW_MODE_CYCLE.length];
+    set({ viewMode: next });
+    persistFromState(get());
+  },
+  toggleTouchControls: () => set((s) => ({ showTouchControls: !s.showTouchControls })),
   requestCameraReset: () => set((s) => ({ cameraResetNonce: s.cameraResetNonce + 1 })),
   setTelemetry: (telemetry) => set({ telemetry }),
+
+  switchProfile: (profileId) => {
+    set((s) => ({
+      activeProfileId: profileId,
+      allyAcer: profileId === 'acer_creator' ? false : s.allyAcer,
+      tournament: null,
+    }));
+    persistFromState(get());
+  },
+
+  setMode: (mode) => {
+    set({ selectedMode: mode });
+    persistFromState(get());
+  },
+
+  setAllyAcer: (enabled) => {
+    set((s) => ({
+      allyAcer: s.activeProfileId === 'acer_creator' ? false : enabled,
+    }));
+    persistFromState(get());
+  },
+
+  resetProfiles: () => {
+    const fresh = createDefaultProfiles();
+    set({
+      profiles: fresh,
+      activeProfileId: 'normal',
+      selectedMode: '1v1',
+      allyAcer: false,
+      tournament: null,
+      lastPrize: null,
+    });
+    persistFromState(get());
+  },
+
+  buyArmor: (tierId) => {
+    const s = get();
+    const profile = s.profiles[s.activeProfileId];
+    const spec = TIERS[tierId];
+    if (!spec) return { ok: false, reason: 'Unknown armor tier.' };
+    if (profile.unlockedArmors.includes(tierId)) {
+      return { ok: false, reason: 'Already unlocked.' };
+    }
+    if (spec.winOnly) {
+      return { ok: false, reason: 'Golden Crown can only be won in battle!' };
+    }
+    if (!profile.infiniteHydrobucks && profile.hydrobucks < spec.price) {
+      return { ok: false, reason: 'Not enough Hydrobucks.' };
+    }
+
+    const updated: ProfileState = {
+      ...profile,
+      hydrobucks: profile.infiniteHydrobucks ? profile.hydrobucks : profile.hydrobucks - spec.price,
+      unlockedArmors: [...profile.unlockedArmors, tierId],
+      unlockedWeaponTiers: profile.unlockedWeaponTiers.includes(tierId)
+        ? profile.unlockedWeaponTiers
+        : [...profile.unlockedWeaponTiers, tierId],
+      equippedArmor: tierId,
+      equippedWeaponTier: tierId,
+    };
+
+    set({
+      profiles: { ...s.profiles, [profile.id]: updated },
+    });
+    persistFromState(get());
+    return { ok: true };
+  },
+
+  buyWeapon: (weaponId) => {
+    const s = get();
+    const profile = s.profiles[s.activeProfileId];
+    const spec = WEAPONS[weaponId];
+    if (!spec) return { ok: false, reason: 'Unknown weapon.' };
+    if (profile.unlockedWeapons.includes(weaponId)) {
+      return { ok: false, reason: 'Already unlocked.' };
+    }
+    if (spec.creatorOnly) {
+      return { ok: false, reason: 'Shurikens are exclusive to Creator (Acer)!' };
+    }
+    if (spec.winOnly) {
+      return { ok: false, reason: 'Trident can only be won in battle!' };
+    }
+    if (!profile.infiniteHydrobucks && profile.hydrobucks < spec.price) {
+      return { ok: false, reason: 'Not enough Hydrobucks.' };
+    }
+
+    const updated: ProfileState = {
+      ...profile,
+      hydrobucks: profile.infiniteHydrobucks ? profile.hydrobucks : profile.hydrobucks - spec.price,
+      unlockedWeapons: [...profile.unlockedWeapons, weaponId],
+      equippedWeapon: weaponId,
+    };
+
+    set({
+      profiles: { ...s.profiles, [profile.id]: updated },
+    });
+    persistFromState(get());
+    return { ok: true };
+  },
+
+  buyPotion: (potionId) => {
+    const s = get();
+    const profile = s.profiles[s.activeProfileId];
+    const spec = POTIONS[potionId];
+    if (!spec) return { ok: false, reason: 'Unknown potion.' };
+    if (profile.infinitePotions) {
+      return { ok: true };
+    }
+    if (!profile.infiniteHydrobucks && profile.hydrobucks < spec.price) {
+      return { ok: false, reason: 'Not enough Hydrobucks.' };
+    }
+
+    const updated: ProfileState = {
+      ...profile,
+      hydrobucks: profile.infiniteHydrobucks ? profile.hydrobucks : profile.hydrobucks - spec.price,
+      potions: {
+        ...profile.potions,
+        [potionId]: (profile.potions[potionId] ?? 0) + 1,
+      },
+    };
+
+    set({
+      profiles: { ...s.profiles, [profile.id]: updated },
+    });
+    persistFromState(get());
+    return { ok: true };
+  },
+
+  equipArmor: (tierId) => {
+    const s = get();
+    const profile = s.profiles[s.activeProfileId];
+    if (!profile.unlockedArmors.includes(tierId)) return;
+    const updated: ProfileState = {
+      ...profile,
+      equippedArmor: tierId,
+      equippedWeaponTier: profile.unlockedWeaponTiers.includes(tierId)
+        ? tierId
+        : profile.equippedWeaponTier,
+    };
+    set({ profiles: { ...s.profiles, [profile.id]: updated } });
+    persistFromState(get());
+  },
+
+  equipWeapon: (weaponId) => {
+    const s = get();
+    const profile = s.profiles[s.activeProfileId];
+    if (!profile.unlockedWeapons.includes(weaponId)) return;
+    const updated: ProfileState = {
+      ...profile,
+      equippedWeapon: weaponId,
+    };
+    set({ profiles: { ...s.profiles, [profile.id]: updated } });
+    persistFromState(get());
+  },
+
+  equipWeaponTier: (tierId) => {
+    const s = get();
+    const profile = s.profiles[s.activeProfileId];
+    if (!profile.unlockedWeaponTiers.includes(tierId)) return;
+    const updated: ProfileState = {
+      ...profile,
+      equippedWeaponTier: tierId,
+    };
+    set({ profiles: { ...s.profiles, [profile.id]: updated } });
+    persistFromState(get());
+  },
+
+  equipSpecial: (abilityId) => {
+    const s = get();
+    const profile = s.profiles[s.activeProfileId];
+    const updated: ProfileState = {
+      ...profile,
+      equippedSpecial: abilityId,
+    };
+    set({ profiles: { ...s.profiles, [profile.id]: updated } });
+    persistFromState(get());
+  },
+
+  startBattle: (modeOverride) => {
+    const s = get();
+    const mode = modeOverride ?? s.selectedMode;
+    const profile = s.profiles[s.activeProfileId];
+
+    let tournament = s.tournament;
+    let tournamentOpponent = null;
+    let tournamentRound: 1 | 2 | 3 | undefined;
+
+    if (mode === 'tournament') {
+      if (!tournament || tournament.completed) {
+        tournament = createTournamentBracket(profile);
+      }
+      tournamentRound = tournament.round;
+      tournamentOpponent =
+        tournament.participants.find((p) => p.id === tournament?.currentOpponentId) ?? null;
+    } else {
+      tournament = null;
+    }
+
+    const match = createMatch({
+      mode,
+      profile,
+      allyAcer: s.allyAcer,
+      tournamentRound,
+      tournamentOpponent,
+    });
+
+    const startBanner: CalloutBanner = {
+      id: ++bannerSeq,
+      kind: 'start',
+      text: BATTLE_START_CALLOUT,
+      subtext:
+        mode === 'tournament' && tournament
+          ? `${tournament.roundName} · Round ${tournament.round}/3`
+          : undefined,
+      accentHex: '#ef4444',
+      expiresAt: Date.now() + 2100,
+    };
+
+    set({
+      phase: 'battle',
+      selectedMode: mode,
+      tournament,
+      activeMatch: match,
+      matchHud: buildMatchHudSnapshot(match),
+      lastPrize: null,
+      banners: [startBanner],
+      matchNonce: s.matchNonce + 1,
+    });
+  },
+
+  nextTournamentRound: () => {
+    const s = get();
+    if (!s.tournament || s.tournament.completed) {
+      get().startBattle('tournament');
+      return;
+    }
+    get().startBattle('tournament');
+  },
+
+  rematch: () => {
+    const s = get();
+    if (s.selectedMode === 'tournament' && s.tournament?.completed) {
+      set({ tournament: null });
+    }
+    get().startBattle(s.selectedMode);
+  },
+
+  returnToTitle: () => {
+    set({
+      phase: 'title',
+      activeMatch: null,
+      matchHud: null,
+      lastPrize: null,
+      banners: [],
+    });
+  },
+
+  syncMatchHud: (match) => {
+    set({ matchHud: buildMatchHudSnapshot(match) });
+  },
+
+  handleCombatEvents: (events, match) => {
+    if (events.length === 0) return;
+
+    const s = get();
+    const now = Date.now();
+    const newBanners: CalloutBanner[] = [];
+    let profileChanged = false;
+    let profile = s.profiles[s.activeProfileId];
+    let tournament = s.tournament;
+    let lastPrize = s.lastPrize;
+
+    for (const ev of events) {
+      if (ev.type === 'ko') {
+        newBanners.push({
+          id: ++bannerSeq,
+          kind: 'ko',
+          text: ev.message,
+          subtext: ev.fighterId === 'player' ? 'You were knocked out!' : 'Fighter eliminated!',
+          accentHex: '#dc2626',
+          expiresAt: now + 2200,
+        });
+        if (ev.killerId === 'player') {
+          profile = { ...profile, kos: profile.kos + 1 };
+          profileChanged = true;
+        }
+      } else if (ev.type === 'special_countered') {
+        newBanners.push({
+          id: ++bannerSeq,
+          kind: 'counter',
+          text: ev.message,
+          subtext: `${ev.defenderName} countered with ${POTIONS[ev.potionId].name}!`,
+          accentHex: '#38bdf8',
+          expiresAt: now + 2000,
+        });
+      } else if (ev.type === 'potion_drink' && ev.fighterId === 'player' && !profile.infinitePotions) {
+        const playerFighter = match.fighters.find((f) => f.isPlayer);
+        if (playerFighter) {
+          profile = { ...profile, potions: { ...playerFighter.potions } };
+          profileChanged = true;
+        }
+      } else if (ev.type === 'match_end') {
+        if (ev.outcome === 'victory') {
+          const prize = generateVictoryPrize(match.mode, profile, match.tournamentRound);
+          match.prize = prize;
+          lastPrize = prize;
+
+          const nextArmors = [...profile.unlockedArmors];
+          for (const a of prize.unlockedArmors) {
+            if (!nextArmors.includes(a)) nextArmors.push(a);
+          }
+          const nextWeapons = [...profile.unlockedWeapons];
+          for (const w of prize.unlockedWeapons) {
+            if (!nextWeapons.includes(w)) nextWeapons.push(w);
+          }
+          const nextWeaponTiers = [...profile.unlockedWeaponTiers];
+          for (const wt of prize.unlockedWeaponTiers) {
+            if (!nextWeaponTiers.includes(wt)) nextWeaponTiers.push(wt);
+          }
+          const nextPotions = { ...profile.potions };
+          if (!profile.infinitePotions) {
+            for (const [pid, count] of Object.entries(prize.potions)) {
+              const key = pid as PotionId;
+              nextPotions[key] = (nextPotions[key] ?? 0) + (count ?? 0);
+            }
+          }
+
+          profile = {
+            ...profile,
+            hydrobucks: profile.infiniteHydrobucks
+              ? profile.hydrobucks
+              : profile.hydrobucks + prize.hydrobucks,
+            unlockedArmors: nextArmors,
+            unlockedWeapons: nextWeapons,
+            unlockedWeaponTiers: nextWeaponTiers,
+            potions: nextPotions,
+            wins: profile.wins + 1,
+            shadowKingDefeats:
+              match.mode === 'shadow_king' ? profile.shadowKingDefeats + 1 : profile.shadowKingDefeats,
+            tournamentWins:
+              match.mode === 'tournament' && match.tournamentRound === 3
+                ? profile.tournamentWins + 1
+                : profile.tournamentWins,
+          };
+          profileChanged = true;
+
+          if (match.mode === 'tournament' && tournament) {
+            tournament = advanceTournamentBracket(tournament, true);
+          }
+        } else if (match.mode === 'tournament' && tournament) {
+          tournament = advanceTournamentBracket(tournament, false);
+        }
+      }
+    }
+
+    const activeBanners = s.banners.filter((b) => b.expiresAt > now).concat(newBanners);
+
+    set({
+      profiles: profileChanged ? { ...s.profiles, [profile.id]: profile } : s.profiles,
+      tournament,
+      lastPrize,
+      banners: activeBanners,
+      matchHud: buildMatchHudSnapshot(match),
+    });
+
+    if (profileChanged) {
+      persistFromState(get());
+    }
+  },
+
+  pushBanner: (kind, text, subtext, accentHex, durationMs = 2000) => {
+    const now = Date.now();
+    const banner: CalloutBanner = {
+      id: ++bannerSeq,
+      kind,
+      text,
+      subtext,
+      accentHex,
+      expiresAt: now + durationMs,
+    };
+    set((s) => ({
+      banners: s.banners.filter((b) => b.expiresAt > now).concat(banner),
+    }));
+  },
+
+  pruneBanners: (now = Date.now()) => {
+    set((s) => {
+      const next = s.banners.filter((b) => b.expiresAt > now);
+      return next.length === s.banners.length ? s : { banners: next };
+    });
+  },
 }));

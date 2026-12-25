@@ -1,0 +1,220 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import {
+  createMaterialLibrary,
+  getTierMaterials,
+  TIER_IDS,
+  TIER_PALETTES,
+} from '../materialFactory';
+import {
+  createProjectileMesh,
+  createWeaponMesh,
+  WEAPON_IDS,
+} from './weapons3D';
+import {
+  createSamuraiRig,
+  SAMURAI_ANIM_STATES,
+  updateSamuraiAnimation,
+} from './samuraiRig';
+import {
+  ARENA_COMBAT_RADIUS,
+  ARENA_TERRAIN_RADIUS,
+  createGrasslandsArena,
+  GRASS_TUFT_COUNT,
+} from './grasslandsArena';
+import { createCombatVfx } from '../vfx/combatVfx';
+
+function countPointLights(obj: THREE.Object3D): number {
+  let count = 0;
+  obj.traverse((child) => {
+    if (child instanceof THREE.PointLight) count++;
+  });
+  return count;
+}
+
+describe('materialFactory — 12 Armor & Weapon Tiers', () => {
+  it('keeps createMaterialLibrary() backwards-compatible and disposable', () => {
+    const lib = createMaterialLibrary();
+    expect(lib.darkStone).toBeInstanceOf(THREE.MeshStandardMaterial);
+    expect(lib.crimsonLacquer).toBeInstanceOf(THREE.MeshStandardMaterial);
+    lib.setWireframe(true);
+    expect(lib.darkStone.wireframe).toBe(true);
+    lib.setWireframe(false);
+    expect(lib.darkStone.wireframe).toBe(false);
+    expect(() => lib.dispose()).not.toThrow();
+  });
+
+  it('creates distinct PBR materials for all 12 tiers with wireframe toggle and clean dispose', () => {
+    expect(TIER_IDS).toHaveLength(12);
+    const primaryColors = new Set<number>();
+
+    for (const tierId of TIER_IDS) {
+      const mats = getTierMaterials(tierId);
+      expect(mats.tierId).toBe(tierId);
+      expect(mats.palette).toBe(TIER_PALETTES[tierId]);
+      expect(mats.primary).toBeInstanceOf(THREE.MeshStandardMaterial);
+      expect(mats.secondary).toBeInstanceOf(THREE.MeshStandardMaterial);
+      expect(mats.accent).toBeInstanceOf(THREE.MeshStandardMaterial);
+      expect(mats.cloth).toBeInstanceOf(THREE.MeshStandardMaterial);
+      expect(mats.blade).toBeInstanceOf(THREE.MeshStandardMaterial);
+      expect(mats.grip).toBeInstanceOf(THREE.MeshStandardMaterial);
+
+      primaryColors.add(mats.primary.color.getHex());
+
+      mats.setWireframe(true);
+      expect(mats.primary.wireframe).toBe(true);
+      expect(mats.blade.wireframe).toBe(true);
+      mats.setWireframe(false);
+      expect(mats.primary.wireframe).toBe(false);
+
+      expect(() => mats.dispose()).not.toThrow();
+    }
+
+    // Every single one of the 12 tiers has an unmistakable distinct primary color
+    expect(primaryColors.size).toBe(12);
+    // Distinct armor patterns for emerald, obsidian, and shadow_king
+    expect(TIER_PALETTES.emerald.pattern).toBe('lamellar');
+    expect(TIER_PALETTES.obsidian.pattern).toBe('obsidian_hex');
+    expect(TIER_PALETTES.shadow_king.pattern).toBe('oni_fissure');
+  });
+
+  it('falls back safely to emerald for unknown tier IDs', () => {
+    const mats = getTierMaterials('nonexistent_tier');
+    expect(mats.tierId).toBe('emerald');
+    mats.dispose();
+  });
+});
+
+describe('weapons3D — All 10 Weapons & Projectiles', () => {
+  it('builds procedural 3D meshes for all 10 weapons and disposes cleanly', () => {
+    expect(WEAPON_IDS).toHaveLength(10);
+
+    for (const weaponId of WEAPON_IDS) {
+      const model = createWeaponMesh(weaponId, 'gold');
+      expect(model.weaponId).toBe(weaponId);
+      expect(model.tierId).toBe('gold');
+      expect(model.group.children.length).toBeGreaterThan(0);
+      expect(model.tipOffset).toBeInstanceOf(THREE.Vector3);
+      expect(countPointLights(model.group)).toBe(0);
+      expect(() => model.dispose()).not.toThrow();
+    }
+  });
+
+  it('builds projectile meshes for ranged, thrown, and fallback weapons', () => {
+    for (const weaponId of ['bow', 'crossbow', 'grenade', 'grenade_launcher', 'trident', 'shurikens', 'sword']) {
+      const proj = createProjectileMesh(weaponId, 'golden_crown');
+      expect(proj.group.children.length).toBeGreaterThan(0);
+      expect(countPointLights(proj.group)).toBe(0);
+      expect(() => proj.dispose()).not.toThrow();
+    }
+  });
+});
+
+describe('samuraiRig — Articulated Samurai Warrior & Animations', () => {
+  it('creates an articulated samurai rig with all hierarchical pivots and zero PointLights', () => {
+    const rig = createSamuraiRig('emerald', 'sword', 'normal');
+    expect(rig.root).toBeInstanceOf(THREE.Group);
+    expect(rig.pivots.hips).toBeInstanceOf(THREE.Group);
+    expect(rig.pivots.torso).toBeInstanceOf(THREE.Group);
+    expect(rig.pivots.head).toBeInstanceOf(THREE.Group);
+    expect(rig.pivots.leftArm).toBeInstanceOf(THREE.Group);
+    expect(rig.pivots.rightArm).toBeInstanceOf(THREE.Group);
+    expect(rig.pivots.leftLeg).toBeInstanceOf(THREE.Group);
+    expect(rig.pivots.rightLeg).toBeInstanceOf(THREE.Group);
+    expect(rig.pivots.weaponMount).toBeInstanceOf(THREE.Group);
+    expect(rig.pivots.cape).toBeInstanceOf(THREE.Group);
+    expect(rig.crownGroup).toBeNull();
+    expect(countPointLights(rig.root)).toBe(0);
+
+    rig.setWeapon('trident');
+    expect(rig.weaponId).toBe('trident');
+    rig.setWireframe(true);
+    expect(rig.materials.primary.wireframe).toBe(true);
+    expect(() => rig.dispose()).not.toThrow();
+  });
+
+  it('adds floating golden crown for golden_crown tier and imposing aura for shadow_king', () => {
+    const creatorRig = createSamuraiRig('golden_crown', 'shurikens', 'creator');
+    expect(creatorRig.crownGroup).not.toBeNull();
+    expect(creatorRig.auraRing).not.toBeNull();
+    expect(creatorRig.root.scale.x).toBeGreaterThan(1);
+    creatorRig.dispose();
+
+    const bossRig = createSamuraiRig('shadow_king', 'axe', 'god');
+    expect(bossRig.crownGroup).toBeNull();
+    expect(bossRig.auraRing).not.toBeNull();
+    expect(bossRig.root.scale.x).toBeGreaterThan(1.1);
+    bossRig.dispose();
+  });
+
+  it('animates smoothly across all 11 animation states including KO tumble and victory pose', () => {
+    const rig = createSamuraiRig('golden_crown', 'sword', 'creator');
+
+    for (const state of SAMURAI_ANIM_STATES) {
+      updateSamuraiAnimation(rig, state, 0.016);
+      updateSamuraiAnimation(rig, { state, speed: 1.2 }, 0.05);
+      expect(rig.currentState).toBe(state);
+    }
+
+    // Verify KO drops hips downward cleanly
+    for (let i = 0; i < 20; i++) {
+      updateSamuraiAnimation(rig, 'ko', 0.05);
+    }
+    expect(rig.pivots.hips.position.y).toBeLessThan(0.4);
+    expect(rig.pivots.hips.rotation.x).toBeLessThan(-1.0);
+
+    // Verify floating crown updates rotation
+    expect(rig.crownGroup!.rotation.y).toBeGreaterThan(0);
+
+    rig.dispose();
+  });
+});
+
+describe('grasslandsArena — Sunlit Flat Grasslands Battlefield', () => {
+  it('builds flat grasslands with expected radii, ~800 instanced tufts, landmarks, and clean dispose', () => {
+    const arena = createGrasslandsArena();
+    expect(arena.combatRadius).toBe(ARENA_COMBAT_RADIUS);
+    expect(arena.terrainRadius).toBe(ARENA_TERRAIN_RADIUS);
+    expect(arena.grassTufts).toBeInstanceOf(THREE.InstancedMesh);
+    expect(arena.grassTufts.count).toBe(GRASS_TUFT_COUNT);
+    expect(arena.grassTufts.count).toBeGreaterThanOrEqual(800);
+    expect(countPointLights(arena.group)).toBe(0);
+
+    // Sway & mote animation update
+    expect(() => arena.update(0.5)).not.toThrow();
+    expect(() => arena.update(2.25)).not.toThrow();
+
+    arena.setWireframe(true);
+    arena.setWireframe(false);
+    expect(() => arena.dispose()).not.toThrow();
+  });
+});
+
+describe('combatVfx — Pooled 3D Combat & Special Ability VFX', () => {
+  it('spawns, updates to completion, clears, and disposes all combat VFX with zero PointLights', () => {
+    const scene = new THREE.Scene();
+    const vfx = createCombatVfx(scene);
+
+    vfx.spawnLavaRise({ x: 3, z: -2 });
+    vfx.spawnGoldShot({ x: -4, y: 1.2, z: 0 }, { x: 4, y: 1.1, z: 0 });
+    vfx.spawnAirBurn({ x: 0, z: 4 });
+    vfx.spawnPotionBarrier({ x: 0, z: 0 }, 'flame_resistance');
+    vfx.spawnPotionBarrier({ x: 1, z: 1 }, 'water_bottle');
+    vfx.spawnPotionBarrier({ x: -1, z: 1 }, 'gold_resistance');
+    vfx.spawnMeleeSlash({ x: 0, z: 0 }, Math.PI / 4, 0x5effa8);
+    vfx.spawnHitSparks({ x: 1, y: 1.1, z: 0 }, 0xffd700);
+    vfx.spawnExplosion({ x: -2, z: -3 }, 4.0);
+    vfx.spawnKoShockwave({ x: 0, z: 0 }, 0xff2949);
+
+    expect(countPointLights(vfx.group)).toBe(0);
+
+    // Advance 2 seconds in 60fps steps to exercise full lifecycle
+    for (let i = 0; i < 120; i++) {
+      vfx.update(1 / 60);
+    }
+
+    expect(() => vfx.clear()).not.toThrow();
+    expect(() => vfx.dispose()).not.toThrow();
+    expect(scene.children).not.toContain(vfx.group);
+  });
+});

@@ -1,0 +1,1581 @@
+/**
+ * Blood and Guts — 100% Procedural Web Audio API Sound Engine
+ *
+ * Zero external audio files. Safe in jsdom / SSR when AudioContext is unavailable.
+ * Routes all voices through a master GainNode + DynamicsCompressorNode to guarantee
+ * zero clipping and punchy, layered AAA samurai combat SFX.
+ */
+
+export interface SoundEngine {
+  /** Unlocks/resumes the underlying AudioContext (safe to call on any user gesture). */
+  unlock(): void;
+  /** Mutes or unmutes all synthesized audio output. */
+  setMuted(muted: boolean): void;
+  /** Returns whether audio output is currently muted. */
+  isMuted(): boolean;
+  /** Dramatic taiko drum roll + cast-bronze gong & brass hit for "Blood and Guts, Go!". */
+  playBattleStart(): void;
+  /** Distinct layered attack SFX with organic pitch jitter for all 10 weapons. */
+  playWeaponAttack(weaponId: string): void;
+  /** Crisp wind-burst + cloth snap for samurai dash. */
+  playDash(): void;
+  /** Crisp armor impact + sub thud (heavier crunch/sub when heavy = true). */
+  playHit(heavy?: boolean): void;
+  /** Deep filtered noise + sub-bass boom for Grenade / Grenade Launcher. */
+  playExplosion(): void;
+  /** Distinct special ability SFX: lava_rise, gold_shot, air_burn. */
+  playSpecialCast(abilityId: string): void;
+  /** Urgent samurai brass/taiko danger double-pulse warning to drink a counter potion. */
+  playSpecialWarning(): void;
+  /** Refreshing liquid potion gulp + bubble pops + subtle arcane shield hum. */
+  playPotionDrink(): void;
+  /** Crystalline parry shield chime + barrier burst when countering a special ability. */
+  playPotionCounter(): void;
+  /** Dramatic deep cast-bronze dojo gong + sub impact for "<NAME> KO!". */
+  playKO(): void;
+  /** Heroic pentatonic samurai victory fanfare with brass/koto warmth and bronze shimmer. */
+  playVictory(): void;
+  /** Somber descending defeat cadence with inharmonic bronze gong tail. */
+  playDefeat(): void;
+  /** Crisp tactile wooden lacquer UI click with subtle organic pitch variation. */
+  playUiClick(): void;
+  /** Sparkling Hydrobucks coin cascade for shop purchases. */
+  playPurchase(): void;
+  /** Releases event listeners and closes the AudioContext cleanly. */
+  dispose(): void;
+}
+
+export interface SoundEngineOptions {
+  /** Whether to attach window gesture listeners for automatic AudioContext unlock. Defaults to true. */
+  autoAttachUnlockListeners?: boolean;
+}
+
+type AudioContextCtor = new () => AudioContext;
+
+interface ToneSpec {
+  type: OscillatorType;
+  startFreq: number;
+  endFreq?: number;
+  startTime: number;
+  duration: number;
+  peakGain: number;
+  attack?: number;
+  detune?: number;
+  filterType?: BiquadFilterType;
+  filterStartFreq?: number;
+  filterEndFreq?: number;
+  filterQ?: number;
+}
+
+interface NoiseSpec {
+  buffer: AudioBuffer | null;
+  startTime: number;
+  duration: number;
+  peakGain: number;
+  attack?: number;
+  filterType?: BiquadFilterType;
+  startFreq?: number;
+  endFreq?: number;
+  q?: number;
+}
+
+const MIN_EXP = 0.0001;
+const MASTER_VOLUME = 0.78;
+
+const THROTTLE_WINDOWS_SEC: Record<string, number> = {
+  weapon_attack: 0.035,
+  hit: 0.032,
+  explosion: 0.04,
+  dash: 0.035,
+};
+
+function getAudioContextCtor(): AudioContextCtor | null {
+  const g = globalThis as unknown as {
+    AudioContext?: AudioContextCtor;
+    webkitAudioContext?: AudioContextCtor;
+  };
+  return g.AudioContext ?? g.webkitAudioContext ?? null;
+}
+
+function clampExp(value: number): number {
+  return Math.max(MIN_EXP, value);
+}
+
+/** Returns a random pitch multiplier within [1 - amount, 1 + amount]. */
+function pitchJitter(amount = 0.06): number {
+  return 1 + (Math.random() * 2 - 1) * amount;
+}
+
+/** Returns a random detune offset in cents within [-maxCents, +maxCents]. */
+function detuneJitter(maxCents = 14): number {
+  return (Math.random() * 2 - 1) * maxCents;
+}
+
+function setParamValue(param: AudioParam | undefined, value: number, time: number): void {
+  if (!param) return;
+  if (typeof param.setValueAtTime === 'function') {
+    param.setValueAtTime(value, time);
+  } else {
+    param.value = value;
+  }
+}
+
+function rampExp(param: AudioParam | undefined, value: number, endTime: number): void {
+  if (!param) return;
+  const safeVal = clampExp(value);
+  if (typeof param.exponentialRampToValueAtTime === 'function') {
+    param.exponentialRampToValueAtTime(safeVal, endTime);
+  } else if (typeof param.linearRampToValueAtTime === 'function') {
+    param.linearRampToValueAtTime(safeVal, endTime);
+  } else {
+    param.value = safeVal;
+  }
+}
+
+function rampLinear(param: AudioParam | undefined, value: number, endTime: number): void {
+  if (!param) return;
+  if (typeof param.linearRampToValueAtTime === 'function') {
+    param.linearRampToValueAtTime(value, endTime);
+  } else {
+    param.value = value;
+  }
+}
+
+function createNoiseBuffer(
+  ctx: AudioContext,
+  durationSeconds: number,
+  color: 'white' | 'rumble'
+): AudioBuffer | null {
+  if (typeof ctx.createBuffer !== 'function') return null;
+  try {
+    const sampleRate = ctx.sampleRate || 44100;
+    const length = Math.max(1, Math.floor(sampleRate * durationSeconds));
+    const buffer = ctx.createBuffer(1, length, sampleRate);
+    const data = typeof buffer.getChannelData === 'function' ? buffer.getChannelData(0) : null;
+    if (!data) return buffer;
+
+    if (color === 'white') {
+      for (let i = 0; i < length; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+    } else {
+      // Filtered brown-ish rumble noise for explosions, taiko resonance, and magma
+      let last = 0;
+      for (let i = 0; i < length; i++) {
+        const white = Math.random() * 2 - 1;
+        last = (last + 0.06 * white) / 1.06;
+        data[i] = Math.max(-1, Math.min(1, last * 3.4));
+      }
+    }
+    return buffer;
+  } catch {
+    return null;
+  }
+}
+
+function playTone(ctx: AudioContext, dest: AudioNode, spec: ToneSpec): void {
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  const t0 = spec.startTime;
+  const attack = Math.min(spec.attack ?? 0.008, spec.duration * 0.45);
+  const tEnd = t0 + Math.max(0.015, spec.duration);
+
+  osc.type = spec.type;
+  setParamValue(osc.frequency, clampExp(spec.startFreq), t0);
+  if (spec.endFreq !== undefined && spec.endFreq !== spec.startFreq) {
+    rampExp(osc.frequency, spec.endFreq, tEnd);
+  }
+  if (spec.detune !== undefined && osc.detune) {
+    setParamValue(osc.detune, spec.detune, t0);
+  }
+
+  setParamValue(gain.gain, MIN_EXP, t0);
+  rampLinear(gain.gain, Math.max(MIN_EXP, spec.peakGain), t0 + attack);
+  rampExp(gain.gain, MIN_EXP, tEnd);
+
+  if (spec.filterType && typeof ctx.createBiquadFilter === 'function') {
+    const filter = ctx.createBiquadFilter();
+    filter.type = spec.filterType;
+    setParamValue(filter.frequency, clampExp(spec.filterStartFreq ?? 2000), t0);
+    if (spec.filterEndFreq !== undefined) {
+      rampExp(filter.frequency, spec.filterEndFreq, tEnd);
+    }
+    if (spec.filterQ !== undefined && filter.Q) {
+      setParamValue(filter.Q, spec.filterQ, t0);
+    }
+    osc.connect(filter);
+    filter.connect(gain);
+  } else {
+    osc.connect(gain);
+  }
+
+  gain.connect(dest);
+  osc.start(t0);
+  osc.stop(tEnd + 0.02);
+}
+
+function playNoise(ctx: AudioContext, dest: AudioNode, spec: NoiseSpec): void {
+  if (!spec.buffer || typeof ctx.createBufferSource !== 'function') return;
+
+  const src = ctx.createBufferSource();
+  src.buffer = spec.buffer;
+
+  const gain = ctx.createGain();
+  const t0 = spec.startTime;
+  const attack = Math.min(spec.attack ?? 0.006, spec.duration * 0.4);
+  const tEnd = t0 + Math.max(0.015, spec.duration);
+
+  setParamValue(gain.gain, MIN_EXP, t0);
+  rampLinear(gain.gain, Math.max(MIN_EXP, spec.peakGain), t0 + attack);
+  rampExp(gain.gain, MIN_EXP, tEnd);
+
+  if (spec.filterType && typeof ctx.createBiquadFilter === 'function') {
+    const filter = ctx.createBiquadFilter();
+    filter.type = spec.filterType;
+    setParamValue(filter.frequency, clampExp(spec.startFreq ?? 1200), t0);
+    if (spec.endFreq !== undefined && spec.endFreq !== spec.startFreq) {
+      rampExp(filter.frequency, spec.endFreq, tEnd);
+    }
+    if (spec.q !== undefined && filter.Q) {
+      setParamValue(filter.Q, spec.q, t0);
+    }
+    src.connect(filter);
+    filter.connect(gain);
+  } else {
+    src.connect(gain);
+  }
+
+  gain.connect(dest);
+  src.start(t0);
+  src.stop(tEnd + 0.02);
+}
+
+export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine {
+  const { autoAttachUnlockListeners = true } = options;
+
+  let ctx: AudioContext | null = null;
+  let masterGain: GainNode | null = null;
+  let compressor: DynamicsCompressorNode | null = null;
+  let whiteNoise: AudioBuffer | null = null;
+  let rumbleNoise: AudioBuffer | null = null;
+  let muted = false;
+  let listenersAttached = false;
+  let disposed = false;
+  const lastPlayedAt = new Map<string, number>();
+
+  const detachUnlockListeners = (): void => {
+    if (!listenersAttached || typeof window === 'undefined') return;
+    window.removeEventListener('pointerdown', handleFirstInteraction);
+    window.removeEventListener('keydown', handleFirstInteraction);
+    window.removeEventListener('touchstart', handleFirstInteraction);
+    listenersAttached = false;
+  };
+
+  const handleFirstInteraction = (): void => {
+    unlock();
+    if (ctx && ctx.state === 'running') {
+      detachUnlockListeners();
+    }
+  };
+
+  const attachUnlockListeners = (): void => {
+    if (!autoAttachUnlockListeners || listenersAttached || disposed) return;
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+    window.addEventListener('pointerdown', handleFirstInteraction, { passive: true });
+    window.addEventListener('keydown', handleFirstInteraction, { passive: true });
+    window.addEventListener('touchstart', handleFirstInteraction, { passive: true });
+    listenersAttached = true;
+  };
+
+  const ensureContext = (): { ctx: AudioContext; bus: AudioNode } | null => {
+    if (disposed) return null;
+
+    if (!ctx) {
+      const Ctor = getAudioContextCtor();
+      if (!Ctor) return null;
+
+      try {
+        ctx = new Ctor();
+        masterGain = ctx.createGain();
+        setParamValue(masterGain.gain, muted ? 0 : MASTER_VOLUME, ctx.currentTime);
+
+        if (typeof ctx.createDynamicsCompressor === 'function') {
+          compressor = ctx.createDynamicsCompressor();
+          const now = ctx.currentTime;
+          setParamValue(compressor.threshold, -14, now);
+          setParamValue(compressor.knee, 12, now);
+          setParamValue(compressor.ratio, 8, now);
+          setParamValue(compressor.attack, 0.003, now);
+          setParamValue(compressor.release, 0.15, now);
+
+          masterGain.connect(compressor);
+          compressor.connect(ctx.destination);
+        } else {
+          masterGain.connect(ctx.destination);
+        }
+
+        whiteNoise = createNoiseBuffer(ctx, 1.5, 'white');
+        rumbleNoise = createNoiseBuffer(ctx, 1.5, 'rumble');
+      } catch {
+        ctx = null;
+        masterGain = null;
+        compressor = null;
+        return null;
+      }
+    }
+
+    if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+      try {
+        const res = ctx.resume();
+        if (res && typeof res.catch === 'function') {
+          res.catch(() => {
+            /* ignore autoplay rejection until gesture */
+          });
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+
+    if (!masterGain) return null;
+    return { ctx, bus: masterGain };
+  };
+
+  const shouldThrottle = (key: string, now: number): boolean => {
+    const minWindow = THROTTLE_WINDOWS_SEC[key];
+    if (!minWindow) return false;
+    const prev = lastPlayedAt.get(key);
+    if (prev !== undefined && now - prev < minWindow) {
+      return true;
+    }
+    lastPlayedAt.set(key, now);
+    return false;
+  };
+
+  const withAudio = (
+    fn: (audioCtx: AudioContext, bus: AudioNode, now: number) => void,
+    throttleKey?: string
+  ): void => {
+    if (muted || disposed) return;
+    const ready = ensureContext();
+    if (!ready) return;
+    const now = ready.ctx.currentTime;
+    if (throttleKey && shouldThrottle(throttleKey, now)) {
+      return;
+    }
+    try {
+      fn(ready.ctx, ready.bus, now);
+    } catch {
+      // Never let Web Audio edge cases crash the gameplay loop
+    }
+  };
+
+  const unlock = (): void => {
+    if (disposed) return;
+    const ready = ensureContext();
+    if (ready && ready.ctx.state === 'running') {
+      detachUnlockListeners();
+    }
+  };
+
+  const setMuted = (nextMuted: boolean): void => {
+    muted = Boolean(nextMuted);
+    if (ctx && masterGain) {
+      const target = muted ? 0 : MASTER_VOLUME;
+      if (typeof masterGain.gain.setTargetAtTime === 'function') {
+        masterGain.gain.setTargetAtTime(target, ctx.currentTime, 0.01);
+      } else {
+        setParamValue(masterGain.gain, target, ctx.currentTime);
+      }
+    }
+  };
+
+  const isMuted = (): boolean => muted;
+
+  const playTaikoHit = (
+    audioCtx: AudioContext,
+    bus: AudioNode,
+    time: number,
+    intensity: number
+  ): void => {
+    const j = pitchJitter(0.03);
+    // Deep drum skin body
+    playTone(audioCtx, bus, {
+      type: 'sine',
+      startFreq: (125 + intensity * 25) * j,
+      endFreq: 42 * j,
+      startTime: time,
+      duration: 0.22 + intensity * 0.16,
+      peakGain: 0.42 * intensity,
+      attack: 0.004,
+    });
+    // Wood rim / bachi transient
+    playNoise(audioCtx, bus, {
+      buffer: whiteNoise,
+      startTime: time,
+      duration: 0.055,
+      peakGain: 0.22 * intensity,
+      attack: 0.002,
+      filterType: 'bandpass',
+      startFreq: 900 * j,
+      endFreq: 350,
+      q: 1.8,
+    });
+  };
+
+  /** Layered cast-bronze gong partials with detuned beating pairs for organic shimmer. */
+  const playBronzeGong = (
+    audioCtx: AudioContext,
+    bus: AudioNode,
+    time: number,
+    partials: number[],
+    baseDuration: number,
+    baseGain: number
+  ): void => {
+    partials.forEach((freq, idx) => {
+      const dur = Math.max(0.4, baseDuration - idx * 0.12);
+      const gain = baseGain / (1 + idx * 0.36);
+      playTone(audioCtx, bus, {
+        type: idx % 2 === 0 ? 'triangle' : 'sine',
+        startFreq: freq,
+        endFreq: freq * 0.985,
+        startTime: time,
+        duration: dur,
+        peakGain: gain,
+        attack: 0.012,
+        detune: -6 - idx * 1.5,
+      });
+      // Detuned beating twin on lower body partials for cast-bronze shimmer
+      if (idx < 3) {
+        playTone(audioCtx, bus, {
+          type: 'sine',
+          startFreq: freq * 1.004,
+          endFreq: freq * 0.988,
+          startTime: time + 0.004,
+          duration: dur * 0.92,
+          peakGain: gain * 0.58,
+          attack: 0.018,
+          detune: 8 + idx * 2,
+        });
+      }
+    });
+  };
+
+  const playBattleStart = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      // Accelerating taiko drum roll
+      const rollOffsets = [0.0, 0.09, 0.17, 0.24, 0.30];
+      rollOffsets.forEach((offset, idx) => {
+        playTaikoHit(audioCtx, bus, now + offset, 0.48 + idx * 0.1);
+      });
+
+      // Massive climactic slam + cast-bronze gong + heroic brass fifth for "Blood and Guts, Go!"
+      const slamTime = now + 0.38;
+      playTaikoHit(audioCtx, bus, slamTime, 1.0);
+      playBronzeGong(audioCtx, bus, slamTime, [185, 277.5, 392, 540], 1.32, 0.14);
+
+      // Heroic brass fifth swell (A3 + E4)
+      [220, 329.63].forEach((freq, i) => {
+        playTone(audioCtx, bus, {
+          type: 'sawtooth',
+          startFreq: freq,
+          endFreq: freq * 1.004,
+          startTime: slamTime,
+          duration: 0.95,
+          peakGain: i === 0 ? 0.15 : 0.11,
+          attack: 0.04,
+          filterType: 'lowpass',
+          filterStartFreq: 450,
+          filterEndFreq: 2200,
+          filterQ: 1.2,
+        });
+      });
+
+      // Shimmering metallic wash
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: slamTime,
+        duration: 0.78,
+        peakGain: 0.12,
+        attack: 0.01,
+        filterType: 'bandpass',
+        startFreq: 2400,
+        endFreq: 900,
+        q: 1.2,
+      });
+    });
+  };
+
+  const playSwordWhoosh = (audioCtx: AudioContext, bus: AudioNode, now: number): void => {
+    const j = pitchJitter(0.06);
+    // Crisp steel/tsuba draw transient
+    playNoise(audioCtx, bus, {
+      buffer: whiteNoise,
+      startTime: now,
+      duration: 0.032,
+      peakGain: 0.16,
+      attack: 0.002,
+      filterType: 'highpass',
+      startFreq: 3200 * j,
+    });
+    // Low-mid air body (220-420Hz whoosh)
+    playNoise(audioCtx, bus, {
+      buffer: rumbleNoise ?? whiteNoise,
+      startTime: now + 0.006,
+      duration: 0.19,
+      peakGain: 0.24,
+      attack: 0.016,
+      filterType: 'bandpass',
+      startFreq: 240 * j,
+      endFreq: 420 * j,
+      q: 1.3,
+    });
+    // Cutting blade wind sweep
+    playNoise(audioCtx, bus, {
+      buffer: whiteNoise,
+      startTime: now + 0.005,
+      duration: 0.21,
+      peakGain: 0.26,
+      attack: 0.018,
+      filterType: 'bandpass',
+      startFreq: 680 * j,
+      endFreq: 2700 * j,
+      q: 1.6,
+    });
+    // Katana steel gleam
+    playTone(audioCtx, bus, {
+      type: 'triangle',
+      startFreq: 1680 * j,
+      endFreq: 1180 * j,
+      startTime: now + 0.01,
+      duration: 0.14,
+      peakGain: 0.095,
+      attack: 0.006,
+      detune: detuneJitter(12),
+    });
+    playTone(audioCtx, bus, {
+      type: 'sine',
+      startFreq: 2520 * j,
+      endFreq: 1850 * j,
+      startTime: now + 0.015,
+      duration: 0.12,
+      peakGain: 0.055,
+      attack: 0.005,
+    });
+  };
+
+  const playWeaponAttack = (weaponId: string): void => {
+    withAudio((audioCtx, bus, now) => {
+      const j = pitchJitter(0.06);
+      switch (weaponId) {
+        case 'sword':
+          playSwordWhoosh(audioCtx, bus, now);
+          break;
+
+        case 'dagger':
+          // Quick razor-sharp tanto snap
+          playNoise(audioCtx, bus, {
+            buffer: whiteNoise,
+            startTime: now,
+            duration: 0.085,
+            peakGain: 0.26,
+            attack: 0.004,
+            filterType: 'highpass',
+            startFreq: 2100 * j,
+            endFreq: 4800 * j,
+            q: 1.2,
+          });
+          playTone(audioCtx, bus, {
+            type: 'triangle',
+            startFreq: 2650 * j,
+            endFreq: 1650 * j,
+            startTime: now,
+            duration: 0.07,
+            peakGain: 0.11,
+            attack: 0.003,
+            detune: detuneJitter(16),
+          });
+          break;
+
+        case 'spear':
+          // Long-reach piercing thrust
+          playNoise(audioCtx, bus, {
+            buffer: whiteNoise,
+            startTime: now,
+            duration: 0.18,
+            peakGain: 0.24,
+            attack: 0.012,
+            filterType: 'bandpass',
+            startFreq: 480 * j,
+            endFreq: 2100 * j,
+            q: 2.2,
+          });
+          playTone(audioCtx, bus, {
+            type: 'sine',
+            startFreq: 340 * j,
+            endFreq: 160 * j,
+            startTime: now,
+            duration: 0.14,
+            peakGain: 0.14,
+            attack: 0.006,
+          });
+          playTone(audioCtx, bus, {
+            type: 'triangle',
+            startFreq: 1420 * j,
+            endFreq: 980 * j,
+            startTime: now + 0.02,
+            duration: 0.1,
+            peakGain: 0.08,
+            attack: 0.005,
+            detune: detuneJitter(12),
+          });
+          break;
+
+        case 'axe':
+          // Heavy visceral cleave: sub-body + low-mid wind + blade-edge whistle
+          playTone(audioCtx, bus, {
+            type: 'sine',
+            startFreq: 96 * j,
+            endFreq: 40 * j,
+            startTime: now,
+            duration: 0.26,
+            peakGain: 0.28,
+            attack: 0.01,
+          });
+          playNoise(audioCtx, bus, {
+            buffer: rumbleNoise ?? whiteNoise,
+            startTime: now,
+            duration: 0.3,
+            peakGain: 0.34,
+            attack: 0.024,
+            filterType: 'bandpass',
+            startFreq: 260 * j,
+            endFreq: 680 * j,
+            q: 1.1,
+          });
+          playTone(audioCtx, bus, {
+            type: 'sawtooth',
+            startFreq: 145 * j,
+            endFreq: 52 * j,
+            startTime: now,
+            duration: 0.26,
+            peakGain: 0.18,
+            attack: 0.015,
+            filterType: 'lowpass',
+            filterStartFreq: 550 * j,
+            filterEndFreq: 160,
+          });
+          // Heavy blade-edge whistle
+          playNoise(audioCtx, bus, {
+            buffer: whiteNoise,
+            startTime: now + 0.02,
+            duration: 0.18,
+            peakGain: 0.15,
+            attack: 0.015,
+            filterType: 'bandpass',
+            startFreq: 1380 * j,
+            endFreq: 720 * j,
+            q: 2.6,
+          });
+          break;
+
+        case 'bow':
+          // Taut bowstring twang + arrow whistle
+          playTone(audioCtx, bus, {
+            type: 'triangle',
+            startFreq: 245 * j,
+            endFreq: 138 * j,
+            startTime: now,
+            duration: 0.22,
+            peakGain: 0.24,
+            attack: 0.003,
+            detune: detuneJitter(12),
+          });
+          playTone(audioCtx, bus, {
+            type: 'sawtooth',
+            startFreq: 490 * j,
+            endFreq: 276 * j,
+            startTime: now,
+            duration: 0.16,
+            peakGain: 0.09,
+            attack: 0.003,
+            filterType: 'bandpass',
+            filterStartFreq: 800 * j,
+            filterEndFreq: 420 * j,
+          });
+          playNoise(audioCtx, bus, {
+            buffer: whiteNoise,
+            startTime: now + 0.02,
+            duration: 0.13,
+            peakGain: 0.18,
+            attack: 0.008,
+            filterType: 'highpass',
+            startFreq: 2000 * j,
+            endFreq: 3800 * j,
+          });
+          break;
+
+        case 'crossbow':
+          // Crisp bandpass-filtered metallic latch snap + noise transient + bolt zip
+          playNoise(audioCtx, bus, {
+            buffer: whiteNoise,
+            startTime: now,
+            duration: 0.028,
+            peakGain: 0.24,
+            attack: 0.001,
+            filterType: 'bandpass',
+            startFreq: 2600 * j,
+            endFreq: 1100 * j,
+            q: 2.4,
+          });
+          playTone(audioCtx, bus, {
+            type: 'sawtooth',
+            startFreq: 1020 * j,
+            endFreq: 240 * j,
+            startTime: now,
+            duration: 0.038,
+            peakGain: 0.17,
+            attack: 0.001,
+            filterType: 'bandpass',
+            filterStartFreq: 2200 * j,
+            filterEndFreq: 850,
+            filterQ: 2.2,
+          });
+          playTone(audioCtx, bus, {
+            type: 'triangle',
+            startFreq: 460 * j,
+            endFreq: 190 * j,
+            startTime: now + 0.008,
+            duration: 0.085,
+            peakGain: 0.16,
+            attack: 0.002,
+          });
+          playNoise(audioCtx, bus, {
+            buffer: whiteNoise,
+            startTime: now + 0.01,
+            duration: 0.1,
+            peakGain: 0.22,
+            attack: 0.003,
+            filterType: 'bandpass',
+            startFreq: 2600 * j,
+            endFreq: 4600 * j,
+            q: 2.0,
+          });
+          break;
+
+        case 'grenade':
+          // Metallic pin ring harmonics + spring-lever snap + lob whoosh
+          playTone(audioCtx, bus, {
+            type: 'sine',
+            startFreq: 3150 * j,
+            endFreq: 2820 * j,
+            startTime: now,
+            duration: 0.055,
+            peakGain: 0.11,
+            attack: 0.002,
+          });
+          playTone(audioCtx, bus, {
+            type: 'triangle',
+            startFreq: 4720 * j,
+            endFreq: 4180 * j,
+            startTime: now + 0.003,
+            duration: 0.045,
+            peakGain: 0.065,
+            attack: 0.002,
+          });
+          // Spring-lever spoon snap
+          playNoise(audioCtx, bus, {
+            buffer: whiteNoise,
+            startTime: now + 0.016,
+            duration: 0.025,
+            peakGain: 0.18,
+            attack: 0.001,
+            filterType: 'bandpass',
+            startFreq: 1900 * j,
+            endFreq: 900,
+            q: 2.6,
+          });
+          // Arm lob whoosh
+          playNoise(audioCtx, bus, {
+            buffer: whiteNoise,
+            startTime: now + 0.032,
+            duration: 0.2,
+            peakGain: 0.24,
+            attack: 0.02,
+            filterType: 'bandpass',
+            startFreq: 420 * j,
+            endFreq: 980 * j,
+            q: 1.4,
+          });
+          break;
+
+        case 'grenade_launcher':
+          // Iconic hollow pneumatic "THOOMP!" + filtered breech clack
+          playTone(audioCtx, bus, {
+            type: 'sine',
+            startFreq: 185 * j,
+            endFreq: 46 * j,
+            startTime: now,
+            duration: 0.22,
+            peakGain: 0.44,
+            attack: 0.004,
+          });
+          playNoise(audioCtx, bus, {
+            buffer: rumbleNoise ?? whiteNoise,
+            startTime: now,
+            duration: 0.16,
+            peakGain: 0.28,
+            attack: 0.004,
+            filterType: 'lowpass',
+            startFreq: 900 * j,
+            endFreq: 180,
+          });
+          // Filtered metallic breech clack transient (no raw square)
+          playNoise(audioCtx, bus, {
+            buffer: whiteNoise,
+            startTime: now,
+            duration: 0.026,
+            peakGain: 0.2,
+            attack: 0.001,
+            filterType: 'bandpass',
+            startFreq: 1450 * j,
+            endFreq: 620,
+            q: 2.2,
+          });
+          playTone(audioCtx, bus, {
+            type: 'triangle',
+            startFreq: 680 * j,
+            endFreq: 260 * j,
+            startTime: now,
+            duration: 0.034,
+            peakGain: 0.12,
+            attack: 0.001,
+            filterType: 'bandpass',
+            filterStartFreq: 1100 * j,
+            filterEndFreq: 420,
+            filterQ: 2.0,
+          });
+          break;
+
+        case 'trident':
+          // Regal trident: low-mid haft body + sweeping whoosh + 3-prong triad + crystalline shimmer
+          playTone(audioCtx, bus, {
+            type: 'sine',
+            startFreq: 220 * j,
+            endFreq: 110 * j,
+            startTime: now,
+            duration: 0.18,
+            peakGain: 0.2,
+            attack: 0.008,
+          });
+          playNoise(audioCtx, bus, {
+            buffer: whiteNoise,
+            startTime: now,
+            duration: 0.24,
+            peakGain: 0.22,
+            attack: 0.015,
+            filterType: 'bandpass',
+            startFreq: 520 * j,
+            endFreq: 2500 * j,
+            q: 1.8,
+          });
+          [880, 1318.5, 1760].forEach((freq, idx) => {
+            playTone(audioCtx, bus, {
+              type: 'sine',
+              startFreq: freq * j,
+              endFreq: freq * 1.02 * j,
+              startTime: now + idx * 0.018,
+              duration: 0.26,
+              peakGain: 0.095 - idx * 0.018,
+              attack: 0.006,
+              detune: detuneJitter(10),
+            });
+          });
+          // Crystalline shimmer wash
+          playNoise(audioCtx, bus, {
+            buffer: whiteNoise,
+            startTime: now + 0.02,
+            duration: 0.26,
+            peakGain: 0.1,
+            attack: 0.015,
+            filterType: 'highpass',
+            startFreq: 3400 * j,
+            endFreq: 5200 * j,
+          });
+          break;
+
+        case 'shurikens': {
+          // Rapid triple shuriken barrage: zip-zip-zip! Randomized base pitch + per-star spread
+          const baseJ = pitchJitter(0.07);
+          const step = 0.056 + Math.random() * 0.016;
+          [0, 1, 2].forEach((idx) => {
+            const starJ = baseJ * pitchJitter(0.05);
+            const t = now + idx * step;
+            playNoise(audioCtx, bus, {
+              buffer: whiteNoise,
+              startTime: t,
+              duration: 0.075,
+              peakGain: 0.22,
+              attack: 0.004,
+              filterType: 'bandpass',
+              startFreq: (2400 + idx * 240) * starJ,
+              endFreq: (4800 + idx * 200) * starJ,
+              q: 3.0,
+            });
+            playTone(audioCtx, bus, {
+              type: 'triangle',
+              startFreq: (2200 + idx * 170) * starJ,
+              endFreq: (1350 + idx * 110) * starJ,
+              startTime: t,
+              duration: 0.06,
+              peakGain: 0.11,
+              attack: 0.002,
+              detune: detuneJitter(18),
+            });
+          });
+          break;
+        }
+
+        default:
+          playSwordWhoosh(audioCtx, bus, now);
+          break;
+      }
+    }, 'weapon_attack');
+  };
+
+  const playDash = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      const j = pitchJitter(0.06);
+      // Crisp wind-burst sweep
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now,
+        duration: 0.15,
+        peakGain: 0.24,
+        attack: 0.01,
+        filterType: 'bandpass',
+        startFreq: 520 * j,
+        endFreq: 1950 * j,
+        q: 1.5,
+      });
+      // Hakama cloth snap transient
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now + 0.008,
+        duration: 0.05,
+        peakGain: 0.18,
+        attack: 0.003,
+        filterType: 'highpass',
+        startFreq: 1800 * j,
+        endFreq: 3400 * j,
+      });
+      // Subtle grounded footwork push
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 145 * j,
+        endFreq: 64 * j,
+        startTime: now,
+        duration: 0.075,
+        peakGain: 0.16,
+        attack: 0.004,
+      });
+    }, 'dash');
+  };
+
+  const playHit = (heavy = false): void => {
+    withAudio((audioCtx, bus, now) => {
+      const j = pitchJitter(0.06);
+      // Sub impact thud
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: (heavy ? 135 : 155) * j,
+        endFreq: (heavy ? 34 : 48) * j,
+        startTime: now,
+        duration: heavy ? 0.24 : 0.13,
+        peakGain: heavy ? 0.48 : 0.34,
+        attack: 0.003,
+      });
+
+      // Crisp armor clang partials
+      const partials = heavy ? [640, 1080, 1620] : [940, 1480];
+      partials.forEach((freq, idx) => {
+        playTone(audioCtx, bus, {
+          type: 'triangle',
+          startFreq: freq * j,
+          endFreq: freq * 0.86 * j,
+          startTime: now,
+          duration: heavy ? 0.19 : 0.1,
+          peakGain: (heavy ? 0.16 : 0.12) / (1 + idx * 0.4),
+          attack: 0.002,
+          detune: detuneJitter(15),
+        });
+      });
+
+      // Impact crunch noise
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now,
+        duration: heavy ? 0.16 : 0.08,
+        peakGain: heavy ? 0.32 : 0.2,
+        attack: 0.002,
+        filterType: 'bandpass',
+        startFreq: (heavy ? 1200 : 1800) * j,
+        endFreq: 380 * j,
+        q: 1.2,
+      });
+    }, 'hit');
+  };
+
+  const playExplosion = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      const j = pitchJitter(0.05);
+      // Initial sharp blast crack
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now,
+        duration: 0.08,
+        peakGain: 0.4,
+        attack: 0.002,
+        filterType: 'bandpass',
+        startFreq: 1800 * j,
+        endFreq: 320 * j,
+        q: 0.9,
+      });
+
+      // Deep sub shockwave drop
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 112 * j,
+        endFreq: 26 * j,
+        startTime: now,
+        duration: 0.55,
+        peakGain: 0.55,
+        attack: 0.005,
+      });
+
+      // Rolling filtered explosion rumble
+      playNoise(audioCtx, bus, {
+        buffer: rumbleNoise ?? whiteNoise,
+        startTime: now + 0.01,
+        duration: 0.78,
+        peakGain: 0.48,
+        attack: 0.012,
+        filterType: 'lowpass',
+        startFreq: 720 * j,
+        endFreq: 85,
+        q: 0.8,
+      });
+    }, 'explosion');
+  };
+
+  const playSpecialCast = (abilityId: string): void => {
+    withAudio((audioCtx, bus, now) => {
+      switch (abilityId) {
+        case 'lava_rise':
+          // Rising tectonic magma rumble
+          playTone(audioCtx, bus, {
+            type: 'sawtooth',
+            startFreq: 46,
+            endFreq: 128,
+            startTime: now,
+            duration: 0.82,
+            peakGain: 0.28,
+            attack: 0.12,
+            filterType: 'lowpass',
+            filterStartFreq: 140,
+            filterEndFreq: 620,
+            filterQ: 2.2,
+          });
+          playNoise(audioCtx, bus, {
+            buffer: rumbleNoise ?? whiteNoise,
+            startTime: now,
+            duration: 0.9,
+            peakGain: 0.42,
+            attack: 0.15,
+            filterType: 'bandpass',
+            startFreq: 160,
+            endFreq: 980,
+            q: 1.4,
+          });
+          playNoise(audioCtx, bus, {
+            buffer: whiteNoise,
+            startTime: now + 0.18,
+            duration: 0.55,
+            peakGain: 0.16,
+            attack: 0.08,
+            filterType: 'highpass',
+            startFreq: 1800,
+            endFreq: 3200,
+          });
+          break;
+
+        case 'gold_shot':
+          // Shimmering harmonic golden energy beam
+          [523.25, 783.99, 1046.5, 1567.98].forEach((freq, idx) => {
+            playTone(audioCtx, bus, {
+              type: idx % 2 === 0 ? 'sine' : 'triangle',
+              startFreq: freq * 0.92,
+              endFreq: freq * 1.12,
+              startTime: now + idx * 0.03,
+              duration: 0.72,
+              peakGain: 0.14 / (1 + idx * 0.25),
+              attack: 0.04,
+            });
+          });
+          playTone(audioCtx, bus, {
+            type: 'sawtooth',
+            startFreq: 440,
+            endFreq: 880,
+            startTime: now + 0.05,
+            duration: 0.65,
+            peakGain: 0.16,
+            attack: 0.05,
+            filterType: 'bandpass',
+            filterStartFreq: 900,
+            filterEndFreq: 3600,
+            filterQ: 2.5,
+          });
+          break;
+
+        case 'air_burn':
+          // Roaring wind-fire vortex sweep
+          playNoise(audioCtx, bus, {
+            buffer: whiteNoise,
+            startTime: now,
+            duration: 0.85,
+            peakGain: 0.36,
+            attack: 0.08,
+            filterType: 'bandpass',
+            startFreq: 380,
+            endFreq: 2400,
+            q: 2.0,
+          });
+          playNoise(audioCtx, bus, {
+            buffer: rumbleNoise ?? whiteNoise,
+            startTime: now + 0.04,
+            duration: 0.78,
+            peakGain: 0.28,
+            attack: 0.06,
+            filterType: 'lowpass',
+            startFreq: 950,
+            endFreq: 240,
+          });
+          playTone(audioCtx, bus, {
+            type: 'sawtooth',
+            startFreq: 260,
+            endFreq: 680,
+            startTime: now,
+            duration: 0.65,
+            peakGain: 0.12,
+            attack: 0.08,
+            filterType: 'bandpass',
+            filterStartFreq: 500,
+            filterEndFreq: 1800,
+            filterQ: 3.0,
+          });
+          break;
+
+        default:
+          // Generic dramatic energy surge fallback
+          playTone(audioCtx, bus, {
+            type: 'sawtooth',
+            startFreq: 220,
+            endFreq: 660,
+            startTime: now,
+            duration: 0.55,
+            peakGain: 0.2,
+            attack: 0.05,
+            filterType: 'lowpass',
+            filterStartFreq: 600,
+            filterEndFreq: 2400,
+          });
+          break;
+      }
+    });
+  };
+
+  const playSpecialWarning = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      // Urgent samurai danger cue: dark filtered brass/taiko tension double-pulse + metallic war-bell ring
+      [0, 0.19].forEach((offset, idx) => {
+        const t = now + offset;
+        const lift = idx === 0 ? 1 : 1.09;
+
+        // Tense taiko rim pulse
+        playTaikoHit(audioCtx, bus, t, 0.58 + idx * 0.12);
+
+        // Dark filtered war-horn brass swell
+        playTone(audioCtx, bus, {
+          type: 'sawtooth',
+          startFreq: 146.83 * lift,
+          endFreq: 138.59 * lift,
+          startTime: t,
+          duration: 0.17,
+          peakGain: 0.17,
+          attack: 0.012,
+          filterType: 'lowpass',
+          filterStartFreq: 340,
+          filterEndFreq: 1350,
+          filterQ: 2.0,
+        });
+
+        // Metallic samurai danger bell ring (tense diminished/tritone overtone pair)
+        playTone(audioCtx, bus, {
+          type: 'triangle',
+          startFreq: 587.33 * lift,
+          endFreq: 575 * lift,
+          startTime: t,
+          duration: 0.18,
+          peakGain: 0.11,
+          attack: 0.004,
+          filterType: 'bandpass',
+          filterStartFreq: 1200,
+          filterEndFreq: 750,
+          filterQ: 1.8,
+        });
+        playTone(audioCtx, bus, {
+          type: 'sine',
+          startFreq: 830.61 * lift,
+          endFreq: 815 * lift,
+          startTime: t + 0.004,
+          duration: 0.16,
+          peakGain: 0.08,
+          attack: 0.004,
+        });
+      });
+    });
+  };
+
+  const playPotionDrink = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      const j = pitchJitter(0.04);
+      // Double liquid gulp + bandpass bubble pops
+      [0, 0.075].forEach((offset, idx) => {
+        const t = now + offset;
+        const base = (idx === 0 ? 260 : 320) * j;
+        playTone(audioCtx, bus, {
+          type: 'sine',
+          startFreq: base,
+          endFreq: base * 2.08,
+          startTime: t,
+          duration: 0.068,
+          peakGain: 0.22,
+          attack: 0.005,
+        });
+        playNoise(audioCtx, bus, {
+          buffer: whiteNoise,
+          startTime: t + 0.012,
+          duration: 0.045,
+          peakGain: 0.14,
+          attack: 0.004,
+          filterType: 'bandpass',
+          startFreq: (720 + idx * 240) * j,
+          endFreq: (1550 + idx * 260) * j,
+          q: 3.4,
+        });
+      });
+
+      // Subtle arcane resistance shield hum
+      [329.63, 493.88].forEach((freq, idx) => {
+        playTone(audioCtx, bus, {
+          type: 'triangle',
+          startFreq: freq,
+          endFreq: freq * 1.01,
+          startTime: now + 0.11,
+          duration: 0.26,
+          peakGain: idx === 0 ? 0.09 : 0.06,
+          attack: 0.03,
+          filterType: 'lowpass',
+          filterStartFreq: 900,
+          filterEndFreq: 1600,
+        });
+      });
+    });
+  };
+
+  const playPotionCounter = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      // Crisp parry-lock transient
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now,
+        duration: 0.035,
+        peakGain: 0.2,
+        attack: 0.002,
+        filterType: 'bandpass',
+        startFreq: 2600,
+        endFreq: 4800,
+        q: 2.2,
+      });
+
+      // Crystalline parry shield chime (E5 - B5 - E6 - F#6) with gentle shimmer
+      [659.25, 987.77, 1318.51, 1479.98].forEach((freq, idx) => {
+        playTone(audioCtx, bus, {
+          type: 'sine',
+          startFreq: freq,
+          endFreq: freq * 1.008,
+          startTime: now + idx * 0.018,
+          duration: 0.45,
+          peakGain: 0.15 / (1 + idx * 0.2),
+          attack: 0.005,
+          detune: idx % 2 === 0 ? -4 : 5,
+        });
+      });
+
+      // Shimmering barrier burst
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now + 0.01,
+        duration: 0.34,
+        peakGain: 0.17,
+        attack: 0.01,
+        filterType: 'highpass',
+        startFreq: 1900,
+        endFreq: 4800,
+      });
+    });
+  };
+
+  const playKO = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      // Crisp mallet/impact strike transient
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now,
+        duration: 0.045,
+        peakGain: 0.3,
+        attack: 0.001,
+        filterType: 'bandpass',
+        startFreq: 2200,
+        endFreq: 700,
+        q: 1.6,
+      });
+
+      // Massive sub impact
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 98,
+        endFreq: 28,
+        startTime: now,
+        duration: 0.54,
+        peakGain: 0.52,
+        attack: 0.004,
+      });
+
+      // Deep cast-bronze dojo gong partials with detuned beating shimmer
+      playBronzeGong(audioCtx, bus, now, [110, 165, 233.08, 349.23, 493.88], 1.5, 0.19);
+
+      // Bronze crash shimmer
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now + 0.005,
+        duration: 0.88,
+        peakGain: 0.2,
+        attack: 0.008,
+        filterType: 'bandpass',
+        startFreq: 1650,
+        endFreq: 520,
+        q: 1.0,
+      });
+    });
+  };
+
+  const playVictory = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      // Heroic Japanese Yo-scale pentatonic ascent (D4 -> E4 -> A4 -> B4 -> D5)
+      const notes = [293.66, 329.63, 440.0, 493.88, 587.33];
+      notes.forEach((freq, idx) => {
+        const t = now + idx * 0.11;
+        const isFinal = idx === notes.length - 1;
+        const dur = isFinal ? 0.95 : 0.22;
+
+        // Koto-like plucked harmonic lead
+        playTone(audioCtx, bus, {
+          type: 'triangle',
+          startFreq: freq,
+          startTime: t,
+          duration: dur,
+          peakGain: isFinal ? 0.22 : 0.17,
+          attack: 0.006,
+        });
+        // Warm filtered brass fifth harmony
+        playTone(audioCtx, bus, {
+          type: 'sawtooth',
+          startFreq: freq * 0.5,
+          startTime: t,
+          duration: dur,
+          peakGain: isFinal ? 0.15 : 0.085,
+          attack: 0.018,
+          filterType: 'lowpass',
+          filterStartFreq: 900,
+          filterEndFreq: isFinal ? 2400 : 1100,
+          filterQ: 1.1,
+        });
+      });
+
+      // Celebratory taiko punctuation + bronze shimmer on final D5 chord
+      const finalTime = now + 0.44;
+      playTaikoHit(audioCtx, bus, finalTime, 0.85);
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 880,
+        endFreq: 884,
+        startTime: finalTime,
+        duration: 0.9,
+        peakGain: 0.1,
+        attack: 0.02,
+      });
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: finalTime,
+        duration: 0.72,
+        peakGain: 0.11,
+        attack: 0.015,
+        filterType: 'bandpass',
+        startFreq: 2600,
+        endFreq: 1200,
+        q: 1.2,
+      });
+    });
+  };
+
+  const playDefeat = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      // Somber descending cadence (A4 -> F4 -> E4 -> D4 -> A3)
+      const notes = [440.0, 349.23, 329.63, 293.66, 220.0];
+      notes.forEach((freq, idx) => {
+        const t = now + idx * 0.15;
+        const isFinal = idx === notes.length - 1;
+        playTone(audioCtx, bus, {
+          type: 'triangle',
+          startFreq: freq,
+          endFreq: freq * 0.99,
+          startTime: t,
+          duration: isFinal ? 0.95 : 0.26,
+          peakGain: isFinal ? 0.2 : 0.14,
+          attack: 0.02,
+          filterType: 'lowpass',
+          filterStartFreq: 1100,
+          filterEndFreq: 420,
+        });
+      });
+
+      // True inharmonic cast-bronze gong tail + dark filtered wash
+      const gongTime = now + 0.6;
+      playBronzeGong(audioCtx, bus, gongTime, [110, 162, 229, 341], 1.15, 0.14);
+      playNoise(audioCtx, bus, {
+        buffer: rumbleNoise ?? whiteNoise,
+        startTime: gongTime,
+        duration: 0.9,
+        peakGain: 0.13,
+        attack: 0.04,
+        filterType: 'lowpass',
+        startFreq: 680,
+        endFreq: 180,
+      });
+    });
+  };
+
+  const playUiClick = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      const j = pitchJitter(0.03);
+      // Crisp wooden hyoshigi / lacquer tap
+      playTone(audioCtx, bus, {
+        type: 'triangle',
+        startFreq: 980 * j,
+        endFreq: 620 * j,
+        startTime: now,
+        duration: 0.042,
+        peakGain: 0.16,
+        attack: 0.002,
+      });
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now,
+        duration: 0.025,
+        peakGain: 0.1,
+        attack: 0.001,
+        filterType: 'highpass',
+        startFreq: 2400 * j,
+      });
+    });
+  };
+
+  const playPurchase = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      // Sparkling Hydrobucks coin cascade!
+      const coinFreqs = [1318.51, 1567.98, 1760.0, 2093.0, 2637.02];
+      coinFreqs.forEach((freq, idx) => {
+        const t = now + idx * 0.055;
+        playTone(audioCtx, bus, {
+          type: 'sine',
+          startFreq: freq,
+          endFreq: freq * 1.01,
+          startTime: t,
+          duration: 0.24,
+          peakGain: 0.16,
+          attack: 0.003,
+        });
+        playTone(audioCtx, bus, {
+          type: 'triangle',
+          startFreq: freq * 2,
+          startTime: t,
+          duration: 0.12,
+          peakGain: 0.05,
+          attack: 0.002,
+        });
+      });
+    });
+  };
+
+  const dispose = (): void => {
+    if (disposed) return;
+    disposed = true;
+    detachUnlockListeners();
+    lastPlayedAt.clear();
+    if (ctx && typeof ctx.close === 'function') {
+      try {
+        const res = ctx.close();
+        if (res && typeof res.catch === 'function') {
+          res.catch(() => {
+            /* ignore close error */
+          });
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    ctx = null;
+    masterGain = null;
+    compressor = null;
+    whiteNoise = null;
+    rumbleNoise = null;
+  };
+
+  attachUnlockListeners();
+
+  return {
+    unlock,
+    setMuted,
+    isMuted,
+    playBattleStart,
+    playWeaponAttack,
+    playDash,
+    playHit,
+    playExplosion,
+    playSpecialCast,
+    playSpecialWarning,
+    playPotionDrink,
+    playPotionCounter,
+    playKO,
+    playVictory,
+    playDefeat,
+    playUiClick,
+    playPurchase,
+    dispose,
+  };
+}
+
+export const soundEngine: SoundEngine = createSoundEngine({
+  autoAttachUnlockListeners: true,
+});
