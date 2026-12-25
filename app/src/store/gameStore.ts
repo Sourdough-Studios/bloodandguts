@@ -44,6 +44,7 @@ export interface FighterHudSummary {
   isPlayer: boolean;
   isAllyAcer: boolean;
   isBoss: boolean;
+  bossPhase?: 1 | 2;
   displayName: string;
   weaponId: WeaponId;
   armorTier: TierId;
@@ -166,6 +167,7 @@ export function buildMatchHudSnapshot(match: MatchState): MatchHudSnapshot {
       isPlayer: f.isPlayer,
       isAllyAcer: f.isAllyAcer,
       isBoss: f.isBoss,
+      bossPhase: f.bossPhase,
       displayName: f.displayName,
       weaponId: f.weaponId,
       armorTier: f.armorTier,
@@ -719,6 +721,15 @@ export const useGameStore = create<GameState>((set, get) => ({
           accentHex: '#fde047',
           expiresAt: now + 1150,
         });
+      } else if (ev.type === 'boss_rage') {
+        newBanners.push({
+          id: ++bannerSeq,
+          kind: 'ko',
+          text: 'SHADOW KING ENRAGED!',
+          subtext: 'PHASE II · RAGE UNLEASHED!',
+          accentHex: '#dc2626',
+          expiresAt: now + 2200,
+        });
       } else if (ev.type === 'ko') {
         newBanners.push({
           id: ++bannerSeq,
@@ -749,7 +760,13 @@ export const useGameStore = create<GameState>((set, get) => ({
         }
       } else if (ev.type === 'match_end') {
         if (ev.outcome === 'victory') {
-          const prize = generateVictoryPrize(match.mode, profile, match.tournamentRound);
+          const prize = generateVictoryPrize(
+            match.mode,
+            profile,
+            match.tournamentRound,
+            Math.random,
+            match.combatStats,
+          );
           match.prize = prize;
           lastPrize = prize;
 
@@ -777,7 +794,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             ...profile,
             hydrobucks: profile.infiniteHydrobucks
               ? profile.hydrobucks
-              : profile.hydrobucks + prize.hydrobucks,
+              : profile.hydrobucks + prize.hydrobucks + (prize.styleBonusHb ?? 0),
             unlockedArmors: nextArmors,
             unlockedWeapons: nextWeapons,
             unlockedWeaponTiers: nextWeaponTiers,

@@ -32,7 +32,7 @@ import { useGameStore, type FighterHudSummary } from '../store/gameStore';
 
 export interface InterplayCallout {
   id: number;
-  kind: 'parry' | 'guard_break' | 'clash';
+  kind: 'parry' | 'guard_break' | 'clash' | 'boss_rage';
   text: string;
   subtext?: string;
 }
@@ -95,15 +95,19 @@ const EnemyCard: React.FC<{ enemy: FighterHudSummary; mirrored?: boolean; compac
 }) => {
   const armor = TIERS[enemy.armorTier];
   const isBoss = enemy.isBoss;
+  const bossPhase = (enemy as FighterHudSummary & { bossPhase?: 1 | 2 }).bossPhase;
+  const isBossEnraged = isBoss && enemy.alive && bossPhase === 2;
 
   return (
     <div
       className={`rounded-xl border ${compact ? 'px-2 py-1' : 'px-2.5 py-1.5'} ${
         !enemy.alive
           ? 'border-white/5 bg-[#120d0f]/75 opacity-55'
-          : isBoss
-            ? 'border-red-500/85 bg-[#1f0b10]/95 shadow-lg'
-            : 'border-white/15 bg-[#151013]/94'
+          : isBossEnraged
+            ? 'animate-pulse border-2 border-red-400 bg-[#2d070f]/96 shadow-xl'
+            : isBoss
+              ? 'border-red-500/85 bg-[#1f0b10]/95 shadow-lg'
+              : 'border-white/15 bg-[#151013]/94'
       }`}
     >
       <div
@@ -113,7 +117,9 @@ const EnemyCard: React.FC<{ enemy: FighterHudSummary; mirrored?: boolean; compac
       >
         <div className="flex min-w-0 items-center gap-1.5 font-extrabold text-white">
           {isBoss ? (
-            <Skull className="h-3.5 w-3.5 shrink-0 text-red-400" />
+            <Skull
+              className={`h-3.5 w-3.5 shrink-0 ${isBossEnraged ? 'text-amber-300' : 'text-red-400'}`}
+            />
           ) : (
             <span
               className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/40"
@@ -123,10 +129,15 @@ const EnemyCard: React.FC<{ enemy: FighterHudSummary; mirrored?: boolean; compac
           <span className="truncate uppercase leading-tight">
             {isBoss ? `SHADOW KING (${enemy.displayName})` : enemy.displayName}
           </span>
+          {isBossEnraged && (
+            <span className="shrink-0 rounded border border-amber-300/80 bg-red-700 px-1.5 py-0 text-[9px] font-black uppercase tracking-wider text-amber-200">
+              PHASE II · RAGE
+            </span>
+          )}
         </div>
         <span
           className={`shrink-0 font-black ${
-            !enemy.alive ? 'text-red-400' : isBoss ? 'text-red-300' : 'text-[#c7bdb3]'
+            !enemy.alive ? 'text-red-400' : isBossEnraged ? 'text-amber-200' : isBoss ? 'text-red-300' : 'text-[#c7bdb3]'
           }`}
         >
           {enemy.alive
@@ -137,7 +148,7 @@ const EnemyCard: React.FC<{ enemy: FighterHudSummary; mirrored?: boolean; compac
       <HitPipBar
         hitsRemaining={enemy.hitsRemaining}
         maxHits={enemy.maxHits}
-        fillColor={isBoss ? '#ef4444' : '#f97316'}
+        fillColor={isBossEnraged ? '#f97316' : isBoss ? '#ef4444' : '#f97316'}
         compact={compact || (!isBoss && !mirrored)}
       />
       {mirrored && (
@@ -502,11 +513,13 @@ export const BattleHud: React.FC<BattleHudProps> = ({
           >
             <div
               className={`rounded-xl border-2 px-5 py-2 shadow-2xl ${
-                interplayCallout.kind === 'parry'
-                  ? 'border-cyan-300 bg-[#0b2333]/92 text-cyan-200'
-                  : interplayCallout.kind === 'guard_break'
-                    ? 'border-orange-400 bg-[#2d1208]/92 text-amber-200'
-                    : 'border-amber-200 bg-[#201912]/92 text-white'
+                interplayCallout.kind === 'boss_rage'
+                  ? 'border-red-400 bg-[#2e060d]/95 text-amber-200'
+                  : interplayCallout.kind === 'parry'
+                    ? 'border-cyan-300 bg-[#0b2333]/92 text-cyan-200'
+                    : interplayCallout.kind === 'guard_break'
+                      ? 'border-orange-400 bg-[#2d1208]/92 text-amber-200'
+                      : 'border-amber-200 bg-[#201912]/92 text-white'
               }`}
             >
               <div className="text-lg font-black uppercase tracking-[0.16em] sm:text-2xl">

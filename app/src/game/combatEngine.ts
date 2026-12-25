@@ -18,6 +18,7 @@ import type {
   CombatMode,
   FighterState,
   IncomingSpecialAlert,
+  MatchCombatStats,
   MatchState,
   PlayerInput,
   PotionId,
@@ -176,6 +177,7 @@ function createFighter(params: {
     isPlayer: params.isPlayer,
     isAllyAcer: Boolean(params.isAllyAcer),
     isBoss: Boolean(params.isBoss),
+    bossPhase: params.isBoss ? 1 : undefined,
     teamId: params.teamId,
     displayName: getWeaponDisplayName(params.weaponId),
     weaponId: params.weaponId,
@@ -572,11 +574,31 @@ export function createMatch(options: CreateMatchOptions): MatchState {
   };
 }
 
+export function calculateStyleRank(
+  stats: MatchCombatStats,
+  infiniteHydrobucks = false,
+): { styleRank: 'S' | 'A' | 'B'; styleBonusHb: number } {
+  const score =
+    stats.parries * 3 +
+    stats.guardBreaks * 2 +
+    stats.potionCounters * 3 +
+    stats.clashes * 2 +
+    stats.maxFlow;
+  if (score >= 8) {
+    return { styleRank: 'S', styleBonusHb: infiniteHydrobucks ? 0 : 75 };
+  }
+  if (score >= 4) {
+    return { styleRank: 'A', styleBonusHb: infiniteHydrobucks ? 0 : 40 };
+  }
+  return { styleRank: 'B', styleBonusHb: infiniteHydrobucks ? 0 : 15 };
+}
+
 export function generateVictoryPrize(
   mode: CombatMode,
   profile: ProfileState,
   tournamentRound?: 1 | 2 | 3,
   rng: () => number = Math.random,
+  combatStats?: MatchCombatStats,
 ): PrizeDrop {
   const unlockedArmors: TierId[] = [];
   const unlockedWeapons: WeaponId[] = [];
@@ -647,6 +669,11 @@ export function generateVictoryPrize(
     }
   }
 
+  const highlights: MatchCombatStats = combatStats
+    ? { ...combatStats }
+    : { parries: 0, guardBreaks: 0, clashes: 0, potionCounters: 0, maxFlow: 0 };
+  const { styleRank, styleBonusHb } = calculateStyleRank(highlights, profile.infiniteHydrobucks);
+
   if (profile.infiniteHydrobucks) {
     return {
       hydrobucks: 0,
@@ -656,6 +683,9 @@ export function generateVictoryPrize(
       potions: profile.infinitePotions ? {} : potions,
       headline: mode === 'shadow_king' ? 'Creator Vanquished Shadow King!' : `${headline} (Creator)`,
       isCreatorProfile: true,
+      styleRank,
+      styleBonusHb: 0,
+      highlights,
     };
   }
 
@@ -667,6 +697,9 @@ export function generateVictoryPrize(
     potions,
     headline,
     isCreatorProfile: false,
+    styleRank,
+    styleBonusHb,
+    highlights,
   };
 }
 
@@ -911,6 +944,38 @@ function applyHitsToFighter(
       z: target.z,
     });
   } else if (
+    target.isBoss &&
+    target.bossPhase === 1 &&
+    target.hitsRemaining <= Math.ceil(target.maxHits * 0.5)
+  ) {
+    // SHADOW KING PHASE 2 RAGE (<= 50% HP): dramatic 0.85s roar, invuln shockwave knockback, faster combos!
+    target.bossPhase = 2;
+    target.invulnTimer = Math.max(target.invulnTimer, 0.85);
+    target.action = 'casting_special';
+    target.actionTimer = 0.85;
+    target.specialCooldown = Math.min(target.specialCooldown, 1.5);
+    for (const other of fighters) {
+      if (!other.alive || other.teamId === target.teamId) continue;
+      const odx = other.x - target.x;
+      const odz = other.z - target.z;
+      const odist = Math.hypot(odx, odz);
+      if (odist > 0.001 && odist <= 6.5) {
+        const pushed = clampToArena(other.x + (odx / odist) * 2.8, other.z + (odz / odist) * 2.8);
+        other.x = pushed.x;
+        other.z = pushed.z;
+      }
+    }
+    if (state) {
+      state.hitstopTimer = Math.max(state.hitstopTimer, 0.08);
+    }
+    events.push({
+      type: 'boss_rage',
+      fighterId: target.id,
+      name: target.displayName,
+      x: target.x,
+      z: target.z,
+    });
+  } else if (
     target.action !== 'casting_special' &&
     target.action !== 'drinking_potion' &&
     target.action !== 'guard_broken'
@@ -996,9 +1061,11 @@ function executeAttack(
   const weapon = WEAPONS[attacker.weaponId];
   const tierScale = TIERS[attacker.weaponTier].cooldownScale;
   const allyTempoScale = attacker.isAllyAcer ? 1.35 : 1.0;
+  const bossRageScale = attacker.bossPhase === 2 ? 0.78 : 1.0;
 
   attacker.guardActive = false;
-  attacker.attackCooldown = weapon.cooldown * tierScale * allyTempoScale * (isHeavyStrike ? 1.25 : 1.0);
+  attacker.attackCooldown =
+    weapon.cooldown * tierScale * allyTempoScale * bossRageScale * (isHeavyStrike ? 1.25 : 1.0);
   attacker.action = isHeavyStrike ? 'heavy_attack' : 'attack';
   attacker.actionTimer = isHeavyStrike ? 0.34 : 0.28;
   attacker.swingActiveTimer = SWING_CLASH_WINDOW;
@@ -1205,7 +1272,7 @@ export function triggerSpecialAbility(
     })
     .map((f) => f.id);
 
-  caster.specialCooldown = spec.cooldown * tierScale;
+  caster.specialCooldown = spec.cooldown * tierScale * (caster.bossPhase === 2 ? 0.78 : 1.0);
   caster.action = 'casting_special';
   caster.actionTimer = 0.55;
 
@@ -1360,8 +1427,9 @@ function updateAiFighter(
 
   // Trigger special ability periodically when in range
   const spec = SPECIAL_ABILITIES[ai.specialAbility];
+  const specialRate = ai.bossPhase === 2 ? 1.25 : 0.75;
   if (ai.specialCooldown <= 0 && dist <= spec.range * 0.9 && state.elapsedTime > 3.5) {
-    if (rng() < 0.75 * dt) {
+    if (rng() < specialRate * dt) {
       triggerSpecialAbility(ai, state.fighters, state.specialCasts, events);
       return;
     }
@@ -1369,10 +1437,11 @@ function updateAiFighter(
 
   // Trigger primary weapon attack or telegraphed Heavy Guard-Break when in range
   if (ai.attackCooldown <= 0 && dist <= weapon.range + 0.45) {
+    const heavyChance = ai.bossPhase === 2 ? 0.38 : 0.22;
     const wantsHeavy =
       (weapon.archetype === 'melee' || ai.isBoss) &&
       dist <= 4.2 &&
-      (target.guardActive ? rng() < 0.55 : rng() < 0.22);
+      (target.guardActive ? rng() < 0.6 : rng() < heavyChance);
     if (wantsHeavy) {
       startHeavyWindup(ai, events);
     } else {

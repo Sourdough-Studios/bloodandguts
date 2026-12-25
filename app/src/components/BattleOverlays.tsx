@@ -111,6 +111,40 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
       ? tournament.participants.find((p) => p.id === tournament.currentOpponentId) ?? null
       : null;
 
+  // Read Iteration 4 Style Rank & Combat Highlights gracefully
+  type CombatHighlights = {
+    parries: number;
+    guardBreaks: number;
+    clashes: number;
+    potionCounters: number;
+    maxFlow: number;
+  };
+  const extPrize = lastPrize as
+    | (typeof lastPrize & {
+        styleRank?: 'S' | 'A' | 'B';
+        styleBonusHb?: number;
+        highlights?: CombatHighlights;
+      })
+    | null;
+  const highlights: CombatHighlights | null =
+    extPrize?.highlights ??
+    ((matchHud as (typeof matchHud & { combatStats?: CombatHighlights }) | null)?.combatStats ??
+      null);
+  const styleRank: 'S' | 'A' | 'B' | null =
+    extPrize?.styleRank ??
+    (highlights
+      ? (() => {
+          const score =
+            highlights.parries * 3 +
+            highlights.guardBreaks * 2 +
+            highlights.potionCounters * 3 +
+            highlights.clashes * 2 +
+            highlights.maxFlow;
+          return score >= 8 ? 'S' : score >= 4 ? 'A' : 'B';
+        })()
+      : null);
+  const styleBonusHb = extPrize?.styleBonusHb ?? 0;
+
   return (
     <>
       {/* Dramatic Full-Width Callout Banners ("BLOOD AND GUTS, GO!", "3-2-1", "<WEAPON> KO!", "LAVA RISE BLOCKED!") */}
@@ -303,6 +337,66 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                         </span>
                       );
                     })}
+                </div>
+              </div>
+            )}
+
+            {/* Iteration 4: Style Rank (S / A / B) & Combat Highlights */}
+            {isVictory && styleRank && highlights && (
+              <div className="mt-3 rounded-xl border border-amber-400/30 bg-[#151014] p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div
+                      aria-label={`Style Rank ${styleRank}`}
+                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 text-xl font-black shadow-lg ${
+                        styleRank === 'S'
+                          ? 'border-amber-300 bg-gradient-to-b from-amber-500 to-amber-800 text-black'
+                          : styleRank === 'A'
+                            ? 'border-red-400 bg-gradient-to-b from-red-600 to-red-900 text-amber-100'
+                            : 'border-sky-400 bg-gradient-to-b from-sky-700 to-slate-900 text-sky-100'
+                      }`}
+                    >
+                      {styleRank}
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-black uppercase tracking-[0.16em] text-[#a89f96]">
+                        Samurai Style Rank
+                      </div>
+                      <div className="text-xs font-extrabold text-white">
+                        {styleRank === 'S'
+                          ? 'Master of Steel!'
+                          : styleRank === 'A'
+                            ? 'Relentless Duelist'
+                            : 'Honorable Victory'}
+                      </div>
+                    </div>
+                  </div>
+
+                  {!profile.infiniteHydrobucks && styleBonusHb > 0 && (
+                    <span className="shrink-0 rounded-lg border border-amber-400/50 bg-amber-500/20 px-2 py-1 text-[11px] font-black uppercase text-amber-200">
+                      +{styleBonusHb} HB Style Bonus
+                    </span>
+                  )}
+                </div>
+
+                <div className="mt-2.5 grid grid-cols-5 gap-1 text-center text-[10px]">
+                  {[
+                    { label: 'Parries', val: highlights.parries },
+                    { label: 'Breaks', val: highlights.guardBreaks },
+                    { label: 'Clashes', val: highlights.clashes },
+                    { label: 'Counters', val: highlights.potionCounters },
+                    { label: 'Flow', val: highlights.maxFlow > 0 ? `x${highlights.maxFlow}` : '0' },
+                  ].map((item) => (
+                    <div
+                      key={item.label}
+                      className="rounded-lg border border-white/10 bg-[#100c0e] px-1 py-1.5"
+                    >
+                      <div className="text-xs font-black text-amber-300">{item.val}</div>
+                      <div className="truncate text-[9px] font-bold uppercase text-[#a89f96]">
+                        {item.label}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
             )}

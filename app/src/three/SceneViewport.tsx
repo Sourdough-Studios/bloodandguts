@@ -740,6 +740,21 @@ export function SceneViewport({
           if (ev.fighterId === 'player') {
             soundEngine.playFlowUp(ev.flowCount);
           }
+        } else if (ev.type === 'boss_rage') {
+          soundEngine.playBossRage();
+          hapticsEngine.bossRage();
+          vfxOriginA.x = ev.x;
+          vfxOriginA.y = 0.1;
+          vfxOriginA.z = ev.z;
+          vfx.spawnRageTransition(vfxOriginA);
+          cameraPunch = 1.0;
+          shakeTrauma = Math.min(1, shakeTrauma + 0.85);
+          onInterplayCalloutRef.current?.({
+            id: ++calloutSeq,
+            kind: 'boss_rage',
+            text: 'SHADOW KING ENRAGED!',
+            subtext: 'PHASE II · BRACE FOR HEAVY STRIKES!',
+          });
         } else if (ev.type === 'dash') {
           soundEngine.playDash();
           if (ev.fighterId === 'player') {
@@ -851,27 +866,40 @@ export function SceneViewport({
         const focusA = player;
         const focusB = nearestEnemy ?? player;
         const midX = (focusA.x + focusB.x) * 0.5;
-        const midZ = (focusA.z + focusB.z) * 0.5;
-        const spanZ = Math.abs(focusA.z - focusB.z) + 7.5;
+        const sepZ = Math.abs(focusA.z - focusB.z);
+        const spanZ = sepZ + 7.5;
         const maxCamX = 20.4; // strictly inside Torii gate ring
+        const aspect = Math.max(camera.aspect, 0.42);
+        const isNarrowPortrait = aspect < 0.9;
 
-        let fov = isPortrait ? 52 : 36;
+        let fov = isNarrowPortrait ? 58 : 36;
         const vHalfTan = Math.tan(THREE.MathUtils.degToRad(fov * 0.5));
-        const hHalfTan = vHalfTan * Math.max(camera.aspect, 0.42);
+        const hHalfTan = vHalfTan * aspect;
         let distX = (spanZ * 0.5) / hHalfTan;
 
-        // If portrait/wide span needs more room than the Torii ring allows, widen FOV cleanly
+        // If portrait/wide span needs more room than the Torii ring allows, widen FOV cleanly (up to 82deg)
         if (midX + distX > maxCamX) {
           distX = Math.max(12, maxCamX - midX);
           const neededHHalfTan = (spanZ * 0.5) / distX;
-          const neededVHalfTan = neededHHalfTan / Math.max(camera.aspect, 0.42);
-          fov = Math.min(68, Math.max(fov, THREE.MathUtils.radToDeg(Math.atan(neededVHalfTan) * 2)));
+          const neededVHalfTan = neededHHalfTan / aspect;
+          const maxFov = isNarrowPortrait ? 82 : 68;
+          fov = Math.min(maxFov, Math.max(fov, THREE.MathUtils.radToDeg(Math.atan(neededVHalfTan) * 2)));
         }
         distX = Math.max(12.0, Math.min(20.4, distX * battleZoom));
         const camX = Math.min(maxCamX, midX + distX);
 
-        camTargetPos.set(camX, (3.8 + spanZ * 0.06) * Math.sqrt(battleZoom), midZ);
-        lookTargetPos.set(midX, 1.35, midZ);
+        // On narrow portrait viewports, bias focus toward player when separation exceeds visible width
+        // so the player is NEVER clipped off the left/right bezel at spawn
+        const effectiveVisibleHalfZ =
+          distX * Math.tan(THREE.MathUtils.degToRad(fov * 0.5)) * aspect;
+        let focusZ = (focusA.z + focusB.z) * 0.5;
+        if (isNarrowPortrait && sepZ * 0.5 + 2.2 > effectiveVisibleHalfZ) {
+          focusZ = focusA.z * 0.65 + focusB.z * 0.35;
+        }
+
+        const camY = (isNarrowPortrait ? 4.8 : 3.8 + spanZ * 0.06) * Math.sqrt(battleZoom);
+        camTargetPos.set(camX, camY, focusZ);
+        lookTargetPos.set(midX, 1.35, focusZ);
         return fov;
       }
 
@@ -1157,7 +1185,7 @@ export function SceneViewport({
               const animState = mapFighterAnimState(f, activeMatch);
               const speedMag = Math.hypot(f.vx, f.vz) / 8;
               updateSamuraiAnimation(rig, { state: animState, speed: speedMag }, dt);
-              rig.setRageMode(f.flowCount >= 5);
+              rig.setRageMode(f.bossPhase === 2 || f.flowCount >= 5);
 
               const showOverhead =
                 f.alive &&

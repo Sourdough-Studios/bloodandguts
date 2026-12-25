@@ -170,6 +170,7 @@ export interface FighterState {
   isPlayer: boolean;
   isAllyAcer: boolean;
   isBoss: boolean;
+  bossPhase?: 1 | 2;
   teamId: string;
   /** Your weapon is your name! */
   displayName: string;
@@ -274,6 +275,9 @@ export interface PrizeDrop {
   potions: Partial<Record<PotionId, number>>;
   headline: string;
   isCreatorProfile?: boolean;
+  styleRank?: 'S' | 'A' | 'B';
+  styleBonusHb?: number;
+  highlights?: MatchCombatStats;
 }
 
 export interface TournamentEntry {
@@ -374,6 +378,13 @@ export type CombatEvent =
       type: 'flow_up';
       fighterId: string;
       flowCount: number;
+      x: number;
+      z: number;
+    }
+  | {
+      type: 'boss_rage';
+      fighterId: string;
+      name: string;
       x: number;
       z: number;
     }

@@ -14,6 +14,7 @@ import {
 } from './catalog';
 import {
   advanceTournamentBracket,
+  calculateStyleRank,
   createMatch,
   createTournamentBracket,
   generateVictoryPrize,
@@ -459,6 +460,49 @@ describe('Combat Engine Simulation', () => {
     expect(clashEvents.some((e) => e.type === 'weapon_clash')).toBe(true);
     expect(enemy.hitsRemaining).toBe(3);
     expect(match.combatStats.clashes).toBe(1);
+  });
+
+  it('triggers Shadow King Phase 2 Rage at <=50% HP and calculates Style Rank (S / A / B) + bonus HB', () => {
+    const profiles = createDefaultProfiles();
+    const match = createMatch({ mode: 'shadow_king', profile: profiles.normal, rng: makeSeededRng(14) });
+    match.phase = 'fighting';
+    match.introTimer = 0;
+
+    const player = match.fighters.find((f) => f.isPlayer)!;
+    const boss = match.fighters.find((f) => f.isBoss)!;
+    expect(boss.bossPhase).toBe(1);
+    expect(boss.maxHits).toBe(15);
+
+    // Bring boss down to 9 hits (above 50%) then land 1 hit to cross <= 8 hits (50% of 15 = ceil 8)
+    boss.hitsRemaining = 9;
+    boss.invulnTimer = 0;
+    boss.guardActive = false;
+    boss.attackCooldown = 99;
+    boss.specialCooldown = 99;
+    player.x = 0;
+    player.z = 0;
+    boss.x = 0;
+    boss.z = -1.8;
+
+    const rageEvents = stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(14));
+    expect(boss.hitsRemaining).toBe(8);
+    expect(boss.bossPhase).toBe(2);
+    expect(boss.invulnTimer).toBeGreaterThanOrEqual(0.8);
+    expect(rageEvents.some((e) => e.type === 'boss_rage' && e.fighterId === boss.id)).toBe(true);
+
+    // Verify Style Rank calculation: S (>=8), A (>=4), B (<4), and 0 HB for Creator
+    expect(
+      calculateStyleRank({ parries: 2, guardBreaks: 1, clashes: 0, potionCounters: 0, maxFlow: 2 }, false),
+    ).toEqual({ styleRank: 'S', styleBonusHb: 75 });
+    expect(
+      calculateStyleRank({ parries: 1, guardBreaks: 0, clashes: 0, potionCounters: 0, maxFlow: 2 }, false),
+    ).toEqual({ styleRank: 'A', styleBonusHb: 40 });
+    expect(
+      calculateStyleRank({ parries: 0, guardBreaks: 0, clashes: 0, potionCounters: 0, maxFlow: 1 }, false),
+    ).toEqual({ styleRank: 'B', styleBonusHb: 15 });
+    expect(
+      calculateStyleRank({ parries: 3, guardBreaks: 2, clashes: 1, potionCounters: 1, maxFlow: 5 }, true),
+    ).toEqual({ styleRank: 'S', styleBonusHb: 0 });
   });
 });
 
