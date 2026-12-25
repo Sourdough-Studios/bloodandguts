@@ -35,6 +35,13 @@ import type {
 export const PLAYER_TEAM_ID = 'player_team';
 export const INTRO_DURATION_SECONDS = 2.0;
 export const KO_SLOWMO_DURATION = 0.85;
+export const POST_HIT_INVULN_SECONDS = 0.65;
+export const PARRY_WINDOW_SECONDS = 0.24;
+export const HEAVY_WINDUP_SECONDS = 0.42;
+export const MAX_GUARD_STAMINA = 3;
+export const GUARD_STAMINA_RECHARGE = 0.85;
+export const FLOW_DECAY_SECONDS = 5.5;
+export const SWING_CLASH_WINDOW = 0.18;
 export const BASE_MOVE_SPEED = 7.6;
 export const DASH_SPEED = 22;
 export const DASH_DURATION = 0.22;
@@ -190,6 +197,19 @@ function createFighter(params: {
     dashCooldown: 0,
     specialCooldown: params.isPlayer ? 0 : 4.2,
     hitFlashTimer: 0,
+    invulnTimer: 0,
+    guardStamina: MAX_GUARD_STAMINA,
+    maxGuardStamina: MAX_GUARD_STAMINA,
+    guardActive: false,
+    wasGuarding: false,
+    parryWindowTimer: 0,
+    heavyWindupTimer: 0,
+    heavyPending: false,
+    swingActiveTimer: 0,
+    flowCount: 0,
+    flowTimer: 0,
+    maxFlow: 0,
+    aiGuardHoldTimer: 0,
     activeCounterPotion: null,
     activeCounterTimer: 0,
     potions: { ...params.potions },
@@ -541,6 +561,13 @@ export function createMatch(options: CreateMatchOptions): MatchState {
     winnerNames: [],
     wonWithAcer: false,
     prize: null,
+    combatStats: {
+      parries: 0,
+      guardBreaks: 0,
+      clashes: 0,
+      potionCounters: 0,
+      maxFlow: 0,
+    },
     tournamentRound: options.tournamentRound,
   };
 }
@@ -659,6 +686,38 @@ function findNearestEnemy(fighter: FighterState, fighters: FighterState[]): Figh
   return nearest;
 }
 
+function bumpFlow(
+  fighter: FighterState | undefined,
+  delta: number,
+  events: CombatEvent[],
+  state?: MatchState,
+): void {
+  if (!fighter || !fighter.alive || delta <= 0) return;
+  const prev = fighter.flowCount;
+  fighter.flowCount += delta;
+  fighter.flowTimer = FLOW_DECAY_SECONDS;
+  if (fighter.flowCount > fighter.maxFlow) {
+    fighter.maxFlow = fighter.flowCount;
+  }
+  if (fighter.isPlayer && state && fighter.flowCount > state.combatStats.maxFlow) {
+    state.combatStats.maxFlow = fighter.flowCount;
+  }
+  if (
+    (prev < 2 && fighter.flowCount >= 2) ||
+    (prev < 3 && fighter.flowCount >= 3) ||
+    (prev < 5 && fighter.flowCount >= 5) ||
+    (prev < 8 && fighter.flowCount >= 8)
+  ) {
+    events.push({
+      type: 'flow_up',
+      fighterId: fighter.id,
+      flowCount: fighter.flowCount,
+      x: fighter.x,
+      z: fighter.z,
+    });
+  }
+}
+
 function applyHitsToFighter(
   target: FighterState,
   hits: number,
@@ -670,6 +729,8 @@ function applyHitsToFighter(
   originX?: number,
   originZ?: number,
   bypassDashIframe = false,
+  isHeavyStrike = false,
+  bypassGuard = false,
 ): void {
   if (!target.alive || hits <= 0) return;
 
@@ -678,16 +739,133 @@ function applyHitsToFighter(
     return;
   }
 
-  target.hitsRemaining = Math.max(0, target.hitsRemaining - hits);
-  target.hitFlashTimer = 0.25;
+  // Post-hit breathing room (0.65s i-frames) prevents 2-second mash-melting while keeping exact hit HP!
+  if (!bypassDashIframe && target.invulnTimer > 0) {
+    return;
+  }
 
   const attacker = fighters.find((f) => f.id === attackerId);
+
+  // Samurai Guard & Perfect Parry interplay
+  if (!bypassGuard && target.guardActive) {
+    if (target.parryWindowTimer > 0) {
+      // PERFECT PARRY! 95ms freeze-frame, stagger attacker 1.0s, +35% Special refund, +2 Flow
+      target.parryWindowTimer = 0;
+      const specCd = SPECIAL_ABILITIES[target.specialAbility].cooldown;
+      target.specialCooldown = Math.max(0, target.specialCooldown - specCd * 0.35);
+      bumpFlow(target, 2, events, state);
+      if (target.isPlayer && state) {
+        state.combatStats.parries += 1;
+      }
+      if (state) {
+        state.hitstopTimer = Math.max(state.hitstopTimer, 0.095);
+      }
+      if (attacker && attacker.alive) {
+        attacker.heavyPending = false;
+        attacker.heavyWindupTimer = 0;
+        attacker.action = 'staggered';
+        attacker.actionTimer = 1.0;
+        attacker.attackCooldown = Math.max(attacker.attackCooldown, 1.0);
+        const adx = attacker.x - target.x;
+        const adz = attacker.z - target.z;
+        const adist = Math.hypot(adx, adz);
+        if (adist > 0.001) {
+          const pushed = clampToArena(attacker.x + (adx / adist) * 1.6, attacker.z + (adz / adist) * 1.6);
+          attacker.x = pushed.x;
+          attacker.z = pushed.z;
+        }
+      }
+      events.push({
+        type: 'perfect_parry',
+        defenderId: target.id,
+        defenderName: target.displayName,
+        attackerId: attacker?.id ?? attackerId,
+        attackerName: attacker?.displayName ?? 'Rival',
+        flowCount: target.flowCount,
+        x: target.x,
+        z: target.z,
+      });
+      return;
+    }
+
+    if (isHeavyStrike) {
+      // HEAVY GUARD-BREAK SHATTERS GUARD!
+      target.guardActive = false;
+      target.guardStamina = 0;
+      target.aiGuardHoldTimer = 0;
+      target.action = 'guard_broken';
+      target.actionTimer = 1.15;
+      bumpFlow(attacker, 2, events, state);
+      if (attacker?.isPlayer && state) {
+        state.combatStats.guardBreaks += 1;
+      }
+      if (state) {
+        state.hitstopTimer = Math.max(state.hitstopTimer, 0.085);
+      }
+      events.push({
+        type: 'guard_break',
+        attackerId,
+        defenderId: target.id,
+        defenderName: target.displayName,
+        x: target.x,
+        z: target.z,
+      });
+      // Fall through to apply the Guard-Break hit & massive knockback!
+    } else if (target.guardStamina >= 1) {
+      // Standard Guard Block: 0 HP lost, consumes 1 Guard Stamina pip
+      target.guardStamina = Math.max(0, target.guardStamina - 1);
+      if (target.guardStamina < 1) {
+        target.guardActive = false;
+        target.aiGuardHoldTimer = 0;
+        target.action = 'guard_broken';
+        target.actionTimer = 0.6;
+      }
+      const srcX = originX ?? attacker?.x ?? target.x;
+      const srcZ = originZ ?? attacker?.z ?? target.z;
+      const bdx = target.x - srcX;
+      const bdz = target.z - srcZ;
+      const bdist = Math.hypot(bdx, bdz);
+      if (bdist > 0.001) {
+        const pushed = clampToArena(target.x + (bdx / bdist) * 0.55, target.z + (bdz / bdist) * 0.55);
+        target.x = pushed.x;
+        target.z = pushed.z;
+      }
+      if (state) {
+        state.hitstopTimer = Math.max(state.hitstopTimer, 0.035);
+      }
+      events.push({
+        type: 'guard_block',
+        defenderId: target.id,
+        attackerId,
+        guardStamina: target.guardStamina,
+        x: target.x,
+        z: target.z,
+      });
+      return;
+    }
+  }
+
+  // Quick Strike beats Heavy Windup: interrupts the glowing windup cleanly!
+  const interruptedHeavy = !isHeavyStrike && target.action === 'heavy_windup';
+  if (interruptedHeavy) {
+    target.heavyPending = false;
+    target.heavyWindupTimer = 0;
+  }
+
+  target.hitsRemaining = Math.max(0, target.hitsRemaining - hits);
+  target.hitFlashTimer = 0.25;
+  target.invulnTimer = POST_HIT_INVULN_SECONDS;
+  target.flowCount = 0;
+  target.flowTimer = 0;
+
+  bumpFlow(attacker, 1, events, state);
+
   const srcX = originX ?? attacker?.x ?? target.x;
   const srcZ = originZ ?? attacker?.z ?? target.z;
   const dx = target.x - srcX;
   const dz = target.z - srcZ;
   const dist = Math.hypot(dx, dz);
-  const kb = getWeaponKnockback(weaponId);
+  const kb = isHeavyStrike ? Math.max(2.6, getWeaponKnockback(weaponId) * 1.45) : getWeaponKnockback(weaponId);
   if (dist > 0.001 && kb > 0) {
     const pushed = clampToArena(target.x + (dx / dist) * kb, target.z + (dz / dist) * kb);
     target.x = pushed.x;
@@ -695,7 +873,7 @@ function applyHitsToFighter(
   }
 
   if (state) {
-    const stopDur = isHeavyWeapon(weaponId) || hits >= 2 ? 0.06 : 0.045;
+    const stopDur = isHeavyStrike ? 0.07 : isHeavyWeapon(weaponId) || hits >= 2 ? 0.06 : 0.045;
     state.hitstopTimer = Math.max(state.hitstopTimer, stopDur);
   }
 
@@ -716,6 +894,8 @@ function applyHitsToFighter(
     target.actionTimer = 999;
     target.vx = 0;
     target.vz = 0;
+    target.guardActive = false;
+    target.heavyPending = false;
 
     if (attacker) {
       attacker.koCount += 1;
@@ -730,9 +910,13 @@ function applyHitsToFighter(
       x: target.x,
       z: target.z,
     });
-  } else if (target.action !== 'casting_special' && target.action !== 'drinking_potion') {
-    target.action = 'hit';
-    target.actionTimer = isHeavyWeapon(weaponId) || hits >= 2 ? 0.28 : 0.16;
+  } else if (
+    target.action !== 'casting_special' &&
+    target.action !== 'drinking_potion' &&
+    target.action !== 'guard_broken'
+  ) {
+    target.action = interruptedHeavy ? 'staggered' : 'hit';
+    target.actionTimer = interruptedHeavy ? 0.5 : isHeavyStrike ? 0.45 : isHeavyWeapon(weaponId) || hits >= 2 ? 0.28 : 0.18;
   }
 }
 
@@ -783,23 +967,45 @@ export function triggerDrinkPotion(
   return true;
 }
 
+function startHeavyWindup(attacker: FighterState, events: CombatEvent[]): void {
+  if (!attacker.alive || attacker.heavyPending) return;
+  attacker.guardActive = false;
+  attacker.heavyPending = true;
+  attacker.heavyWindupTimer = HEAVY_WINDUP_SECONDS;
+  attacker.action = 'heavy_windup';
+  attacker.actionTimer = HEAVY_WINDUP_SECONDS;
+  events.push({
+    type: 'heavy_windup',
+    attackerId: attacker.id,
+    weaponId: attacker.weaponId,
+    x: attacker.x,
+    z: attacker.z,
+    angle: attacker.facingAngle,
+    duration: HEAVY_WINDUP_SECONDS,
+  });
+}
+
 function executeAttack(
   attacker: FighterState,
   fighters: FighterState[],
   projectiles: ProjectileState[],
   events: CombatEvent[],
   state?: MatchState,
+  isHeavyStrike = false,
 ): void {
   const weapon = WEAPONS[attacker.weaponId];
   const tierScale = TIERS[attacker.weaponTier].cooldownScale;
   const allyTempoScale = attacker.isAllyAcer ? 1.35 : 1.0;
 
-  attacker.attackCooldown = weapon.cooldown * tierScale * allyTempoScale;
-  attacker.action = 'attack';
-  attacker.actionTimer = 0.28;
+  attacker.guardActive = false;
+  attacker.attackCooldown = weapon.cooldown * tierScale * allyTempoScale * (isHeavyStrike ? 1.25 : 1.0);
+  attacker.action = isHeavyStrike ? 'heavy_attack' : 'attack';
+  attacker.actionTimer = isHeavyStrike ? 0.34 : 0.28;
+  attacker.swingActiveTimer = SWING_CLASH_WINDOW;
 
-  // Micro forward-lunge on melee swings so melee fighters close distance against kiting ranged AI
-  const lunge = getMeleeLunge(attacker.weaponId);
+  // Micro forward-lunge on melee swings (extra lunge on Heavy Guard-Break)
+  const baseLunge = getMeleeLunge(attacker.weaponId);
+  const lunge = isHeavyStrike ? Math.max(0.95, baseLunge + 0.5) : baseLunge;
   if (lunge > 0) {
     const nextPos = clampToArena(
       attacker.x + Math.sin(attacker.facingAngle) * lunge,
@@ -819,10 +1025,14 @@ function executeAttack(
     angle: attacker.facingAngle,
   });
 
-  // Melee hit check (pure melee weapons AND Trident's hybrid close-quarters strike)
-  if (weapon.archetype === 'melee' || weapon.id === 'trident') {
-    const meleeRange = weapon.id === 'trident' ? 3.8 : weapon.range;
-    const halfArc = (weapon.swingArcRad || 1.2) * 0.5;
+  // Melee hit check (pure melee weapons, Trident hybrid, OR Heavy Guard-Break lunge)
+  if (weapon.archetype === 'melee' || weapon.id === 'trident' || isHeavyStrike) {
+    const meleeRange = isHeavyStrike
+      ? Math.max(3.9, weapon.archetype === 'melee' ? weapon.range + 0.6 : 3.9)
+      : weapon.id === 'trident'
+        ? 3.8
+        : weapon.range;
+    const halfArc = (isHeavyStrike ? Math.max(weapon.swingArcRad || 1.4, 1.8) : weapon.swingArcRad || 1.2) * 0.5;
     for (const target of fighters) {
       if (!target.alive || target.id === attacker.id || target.teamId === attacker.teamId) continue;
       const dx = target.x - attacker.x;
@@ -836,6 +1046,37 @@ function executeAttack(
         if (diff > halfArc) continue;
       }
 
+      // Simultaneous Weapon Clash! Two melee swings colliding in range bounce both samurai back in sparks!
+      if (!isHeavyStrike && target.swingActiveTimer > 0 && WEAPONS[target.weaponId].archetype === 'melee') {
+        target.swingActiveTimer = 0;
+        attacker.swingActiveTimer = 0;
+        const clashDist = Math.max(0.001, dist);
+        const nx = dx / clashDist;
+        const nz = dz / clashDist;
+        const pa = clampToArena(attacker.x - nx * 1.75, attacker.z - nz * 1.75);
+        const pb = clampToArena(target.x + nx * 1.75, target.z + nz * 1.75);
+        attacker.x = pa.x;
+        attacker.z = pa.z;
+        target.x = pb.x;
+        target.z = pb.z;
+        bumpFlow(attacker, 1, events, state);
+        bumpFlow(target, 1, events, state);
+        if (state) {
+          state.hitstopTimer = Math.max(state.hitstopTimer, 0.08);
+          if (attacker.isPlayer || target.isPlayer) {
+            state.combatStats.clashes += 1;
+          }
+        }
+        events.push({
+          type: 'weapon_clash',
+          fighterAId: attacker.id,
+          fighterBId: target.id,
+          x: (attacker.x + target.x) * 0.5,
+          z: (attacker.z + target.z) * 0.5,
+        });
+        continue;
+      }
+
       applyHitsToFighter(
         target,
         weapon.hitsPerStrike,
@@ -846,6 +1087,8 @@ function executeAttack(
         state,
         attacker.x,
         attacker.z,
+        false,
+        isHeavyStrike,
       );
     }
   }
@@ -1012,6 +1255,14 @@ function updateAiFighter(
 ): void {
   if (!ai.alive) return;
 
+  // Respect staggered / guard_broken / heavy_windup recovery windows so parries & guard-breaks feel rewarding!
+  if (ai.action === 'staggered' || ai.action === 'guard_broken' || ai.heavyPending) {
+    ai.guardActive = false;
+    ai.vx = 0;
+    ai.vz = 0;
+    return;
+  }
+
   // Check if an incoming enemy special ability threatens this AI -> reactive potion check
   if (!ai.activeCounterPotion) {
     for (const cast of state.specialCasts) {
@@ -1029,6 +1280,7 @@ function updateAiFighter(
 
   const target = findNearestEnemy(ai, state.fighters);
   if (!target) {
+    ai.guardActive = false;
     ai.vx = 0;
     ai.vz = 0;
     if (ai.action === 'move') ai.action = 'idle';
@@ -1040,6 +1292,34 @@ function updateAiFighter(
   const dist = Math.hypot(dx, dz) || 0.001;
   ai.facingAngle = Math.atan2(dx, dz);
 
+  // Smart readable AI Guard: hold guard briefly if already guarding, or raise guard reactively against nearby attackers
+  if (ai.aiGuardHoldTimer > 0) {
+    ai.aiGuardHoldTimer = Math.max(0, ai.aiGuardHoldTimer - dt);
+    if (ai.guardStamina >= 1 && ai.aiGuardHoldTimer > 0) {
+      ai.guardActive = true;
+      ai.action = 'guard';
+      ai.vx = 0;
+      ai.vz = 0;
+      return;
+    }
+    ai.guardActive = false;
+  } else if (
+    ai.guardStamina >= 1 &&
+    dist <= 5.2 &&
+    (target.action === 'attack' || target.action === 'heavy_attack') &&
+    rng() < (ai.isBoss ? 0.45 : 0.28) * dt * 10
+  ) {
+    ai.guardActive = true;
+    ai.parryWindowTimer = PARRY_WINDOW_SECONDS * 0.45;
+    ai.aiGuardHoldTimer = 0.65 + rng() * 0.45;
+    ai.action = 'guard';
+    ai.vx = 0;
+    ai.vz = 0;
+    return;
+  } else {
+    ai.guardActive = false;
+  }
+
   const weapon = WEAPONS[ai.weaponId];
   const speed = (BASE_MOVE_SPEED * 0.84) + TIERS[ai.armorTier].speedBonus;
   const preferredDist =
@@ -1047,7 +1327,7 @@ function updateAiFighter(
       ? Math.max(1.7, weapon.range * 0.78)
       : Math.min(12, weapon.range * 0.58);
 
-  // Move toward preferred range with slight orbit strafing
+  // Move toward preferred range with slight orbit strafing & neutral feinting
   const dirX = dx / dist;
   const dirZ = dz / dist;
   const strafeSign = ai.id.charCodeAt(ai.id.length - 1) % 2 === 0 ? 1 : -1;
@@ -1064,8 +1344,8 @@ function updateAiFighter(
     moveX = -dirX * 0.65 + strafeX * 0.5;
     moveZ = -dirZ * 0.65 + strafeZ * 0.5;
   } else {
-    moveX = strafeX * 0.45;
-    moveZ = strafeZ * 0.45;
+    moveX = strafeX * 0.5;
+    moveZ = strafeZ * 0.5;
   }
 
   const moveMag = Math.hypot(moveX, moveZ);
@@ -1087,9 +1367,17 @@ function updateAiFighter(
     }
   }
 
-  // Trigger primary weapon attack when in range
-  if (ai.attackCooldown <= 0 && dist <= weapon.range + 0.35) {
-    executeAttack(ai, state.fighters, state.projectiles, events, state);
+  // Trigger primary weapon attack or telegraphed Heavy Guard-Break when in range
+  if (ai.attackCooldown <= 0 && dist <= weapon.range + 0.45) {
+    const wantsHeavy =
+      (weapon.archetype === 'melee' || ai.isBoss) &&
+      dist <= 4.2 &&
+      (target.guardActive ? rng() < 0.55 : rng() < 0.22);
+    if (wantsHeavy) {
+      startHeavyWindup(ai, events);
+    } else {
+      executeAttack(ai, state.fighters, state.projectiles, events, state, false);
+    }
   }
 }
 
@@ -1214,11 +1502,15 @@ function stepSpecialCasts(state: MatchState, dt: number, events: CombatEvent[]):
             defender.activeCounterPotion === cast.counterPotion &&
             defender.activeCounterTimer > 0
           ) {
-            // Reward perfect counter: refund 3s off defender's Special CD & briefly stagger caster
+            // Reward perfect counter: refund 3s off defender's Special CD, +2 Flow & briefly stagger caster
             defender.specialCooldown = Math.max(0, defender.specialCooldown - 3.0);
+            bumpFlow(defender, 2, events, state);
+            if (defender.isPlayer) {
+              state.combatStats.potionCounters += 1;
+            }
             if (caster && caster.alive) {
-              caster.action = 'hit';
-              caster.actionTimer = Math.max(caster.actionTimer, 0.35);
+              caster.action = 'staggered';
+              caster.actionTimer = Math.max(caster.actionTimer, 0.5);
             }
             events.push({
               type: 'special_countered',
@@ -1243,6 +1535,8 @@ function stepSpecialCasts(state: MatchState, dt: number, events: CombatEvent[]):
               state,
               cast.targetX,
               cast.targetZ,
+              true,
+              false,
               true,
             );
           }
@@ -1376,13 +1670,32 @@ export function stepMatch(
   const dt = rawDt;
   state.elapsedTime += dt;
 
-  // Tick fighter cooldowns and timers
+  // Tick fighter cooldowns, timers, Flow combo, Guard Stamina, and Heavy Windup releases
   for (const f of state.fighters) {
     if (!f.alive) continue;
     f.attackCooldown = Math.max(0, f.attackCooldown - dt);
     f.dashCooldown = Math.max(0, f.dashCooldown - dt);
-    f.specialCooldown = Math.max(0, f.specialCooldown - dt);
+
+    // Samurai Flow accelerates Special Ability recharge (up to 1.9x faster at 6+ Flow!)
+    const flowSpecialRate = f.flowCount >= 2 ? 1 + Math.min(f.flowCount, 6) * 0.15 : 1;
+    f.specialCooldown = Math.max(0, f.specialCooldown - dt * flowSpecialRate);
+
     f.hitFlashTimer = Math.max(0, f.hitFlashTimer - dt);
+    f.invulnTimer = Math.max(0, f.invulnTimer - dt);
+    f.parryWindowTimer = Math.max(0, f.parryWindowTimer - dt);
+    f.swingActiveTimer = Math.max(0, f.swingActiveTimer - dt);
+
+    if (f.flowTimer > 0) {
+      f.flowTimer = Math.max(0, f.flowTimer - dt);
+      if (f.flowTimer <= 0) {
+        f.flowCount = 0;
+      }
+    }
+
+    // Recharge Guard Stamina in neutral when not guarding or guard-broken
+    if (!f.guardActive && f.action !== 'guard_broken' && f.guardStamina < f.maxGuardStamina) {
+      f.guardStamina = Math.min(f.maxGuardStamina, f.guardStamina + GUARD_STAMINA_RECHARGE * dt);
+    }
 
     if (f.activeCounterTimer > 0) {
       f.activeCounterTimer = Math.max(0, f.activeCounterTimer - dt);
@@ -1391,9 +1704,18 @@ export function stepMatch(
       }
     }
 
+    // Release Heavy Guard-Break strike once 0.42s glowing windup completes!
+    if (f.heavyPending) {
+      f.heavyWindupTimer = Math.max(0, f.heavyWindupTimer - dt);
+      if (f.heavyWindupTimer <= 0) {
+        f.heavyPending = false;
+        executeAttack(f, state.fighters, state.projectiles, events, state, true);
+      }
+    }
+
     if (f.actionTimer > 0) {
       f.actionTimer = Math.max(0, f.actionTimer - dt);
-      if (f.actionTimer <= 0 && f.action !== 'ko') {
+      if (f.actionTimer <= 0 && f.action !== 'ko' && f.action !== 'guard') {
         f.action = 'idle';
       }
     }
@@ -1410,7 +1732,28 @@ export function stepMatch(
       triggerDrinkPotion(player, input.drinkPotion, events);
     }
 
-    if (input.dash && player.dashCooldown <= 0) {
+    const playerLocked =
+      player.action === 'staggered' || player.action === 'guard_broken' || player.heavyPending;
+
+    // Guard & 240ms Perfect Parry window on rising edge of guard input
+    const wantsGuard = Boolean(input.guard) && !playerLocked && player.guardStamina >= 1;
+    if (wantsGuard) {
+      if (!player.wasGuarding) {
+        player.parryWindowTimer = PARRY_WINDOW_SECONDS;
+      }
+      player.guardActive = true;
+      player.swingActiveTimer = 0;
+      player.action = 'guard';
+    } else {
+      player.guardActive = false;
+      if (player.action === 'guard') {
+        player.action = 'idle';
+      }
+    }
+    player.wasGuarding = Boolean(input.guard);
+
+    if (!playerLocked && input.dash && player.dashCooldown <= 0) {
+      player.guardActive = false;
       const dashDirX = inputMag > 0.05 ? normX / Math.max(0.001, Math.hypot(normX, normZ)) : Math.sin(player.facingAngle);
       const dashDirZ = inputMag > 0.05 ? normZ / Math.max(0.001, Math.hypot(normX, normZ)) : Math.cos(player.facingAngle);
       player.facingAngle = Math.atan2(dashDirX, dashDirZ);
@@ -1432,15 +1775,16 @@ export function stepMatch(
       const nextPos = clampToArena(player.x + player.vx * dt, player.z + player.vz * dt);
       player.x = nextPos.x;
       player.z = nextPos.z;
-    } else if (inputMag > 0.05) {
-      const speed = BASE_MOVE_SPEED + TIERS[player.armorTier].speedBonus;
+    } else if (!playerLocked && inputMag > 0.05) {
+      const guardSpeedScale = player.guardActive ? 0.35 : 1.0;
+      const speed = (BASE_MOVE_SPEED + TIERS[player.armorTier].speedBonus) * guardSpeedScale;
       player.vx = normX * speed;
       player.vz = normZ * speed;
       const nextPos = clampToArena(player.x + player.vx * dt, player.z + player.vz * dt);
       player.x = nextPos.x;
       player.z = nextPos.z;
       player.facingAngle = Math.atan2(normX, normZ);
-      if (player.actionTimer <= 0) player.action = 'move';
+      if (!player.guardActive && player.actionTimer <= 0) player.action = 'move';
     } else {
       player.vx = 0;
       player.vz = 0;
@@ -1451,25 +1795,35 @@ export function stepMatch(
       player.facingAngle = input.aimAngle;
     }
 
-    if (input.useSpecial) {
-      const explicitTarget =
-        typeof input.aimX === 'number' && typeof input.aimZ === 'number'
-          ? { x: input.aimX, z: input.aimZ }
-          : null;
-      triggerSpecialAbility(player, state.fighters, state.specialCasts, events, explicitTarget);
-    } else if (input.attack && player.attackCooldown <= 0) {
-      // Gentle auto-aim toward nearest enemy when player didn't pass an explicit aimAngle
-      if (input.aimAngle == null) {
-        const nearest = findNearestEnemy(player, state.fighters);
-        if (nearest) {
-          const weapon = WEAPONS[player.weaponId];
-          const dist = Math.hypot(nearest.x - player.x, nearest.z - player.z);
-          if (dist <= weapon.range + 5) {
+    if (!playerLocked && !player.guardActive) {
+      if (input.useSpecial) {
+        const explicitTarget =
+          typeof input.aimX === 'number' && typeof input.aimZ === 'number'
+            ? { x: input.aimX, z: input.aimZ }
+            : null;
+        triggerSpecialAbility(player, state.fighters, state.specialCasts, events, explicitTarget);
+      } else if (input.heavyAttack && player.attackCooldown <= 0) {
+        if (input.aimAngle == null) {
+          const nearest = findNearestEnemy(player, state.fighters);
+          if (nearest) {
             player.facingAngle = Math.atan2(nearest.x - player.x, nearest.z - player.z);
           }
         }
+        startHeavyWindup(player, events);
+      } else if (input.attack && player.attackCooldown <= 0) {
+        // Gentle auto-aim toward nearest enemy when player didn't pass an explicit aimAngle
+        if (input.aimAngle == null) {
+          const nearest = findNearestEnemy(player, state.fighters);
+          if (nearest) {
+            const weapon = WEAPONS[player.weaponId];
+            const dist = Math.hypot(nearest.x - player.x, nearest.z - player.z);
+            if (dist <= weapon.range + 5) {
+              player.facingAngle = Math.atan2(nearest.x - player.x, nearest.z - player.z);
+            }
+          }
+        }
+        executeAttack(player, state.fighters, state.projectiles, events, state, false);
       }
-      executeAttack(player, state.fighters, state.projectiles, events, state);
     }
   }
 

@@ -145,6 +145,8 @@ describe('samuraiRig — Articulated Samurai Warrior & Animations', () => {
     expect(bossRig.auraRing).not.toBeNull();
     expect(bossRig.root.scale.x).toBeCloseTo(1.35, 2);
     bossRig.setRoleVisual('boss');
+    bossRig.setRageMode(true);
+    bossRig.setRageMode(false);
     bossRig.updateOverheadHp(12, 15, true);
     expect(bossRig.overheadGroup.visible).toBe(true);
     bossRig.dispose();
@@ -213,6 +215,13 @@ describe('combatVfx — Pooled 3D Combat & Special Ability VFX', () => {
     vfx.spawnExplosion({ x: -2, z: -3 }, 4.0);
     vfx.spawnKoShockwave({ x: 0, z: 0 }, 0xff2949);
     vfx.spawnDashAfterimage({ x: 2, z: 1 }, Math.PI / 2, 0x5effa8);
+    vfx.spawnPerfectParry({ x: 0, z: 1 });
+    vfx.spawnGuardBlock({ x: 1, z: 0 });
+    vfx.spawnGuardShatter({ x: -1, z: 0 });
+    vfx.spawnWeaponClash({ x: 0, z: -1 });
+    vfx.spawnHeavyWindup({ x: 2, z: -1 }, 0xff6b1a);
+    vfx.spawnDustPuffs({ x: 0, z: 2 }, 6);
+    vfx.spawnRageTransition({ x: 0, z: -4 });
 
     expect(countPointLights(vfx.group)).toBe(0);
 

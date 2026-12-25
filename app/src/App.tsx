@@ -1,7 +1,7 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { soundEngine } from './audio/soundEngine';
 import { ArmoryShopModal } from './components/ArmoryShopModal';
-import { BattleHud } from './components/BattleHud';
+import { BattleHud, type InterplayCallout } from './components/BattleHud';
 import { BattleOverlays } from './components/BattleOverlays';
 import {
   TouchControls,
@@ -28,6 +28,15 @@ export default function App() {
     specialQueued: false,
     potionQueued: null,
   });
+  const [interplayCallout, setInterplayCallout] = useState<InterplayCallout | null>(null);
+
+  useEffect(() => {
+    if (!interplayCallout) return;
+    const timer = window.setTimeout(() => {
+      setInterplayCallout((curr) => (curr?.id === interplayCallout.id ? null : curr));
+    }, 1150);
+    return () => window.clearTimeout(timer);
+  }, [interplayCallout]);
 
   const handleEnterBattle = useCallback(() => {
     soundEngine.unlock();
@@ -83,7 +92,11 @@ export default function App() {
 
   return (
     <main className="relative h-full w-full overflow-hidden bg-[#0c090a] text-[#f5efe6] select-none">
-      <SceneViewport touchInputRef={touchInputRef} hudActionRef={hudActionRef} />
+      <SceneViewport
+        touchInputRef={touchInputRef}
+        hudActionRef={hudActionRef}
+        onInterplayCallout={setInterplayCallout}
+      />
 
       {phase === 'title' && (
         <TitleScreen
@@ -101,6 +114,7 @@ export default function App() {
             onDrinkPotion={handleDrinkPotion}
             onExitBattle={handleExitBattle}
             onPauseChange={handlePauseChange}
+            interplayCallout={interplayCallout}
           />
           <TouchControls inputRef={touchInputRef} />
           <BattleOverlays

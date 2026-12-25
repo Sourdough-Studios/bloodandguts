@@ -1,7 +1,9 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { hapticsEngine } from '../audio/hapticsEngine';
 import { soundEngine } from '../audio/soundEngine';
+import type { InterplayCallout } from '../components/BattleHud';
 import type { TouchInputState } from '../components/TouchControls';
 import { TIERS, WEAPONS } from '../game/catalog';
 import { stepMatch } from '../game/combatEngine';
@@ -36,6 +38,7 @@ export interface SceneViewportProps {
   hudActionRef: React.MutableRefObject<HudActionQueue>;
   paused?: boolean;
   onTogglePause?: () => void;
+  onInterplayCallout?: (callout: InterplayCallout) => void;
 }
 
 interface TelegraphRing {
@@ -73,6 +76,15 @@ function mapFighterAnimState(fighter: FighterState, match: MatchState): SamuraiA
   switch (fighter.action) {
     case 'hit':
       return 'hit_recoil';
+    case 'guard':
+      return 'guard';
+    case 'heavy_windup':
+      return 'heavy_windup';
+    case 'heavy_attack':
+      return 'melee_cleave';
+    case 'staggered':
+    case 'guard_broken':
+      return 'stagger';
     case 'casting_special':
       return 'special_cast';
     case 'attack': {
@@ -102,6 +114,7 @@ export function SceneViewport({
   hudActionRef,
   paused = false,
   onTogglePause,
+  onInterplayCallout,
 }: SceneViewportProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const indicatorElsRef = useRef<(HTMLDivElement | null)[]>([]);
@@ -109,12 +122,19 @@ export function SceneViewport({
   pausedRef.current = paused;
   const onTogglePauseRef = useRef(onTogglePause);
   onTogglePauseRef.current = onTogglePause;
+  const onInterplayCalloutRef = useRef(onInterplayCallout);
+  onInterplayCalloutRef.current = onInterplayCallout;
 
   const muted = useGameStore((s) => s.muted);
+  const reducedMotion = useGameStore((s) => s.reducedMotion);
 
   useEffect(() => {
     soundEngine.setMuted(muted);
   }, [muted]);
+
+  useEffect(() => {
+    hapticsEngine.setEnabled(!reducedMotion);
+  }, [reducedMotion]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -346,10 +366,15 @@ export function SceneViewport({
     // ── Input State (Zero per-frame allocations) ──────────────────────────────
     const keysDown = new Set<string>();
     let mouseAttackHeld = false;
+    let rmbGuardHeld = false;
+    let attackHoldDuration = 0;
+    let heavyTriggeredFromHold = false;
     let queuedAttack = false;
+    let queuedHeavy = false;
     let queuedDash = false;
     let queuedSpecial = false;
     let queuedPotion: PotionId | null = null;
+    let calloutSeq = 1;
 
     // Mouse ground aiming & canvas touch pinch-zoom / showcase orbit state
     const pointerNdc = new THREE.Vector2(0, 0);
@@ -416,6 +441,8 @@ export function SceneViewport({
 
       if (code === 'Space' && !e.repeat) {
         queuedAttack = true;
+      } else if (code === 'KeyR' && !e.repeat) {
+        queuedHeavy = true;
       } else if ((code === 'ShiftLeft' || code === 'ShiftRight') && !e.repeat) {
         queuedDash = true;
       } else if ((code === 'KeyE' || code === 'KeyQ' || key === 'e' || key === 'E') && !e.repeat) {
@@ -436,6 +463,15 @@ export function SceneViewport({
     const onWindowBlur = () => {
       keysDown.clear();
       mouseAttackHeld = false;
+      rmbGuardHeld = false;
+      attackHoldDuration = 0;
+      heavyTriggeredFromHold = false;
+    };
+
+    const onContextMenu = (e: MouseEvent) => {
+      if (useGameStore.getState().phase === 'battle') {
+        e.preventDefault();
+      }
     };
 
     const onPointerMove = (e: PointerEvent) => {
@@ -492,6 +528,14 @@ export function SceneViewport({
         return;
       }
 
+      if (e.pointerType === 'mouse' && e.button === 2) {
+        if (!pausedRef.current && !store.paused) {
+          soundEngine.unlock();
+          rmbGuardHeld = true;
+        }
+        return;
+      }
+
       if (e.button !== 0 && e.pointerType === 'mouse') return;
       if (pausedRef.current || store.paused) return;
       soundEngine.unlock();
@@ -508,6 +552,9 @@ export function SceneViewport({
     };
 
     const onPointerUp = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse' && e.button === 2) {
+        rmbGuardHeld = false;
+      }
       activeCanvasPointers.delete(e.pointerId);
       if (activeCanvasPointers.size < 2) {
         lastPinchDist = 0;
@@ -515,6 +562,7 @@ export function SceneViewport({
       if (activeCanvasPointers.size === 0) {
         showcaseDragging = false;
         mouseAttackHeld = false;
+        rmbGuardHeld = false;
       }
     };
 
@@ -534,6 +582,7 @@ export function SceneViewport({
     window.addEventListener('blur', onWindowBlur);
     window.addEventListener('pointermove', onPointerMove);
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('contextmenu', onContextMenu);
     renderer.domElement.addEventListener('wheel', onWheel, { passive: false });
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointercancel', onPointerUp);
@@ -559,7 +608,11 @@ export function SceneViewport({
       moveX: 0,
       moveZ: 0,
       aimAngle: null,
+      aimX: null,
+      aimZ: null,
       attack: false,
+      heavyAttack: false,
+      guard: false,
       dash: false,
       useSpecial: false,
       drinkPotion: null,
@@ -569,6 +622,7 @@ export function SceneViewport({
 
     let showcaseYaw = 0.42;
     let shakeTrauma = 0;
+    let cameraPunch = 0;
     let bossAtmosphereBlend = 0;
     let rafId = 0;
     let lastTime = performance.now();
@@ -606,13 +660,91 @@ export function SceneViewport({
             ev.weaponId === 'grenade_launcher' ||
             ev.weaponId === 'trident';
           soundEngine.playHit(heavy);
+          if (ev.attackerId === 'player' || ev.targetId === 'player') {
+            if (heavy) hapticsEngine.heavyHit();
+            else hapticsEngine.lightHit();
+          }
           vfxOriginA.x = ev.x;
           vfxOriginA.y = 1.3;
           vfxOriginA.z = ev.z;
           vfx.spawnHitSparks(vfxOriginA, heavy ? 0xff7722 : 0xffe066);
           shakeTrauma = Math.min(1, shakeTrauma + (ev.targetId === 'player' ? 0.45 : 0.24));
+        } else if (ev.type === 'heavy_windup') {
+          soundEngine.playHeavyCharge();
+          vfxOriginA.x = ev.x;
+          vfxOriginA.y = 0.1;
+          vfxOriginA.z = ev.z;
+          vfx.spawnHeavyWindup(vfxOriginA, 0xf97316);
+        } else if (ev.type === 'guard_block') {
+          soundEngine.playGuardBlock();
+          if (ev.defenderId === 'player' || ev.attackerId === 'player') {
+            hapticsEngine.guardBlock();
+          }
+          vfxOriginA.x = ev.x;
+          vfxOriginA.y = 1.25;
+          vfxOriginA.z = ev.z;
+          vfx.spawnGuardBlock(vfxOriginA);
+          shakeTrauma = Math.min(1, shakeTrauma + 0.18);
+        } else if (ev.type === 'perfect_parry') {
+          soundEngine.playPerfectParry();
+          if (ev.defenderId === 'player' || ev.attackerId === 'player') {
+            hapticsEngine.perfectParry();
+            cameraPunch = 1.0;
+            onInterplayCalloutRef.current?.({
+              id: ++calloutSeq,
+              kind: 'parry',
+              text: 'PERFECT PARRY!',
+              subtext: '+35% SPECIAL · FLOW UP!',
+            });
+          }
+          vfxOriginA.x = ev.x;
+          vfxOriginA.y = 1.3;
+          vfxOriginA.z = ev.z;
+          vfx.spawnPerfectParry(vfxOriginA);
+          shakeTrauma = Math.min(1, shakeTrauma + 0.48);
+        } else if (ev.type === 'guard_break') {
+          soundEngine.playGuardBreak();
+          if (ev.attackerId === 'player' || ev.defenderId === 'player') {
+            hapticsEngine.guardBreak();
+            cameraPunch = 0.9;
+            onInterplayCalloutRef.current?.({
+              id: ++calloutSeq,
+              kind: 'guard_break',
+              text: 'GUARD BREAK!',
+              subtext: `${ev.defenderName.toUpperCase()} SHATTERED!`,
+            });
+          }
+          vfxOriginA.x = ev.x;
+          vfxOriginA.y = 1.25;
+          vfxOriginA.z = ev.z;
+          vfx.spawnGuardShatter(vfxOriginA);
+          shakeTrauma = Math.min(1, shakeTrauma + 0.62);
+        } else if (ev.type === 'weapon_clash') {
+          soundEngine.playWeaponClash();
+          if (ev.fighterAId === 'player' || ev.fighterBId === 'player') {
+            hapticsEngine.weaponClash();
+            cameraPunch = 0.7;
+            onInterplayCalloutRef.current?.({
+              id: ++calloutSeq,
+              kind: 'clash',
+              text: 'WEAPON CLASH!',
+              subtext: 'STEEL MEETS STEEL!',
+            });
+          }
+          vfxOriginA.x = ev.x;
+          vfxOriginA.y = 1.3;
+          vfxOriginA.z = ev.z;
+          vfx.spawnWeaponClash(vfxOriginA);
+          shakeTrauma = Math.min(1, shakeTrauma + 0.42);
+        } else if (ev.type === 'flow_up') {
+          if (ev.fighterId === 'player') {
+            soundEngine.playFlowUp(ev.flowCount);
+          }
         } else if (ev.type === 'dash') {
           soundEngine.playDash();
+          if (ev.fighterId === 'player') {
+            hapticsEngine.dash();
+          }
           const dasher = match.fighters.find((f) => f.id === ev.fighterId);
           const dashHex = dasher
             ? hexStringToNumber(TIERS[dasher.armorTier].material.emissiveHex)
@@ -623,6 +755,7 @@ export function SceneViewport({
           vfx.spawnDashAfterimage(vfxOriginA, ev.angle, dashHex);
         } else if (ev.type === 'explosion') {
           soundEngine.playExplosion();
+          hapticsEngine.explosion();
           vfxOriginA.x = ev.x;
           vfxOriginA.y = 0.25;
           vfxOriginA.z = ev.z;
@@ -634,6 +767,7 @@ export function SceneViewport({
           }
         } else if (ev.type === 'special_resolve') {
           soundEngine.playSpecialCast(ev.abilityId);
+          hapticsEngine.specialEruption();
           vfxOriginA.x = ev.x;
           vfxOriginA.y = 0.1;
           vfxOriginA.z = ev.z;
@@ -664,6 +798,7 @@ export function SceneViewport({
           vfx.spawnPotionBarrier(vfxOriginA, ev.potionId);
         } else if (ev.type === 'ko') {
           soundEngine.playKO();
+          hapticsEngine.ko();
           vfxOriginA.x = ev.x;
           vfxOriginA.y = 0.2;
           vfxOriginA.z = ev.z;
@@ -944,21 +1079,39 @@ export function SceneViewport({
             aimGroup.visible = false;
           }
 
+          // Hold Attack (>280ms) on Desktop triggers Heavy Guard-Break
+          const holdingDesktopAttack = mouseAttackHeld || keysDown.has('Space');
+          if (holdingDesktopAttack) {
+            attackHoldDuration += dt;
+            if (attackHoldDuration >= 0.28 && !heavyTriggeredFromHold) {
+              queuedHeavy = true;
+              heavyTriggeredFromHold = true;
+            }
+          } else {
+            attackHoldDuration = 0;
+            heavyTriggeredFromHold = false;
+          }
+
           playerInput.aimAngle = computedAimAngle;
           playerInput.aimX = computedAimAngle !== null ? aimWorld.x : null;
           playerInput.aimZ = computedAimAngle !== null ? aimWorld.z : null;
+          playerInput.guard = keysDown.has('KeyF') || rmbGuardHeld || touch.guardHeld;
+          playerInput.heavyAttack = queuedHeavy || touch.heavyQueued;
           playerInput.attack =
-            queuedAttack || mouseAttackHeld || touch.attackHeld || touch.attackQueued;
+            !playerInput.heavyAttack &&
+            (queuedAttack || mouseAttackHeld || touch.attackHeld || touch.attackQueued);
           playerInput.dash = queuedDash || touch.dashQueued;
           playerInput.useSpecial = queuedSpecial || touch.specialQueued || hudQ.specialQueued;
           playerInput.drinkPotion = queuedPotion ?? touch.potionQueued ?? hudQ.potionQueued;
 
           // Clear one-shot input latches
           queuedAttack = false;
+          queuedHeavy = false;
           queuedDash = false;
           queuedSpecial = false;
           queuedPotion = null;
           touch.attackQueued = false;
+          touch.heavyQueued = false;
           touch.dashQueued = false;
           touch.specialQueued = false;
           touch.potionQueued = null;
@@ -1004,6 +1157,7 @@ export function SceneViewport({
               const animState = mapFighterAnimState(f, activeMatch);
               const speedMag = Math.hypot(f.vx, f.vz) / 8;
               updateSamuraiAnimation(rig, { state: animState, speed: speedMag }, dt);
+              rig.setRageMode(f.flowCount >= 5);
 
               const showOverhead =
                 f.alive &&
@@ -1154,13 +1308,20 @@ export function SceneViewport({
         vfx.update(dt);
       }
 
-      // Smooth camera interpolation + subtle hit-shake
+      // Smooth camera interpolation + dramatic parry/clash FOV punch + subtle hit-shake
       const camLerp = 1 - Math.exp(-8 * dt);
       camPos.lerp(camTargetPos, camLerp);
       lookPos.lerp(lookTargetPos, camLerp);
 
-      if (Math.abs(camera.fov - targetFov) > 0.05) {
-        camera.fov += (targetFov - camera.fov) * camLerp;
+      if (cameraPunch > 0.001 && !store.reducedMotion) {
+        cameraPunch = Math.max(0, cameraPunch - dt * 3.8);
+      } else if (store.reducedMotion) {
+        cameraPunch = 0;
+      }
+      const punchedFov = Math.max(24, targetFov - cameraPunch * 5.2);
+
+      if (Math.abs(camera.fov - punchedFov) > 0.05) {
+        camera.fov += (punchedFov - camera.fov) * camLerp;
         camera.updateProjectionMatrix();
       }
 
@@ -1208,6 +1369,7 @@ export function SceneViewport({
       window.removeEventListener('blur', onWindowBlur);
       window.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('contextmenu', onContextMenu);
       renderer.domElement.removeEventListener('wheel', onWheel);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerUp);

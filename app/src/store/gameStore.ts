@@ -21,6 +21,7 @@ import type {
   FighterState,
   GamePhase,
   IncomingSpecialAlert,
+  MatchCombatStats,
   MatchState,
   PotionId,
   PrizeDrop,
@@ -59,6 +60,17 @@ export interface FighterHudSummary {
   dashMaxCooldown: number;
   activeCounterPotion: PotionId | null;
   activeCounterTimer: number;
+  guardStamina: number;
+  maxGuardStamina: number;
+  guardActive: boolean;
+  isGuarding: boolean;
+  parryWindowActive: boolean;
+  isHeavyWindup: boolean;
+  isStaggered: boolean;
+  staggerTimer: number;
+  flowCount: number;
+  flowCombo: number;
+  invulnActive: boolean;
   potions: Record<PotionId, number>;
   infinitePotions: boolean;
 }
@@ -78,6 +90,7 @@ export interface MatchHudSnapshot {
   outcome: 'victory' | 'defeat' | null;
   winnerNames: string[];
   wonWithAcer: boolean;
+  combatStats: MatchCombatStats;
   tournamentRound?: 1 | 2 | 3;
 }
 
@@ -169,6 +182,18 @@ export function buildMatchHudSnapshot(match: MatchState): MatchHudSnapshot {
       dashMaxCooldown: DASH_COOLDOWN,
       activeCounterPotion: f.activeCounterPotion,
       activeCounterTimer: f.activeCounterTimer,
+      guardStamina: f.guardStamina,
+      maxGuardStamina: f.maxGuardStamina,
+      guardActive: f.guardActive,
+      isGuarding: f.guardActive,
+      parryWindowActive: f.guardActive && f.parryWindowTimer > 0,
+      isHeavyWindup: f.heavyPending || f.action === 'heavy_windup',
+      isStaggered: f.action === 'staggered' || f.action === 'guard_broken',
+      staggerTimer:
+        f.action === 'staggered' || f.action === 'guard_broken' ? f.actionTimer : 0,
+      flowCount: f.flowCount,
+      flowCombo: f.flowCount,
+      invulnActive: f.invulnTimer > 0,
       potions: { ...f.potions },
       infinitePotions: f.infinitePotions,
     };
@@ -193,6 +218,7 @@ export function buildMatchHudSnapshot(match: MatchState): MatchHudSnapshot {
     outcome: match.outcome,
     winnerNames: [...match.winnerNames],
     wonWithAcer: match.wonWithAcer,
+    combatStats: { ...match.combatStats },
     tournamentRound: match.tournamentRound,
   };
 }
@@ -662,6 +688,36 @@ export const useGameStore = create<GameState>((set, get) => ({
           text: ev.message,
           accentHex: ev.kind === 'potion_already_active' ? '#38bdf8' : '#f59e0b',
           expiresAt: now + 1300,
+        });
+      } else if (ev.type === 'perfect_parry') {
+        newBanners.push({
+          id: ++bannerSeq,
+          kind: 'counter',
+          text: 'PERFECT PARRY!',
+          subtext:
+            ev.defenderId === 'player'
+              ? `+35% SPECIAL · FLOW x${ev.flowCount}`
+              : `${ev.defenderName} parried ${ev.attackerName}!`,
+          accentHex: '#ffd700',
+          expiresAt: now + 1500,
+        });
+      } else if (ev.type === 'guard_break') {
+        newBanners.push({
+          id: ++bannerSeq,
+          kind: 'ko',
+          text: 'GUARD BREAK!',
+          subtext: `${ev.defenderName}'s guard shattered!`,
+          accentHex: '#f97316',
+          expiresAt: now + 1500,
+        });
+      } else if (ev.type === 'weapon_clash') {
+        newBanners.push({
+          id: ++bannerSeq,
+          kind: 'info',
+          text: 'WEAPON CLASH!',
+          subtext: 'Blades collided in sparks!',
+          accentHex: '#fde047',
+          expiresAt: now + 1150,
         });
       } else if (ev.type === 'ko') {
         newBanners.push({

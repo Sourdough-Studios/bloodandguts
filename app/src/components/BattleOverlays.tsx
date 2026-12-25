@@ -168,8 +168,24 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
           )}
 
           {activeBanner?.kind === 'info' && (
-            <div className="iron-panel rounded-xl px-5 py-2.5 text-base font-black uppercase tracking-wider text-amber-200">
-              {activeBanner.text}
+            <div
+              className="rounded-xl border-2 px-5 py-2.5 shadow-2xl"
+              style={{
+                borderColor: activeBanner.accentHex ?? '#f59e0b',
+                backgroundColor: 'rgba(18, 13, 15, 0.94)',
+              }}
+            >
+              <div
+                className="text-lg font-black uppercase tracking-[0.14em] sm:text-2xl"
+                style={{ color: activeBanner.accentHex ?? '#fde68a' }}
+              >
+                {activeBanner.text}
+              </div>
+              {activeBanner.subtext && (
+                <div className="mt-0.5 text-[11px] font-bold uppercase tracking-wider text-[#e5dcd3]">
+                  {activeBanner.subtext}
+                </div>
+              )}
             </div>
           )}
         </div>

@@ -17,10 +17,20 @@ export interface CombatVfxManager {
   spawnExplosion: (origin: Vec3Like, radius?: number) => void;
   spawnKoShockwave: (origin: Vec3Like, colorHex?: number) => void;
   spawnDashAfterimage: (origin: Vec3Like, yaw: number, colorHex?: number) => void;
+  /** Iteration 2 GPU Particle & Samurai Interplay VFX */
+  spawnPerfectParry: (origin: Vec3Like) => void;
+  spawnGuardBlock: (origin: Vec3Like, yaw?: number) => void;
+  spawnGuardShatter: (origin: Vec3Like) => void;
+  spawnWeaponClash: (origin: Vec3Like) => void;
+  spawnHeavyWindup: (origin: Vec3Like, colorHex?: number) => void;
+  spawnDustPuffs: (origin: Vec3Like, count?: number, colorHex?: number) => void;
+  spawnRageTransition: (origin: Vec3Like) => void;
   update: (dt: number) => void;
   clear: () => void;
   dispose: () => void;
 }
+
+const GPU_PARTICLE_COUNT = 260;
 
 interface LavaSlot {
   active: boolean;
@@ -89,17 +99,6 @@ interface SlashSlot {
   baseYaw: number;
 }
 
-interface SparkSlot {
-  active: boolean;
-  age: number;
-  duration: number;
-  mesh: THREE.Mesh;
-  mat: THREE.MeshBasicMaterial;
-  vx: number;
-  vy: number;
-  vz: number;
-}
-
 interface ExplosionSlot {
   active: boolean;
   age: number;
@@ -136,6 +135,19 @@ interface KoSlot {
   ringInner: THREE.Mesh;
   ringOuter: THREE.Mesh;
   ringMat: THREE.MeshBasicMaterial;
+}
+
+interface BurstRingSlot {
+  active: boolean;
+  age: number;
+  duration: number;
+  startScale: number;
+  endScale: number;
+  root: THREE.Group;
+  ring: THREE.Mesh;
+  ringMat: THREE.MeshBasicMaterial;
+  flash: THREE.Mesh;
+  flashMat: THREE.MeshBasicMaterial;
 }
 
 function createRadialGlowTexture(size = 128): THREE.CanvasTexture | null {
@@ -265,14 +277,94 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
   const domeGeo = trackGeo(new THREE.SphereGeometry(1.62, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.65));
   const slashGeo = trackGeo(new THREE.RingGeometry(0.65, 1.92, 20, 1, -Math.PI * 0.5, Math.PI));
   slashGeo.rotateX(-Math.PI / 2);
-  const sparkGeo = trackGeo(new THREE.OctahedronGeometry(0.11, 0));
+  const particleGeo = trackGeo(new THREE.OctahedronGeometry(0.12, 0));
   const explosionSphereGeo = trackGeo(new THREE.SphereGeometry(1, 16, 12));
   const koPillarCoreGeo = trackGeo(new THREE.CylinderGeometry(0.38, 0.72, 11, 14, 1, true));
   const koPillarAuraGeo = trackGeo(new THREE.CylinderGeometry(0.9, 1.5, 10, 14, 1, true));
   const dashBodyGeo = trackGeo(new THREE.CylinderGeometry(0.28, 0.36, 1.45, 8));
   const dashHeadGeo = trackGeo(new THREE.SphereGeometry(0.22, 8, 6));
+  const flashSphereGeo = trackGeo(new THREE.SphereGeometry(0.55, 10, 8));
 
-  // --- POOL 1: LAVA RISE (molten pool + jagged dark-crusted volcanic spires + glowing magma cores) ---
+  // --- GPU INSTANCED PARTICLE SYSTEM (260 pooled particles in 1 draw call, zero per-frame allocations!) ---
+  const particleMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  const particleMesh = new THREE.InstancedMesh(particleGeo, particleMat, GPU_PARTICLE_COUNT);
+  particleMesh.name = 'gpu_combat_particles';
+  particleMesh.frustumCulled = false;
+  particleMesh.castShadow = false;
+  particleMesh.receiveShadow = false;
+  group.add(particleMesh);
+
+  const pActive = new Uint8Array(GPU_PARTICLE_COUNT);
+  const pX = new Float32Array(GPU_PARTICLE_COUNT);
+  const pY = new Float32Array(GPU_PARTICLE_COUNT);
+  const pZ = new Float32Array(GPU_PARTICLE_COUNT);
+  const pVx = new Float32Array(GPU_PARTICLE_COUNT);
+  const pVy = new Float32Array(GPU_PARTICLE_COUNT);
+  const pVz = new Float32Array(GPU_PARTICLE_COUNT);
+  const pAge = new Float32Array(GPU_PARTICLE_COUNT);
+  const pMaxAge = new Float32Array(GPU_PARTICLE_COUNT);
+  const pSize = new Float32Array(GPU_PARTICLE_COUNT);
+  const pGravity = new Float32Array(GPU_PARTICLE_COUNT);
+  const pDrag = new Float32Array(GPU_PARTICLE_COUNT);
+  const pMatArray = particleMesh.instanceMatrix.array as Float32Array;
+  const scratchColor = new THREE.Color();
+  let particleCursor = 0;
+
+  // Hide all particle slots initially (scale 0)
+  for (let i = 0; i < GPU_PARTICLE_COUNT; i++) {
+    const o = i * 16;
+    pMatArray[o + 15] = 1;
+    particleMesh.setColorAt(i, scratchColor.setHex(0xffffff));
+  }
+  particleMesh.instanceMatrix.needsUpdate = true;
+  if (particleMesh.instanceColor) particleMesh.instanceColor.needsUpdate = true;
+
+  function emitParticle(
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number,
+    maxAge: number,
+    size: number,
+    gravity: number,
+    drag: number,
+    colorHex: number
+  ): void {
+    const i = particleCursor;
+    particleCursor = (particleCursor + 1) % GPU_PARTICLE_COUNT;
+    pActive[i] = 1;
+    pX[i] = x;
+    pY[i] = y;
+    pZ[i] = z;
+    pVx[i] = vx;
+    pVy[i] = vy;
+    pVz[i] = vz;
+    pAge[i] = 0;
+    pMaxAge[i] = maxAge;
+    pSize[i] = size;
+    pGravity[i] = gravity;
+    pDrag[i] = drag;
+    particleMesh.setColorAt(i, scratchColor.setHex(colorHex));
+    if (particleMesh.instanceColor) particleMesh.instanceColor.needsUpdate = true;
+  }
+
+  let rngSeed = 918273;
+  function nextRand(): number {
+    rngSeed = (rngSeed * 1664525 + 1013904223) >>> 0;
+    return rngSeed / 4294967296;
+  }
+
+  // --- POOL 1: LAVA RISE ---
   const lavaPool: LavaSlot[] = [];
   for (let i = 0; i < 4; i++) {
     const root = new THREE.Group();
@@ -312,7 +404,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
       new THREE.MeshStandardMaterial({
         color: 0x26120d,
         emissive: 0xcc2900,
-        emissiveIntensity: 1.35,
+        emissiveIntensity: 1.4,
         roughness: 0.85,
         metalness: 0.1,
         transparent: true,
@@ -365,7 +457,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     });
   }
 
-  // --- POOL 2: GOLD SHOT (white-gold inner beam + additive outer aura + orbs + impact burst ring) ---
+  // --- POOL 2: GOLD SHOT ---
   const goldShotPool: GoldShotSlot[] = [];
   for (let i = 0; i < 4; i++) {
     const root = new THREE.Group();
@@ -387,7 +479,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
       new THREE.MeshBasicMaterial({
         color: 0xffcb2b,
         transparent: true,
-        opacity: 0.72,
+        opacity: 0.76,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
@@ -448,7 +540,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     });
   }
 
-  // --- POOL 3: AIR BURN (additive fiery crimson-orange vortex) ---
+  // --- POOL 3: AIR BURN ---
   const airBurnPool: AirBurnSlot[] = [];
   for (let i = 0; i < 4; i++) {
     const root = new THREE.Group();
@@ -490,7 +582,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     airBurnPool.push({ active: false, age: 0, duration: 1.05, root, rings, ringMat, core, coreMat });
   }
 
-  // --- POOL 4: POTION COUNTER BARRIER (shimmering hex-grid additive dome + ring) ---
+  // --- POOL 4: POTION COUNTER BARRIER ---
   const barrierPool: BarrierSlot[] = [];
   for (let i = 0; i < 6; i++) {
     const root = new THREE.Group();
@@ -529,7 +621,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     barrierPool.push({ active: false, age: 0, duration: 0.85, root, dome, domeMat, ring, ringMat });
   }
 
-  // --- POOL 5: MELEE SLASH ARCS (additive tapered energy gradient crescent) ---
+  // --- POOL 5: MELEE SLASH ARCS ---
   const slashPool: SlashSlot[] = [];
   for (let i = 0; i < 8; i++) {
     const mat = trackMat(
@@ -549,25 +641,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     slashPool.push({ active: false, age: 0, duration: 0.24, mesh, mat, baseYaw: 0 });
   }
 
-  // --- POOL 6: HIT SPARKS (additive bright shards) ---
-  const sparkPool: SparkSlot[] = [];
-  for (let i = 0; i < 36; i++) {
-    const mat = trackMat(
-      new THREE.MeshBasicMaterial({
-        color: 0xffe066,
-        transparent: true,
-        opacity: 1,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    );
-    const mesh = new THREE.Mesh(sparkGeo, mat);
-    mesh.visible = false;
-    group.add(mesh);
-    sparkPool.push({ active: false, age: 0, duration: 0.36, mesh, mat, vx: 0, vy: 0, vz: 0 });
-  }
-
-  // --- POOL 7: GRENADE EXPLOSIONS (white-hot core + fiery orange-red fireball + dark smoke + ground blast ring) ---
+  // --- POOL 6: GRENADE EXPLOSIONS ---
   const explosionPool: ExplosionSlot[] = [];
   for (let i = 0; i < 6; i++) {
     const root = new THREE.Group();
@@ -642,7 +716,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     });
   }
 
-  // --- POOL 9: DASH AFTERIMAGE SILHOUETTES (6 slots) ---
+  // --- POOL 7: DASH AFTERIMAGES ---
   const dashPool: DashSlot[] = [];
   for (let i = 0; i < 6; i++) {
     const root = new THREE.Group();
@@ -666,7 +740,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     dashPool.push({ active: false, age: 0, duration: 0.28, root, mat });
   }
 
-  // --- POOL 8: KO SHOCKWAVE (white-hot pillar core + additive aura pillar + twin rings) ---
+  // --- POOL 8: KO SHOCKWAVES & BOSS RAGE PILLARS ---
   const koPool: KoSlot[] = [];
   for (let i = 0; i < 4; i++) {
     const root = new THREE.Group();
@@ -736,26 +810,115 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     });
   }
 
-  let sparkCursor = 0;
+  // --- POOL 9: INTERPLAY SHOCKWAVE RINGS (Perfect Parry, Guard Block, Guard Shatter, Weapon Clash, Heavy Windup) ---
+  const burstPool: BurstRingSlot[] = [];
+  for (let i = 0; i < 8; i++) {
+    const root = new THREE.Group();
+    root.visible = false;
+
+    const ringMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xffdf4d,
+        transparent: true,
+        opacity: 0.95,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    root.add(ring);
+
+    const flashMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    const flash = new THREE.Mesh(flashSphereGeo, flashMat);
+    root.add(flash);
+
+    group.add(root);
+    burstPool.push({
+      active: false,
+      age: 0,
+      duration: 0.42,
+      startScale: 0.4,
+      endScale: 3.2,
+      root,
+      ring,
+      ringMat,
+      flash,
+      flashMat,
+    });
+  }
+
+  function spawnBurstRing(
+    origin: Vec3Like,
+    yOffset: number,
+    ringColor: number,
+    flashColor: number,
+    startScale: number,
+    endScale: number,
+    duration: number
+  ): void {
+    const slot = burstPool.find((s) => !s.active) ?? burstPool[0];
+    slot.active = true;
+    slot.age = 0;
+    slot.duration = duration;
+    slot.startScale = startScale;
+    slot.endScale = endScale;
+    slot.root.visible = true;
+    slot.root.position.set(origin.x, (origin.y ?? 0) + yOffset, origin.z);
+    slot.ringMat.color.setHex(ringColor);
+    slot.flashMat.color.setHex(flashColor);
+    slot.ringMat.opacity = 0.96;
+    slot.flashMat.opacity = 0.92;
+  }
 
   function spawnHitSparks(origin: Vec3Like, colorHex = 0xffe066): void {
-    const count = 6;
-    for (let i = 0; i < count; i++) {
-      const slot = sparkPool[sparkCursor];
-      sparkCursor = (sparkCursor + 1) % sparkPool.length;
-      slot.active = true;
-      slot.age = 0;
-      slot.mesh.visible = true;
-      slot.mesh.position.set(origin.x, origin.y ?? 1.0, origin.z);
-      slot.mesh.scale.setScalar(1);
-      slot.mat.color.setHex(colorHex);
-      slot.mat.opacity = 1;
+    const y0 = origin.y ?? 1.1;
+    for (let i = 0; i < 16; i++) {
+      const a = nextRand() * Math.PI * 2;
+      const spd = 3.2 + nextRand() * 5.2;
+      const col = i % 3 === 0 ? 0xffffff : colorHex;
+      emitParticle(
+        origin.x,
+        y0,
+        origin.z,
+        Math.cos(a) * spd,
+        2.2 + nextRand() * 4.5,
+        Math.sin(a) * spd,
+        0.28 + nextRand() * 0.22,
+        0.85 + nextRand() * 0.65,
+        -16,
+        0.96,
+        col
+      );
+    }
+  }
 
-      const angle = (i / count) * Math.PI * 2 + (sparkCursor % 5) * 0.31;
-      const spd = 3.2 + (i % 3) * 1.4;
-      slot.vx = Math.cos(angle) * spd;
-      slot.vy = 2.6 + (i % 2) * 1.8;
-      slot.vz = Math.sin(angle) * spd;
+  function spawnDustPuffs(origin: Vec3Like, count = 8, colorHex = 0xc9b489): void {
+    for (let i = 0; i < count; i++) {
+      const a = nextRand() * Math.PI * 2;
+      const spd = 1.0 + nextRand() * 2.2;
+      emitParticle(
+        origin.x + (nextRand() - 0.5) * 0.5,
+        (origin.y ?? 0) + 0.14,
+        origin.z + (nextRand() - 0.5) * 0.5,
+        Math.cos(a) * spd,
+        0.6 + nextRand() * 1.2,
+        Math.sin(a) * spd,
+        0.35 + nextRand() * 0.25,
+        1.2 + nextRand() * 0.9,
+        -1.5,
+        0.9,
+        colorHex
+      );
     }
   }
 
@@ -769,7 +932,24 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     slot.ringMat.opacity = 0.94;
     slot.crustMat.opacity = 0.96;
     slot.coreMat.opacity = 0.92;
-    spawnHitSparks({ x: origin.x, y: (origin.y ?? 0) + 0.6, z: origin.z }, 0xff7722);
+    // Rising glowing magma embers
+    for (let i = 0; i < 24; i++) {
+      const a = nextRand() * Math.PI * 2;
+      const r = nextRand() * 2.2;
+      emitParticle(
+        origin.x + Math.cos(a) * r,
+        0.2 + nextRand() * 0.6,
+        origin.z + Math.sin(a) * r,
+        Math.cos(a) * (0.8 + nextRand() * 1.8),
+        4.2 + nextRand() * 4.5,
+        Math.sin(a) * (0.8 + nextRand() * 1.8),
+        0.55 + nextRand() * 0.45,
+        0.9 + nextRand() * 0.8,
+        -3.5,
+        0.97,
+        i % 2 === 0 ? 0xff771a : 0xffdf4d
+      );
+    }
   }
 
   function spawnGoldShot(from: Vec3Like, to: Vec3Like): void {
@@ -808,6 +988,24 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     slot.outerBeamMat.opacity = 0.78;
     slot.impactMat.opacity = 0.92;
     slot.orbMat.opacity = 0.98;
+
+    // Golden lightning-arc sparks along beam + target impact burst
+    for (let i = 0; i < 20; i++) {
+      const f = i / 20;
+      emitParticle(
+        slot.fromX + dx * f + (nextRand() - 0.5) * 0.5,
+        slot.fromY + dy * f + (nextRand() - 0.5) * 0.5,
+        slot.fromZ + dz * f + (nextRand() - 0.5) * 0.5,
+        (nextRand() - 0.5) * 4.0,
+        1.5 + nextRand() * 3.0,
+        (nextRand() - 0.5) * 4.0,
+        0.35 + nextRand() * 0.25,
+        1.0 + nextRand() * 0.6,
+        -6,
+        0.95,
+        i % 2 === 0 ? 0xffffff : 0xffd700
+      );
+    }
   }
 
   function spawnAirBurn(origin: Vec3Like): void {
@@ -818,6 +1016,23 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     slot.root.position.set(origin.x, origin.y ?? 0, origin.z);
     slot.ringMat.opacity = 0.92;
     slot.coreMat.opacity = 0.52;
+    // Swirling skyfire embers
+    for (let i = 0; i < 20; i++) {
+      const a = (i / 20) * Math.PI * 2;
+      emitParticle(
+        origin.x + Math.cos(a) * 1.4,
+        0.3 + nextRand() * 1.5,
+        origin.z + Math.sin(a) * 1.4,
+        -Math.sin(a) * 4.5,
+        4.5 + nextRand() * 3.0,
+        Math.cos(a) * 4.5,
+        0.5 + nextRand() * 0.4,
+        1.0 + nextRand() * 0.6,
+        -1.5,
+        0.96,
+        i % 2 === 0 ? 0xff451c : 0xffb733
+      );
+    }
   }
 
   function spawnPotionBarrier(origin: Vec3Like, potionType = 'water_bottle'): void {
@@ -828,12 +1043,15 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     slot.root.position.set(origin.x, origin.y ?? 0, origin.z);
 
     const key = potionType.toLowerCase();
+    let sparkCol = 0x3be8ff;
     if (key.includes('gold')) {
       slot.domeMat.color.setHex(0xffd700);
       slot.ringMat.color.setHex(0xfff6b8);
+      sparkCol = 0xffd700;
     } else if (key.includes('flame') || key.includes('lava')) {
       slot.domeMat.color.setHex(0x2e9bff);
       slot.ringMat.color.setHex(0xffa64d);
+      sparkCol = 0x4cc9ff;
     } else {
       slot.domeMat.color.setHex(0x29e3ff);
       slot.ringMat.color.setHex(0xb8fbff);
@@ -841,6 +1059,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
 
     slot.domeMat.opacity = 0.65;
     slot.ringMat.opacity = 0.94;
+    spawnHitSparks({ x: origin.x, y: (origin.y ?? 0) + 1.2, z: origin.z }, sparkCol);
   }
 
   function spawnMeleeSlash(origin: Vec3Like, yaw: number, colorHex = 0xe8faff): void {
@@ -885,6 +1104,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     slot.root.scale.set(1, 1, 1);
     slot.mat.color.setHex(colorHex);
     slot.mat.opacity = 0.58;
+    spawnDustPuffs(origin, 6, 0xd4c398);
   }
 
   function spawnKoShockwave(origin: Vec3Like, colorHex = 0xff2e4c): void {
@@ -897,11 +1117,155 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     slot.pillarCoreMat.opacity = 0.94;
     slot.pillarAuraMat.opacity = 0.8;
     slot.ringMat.opacity = 0.96;
-    spawnHitSparks({ x: origin.x, y: (origin.y ?? 0) + 1.0, z: origin.z }, 0xffe066);
+    spawnHitSparks({ x: origin.x, y: (origin.y ?? 0) + 1.1, z: origin.z }, 0xffe066);
+  }
+
+  function spawnPerfectParry(origin: Vec3Like): void {
+    spawnBurstRing(origin, 1.15, 0xffd700, 0xffffff, 0.45, 4.4, 0.48);
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      const spd = 5.5 + nextRand() * 4.5;
+      emitParticle(
+        origin.x,
+        (origin.y ?? 0) + 1.2,
+        origin.z,
+        Math.cos(a) * spd,
+        2.0 + nextRand() * 3.8,
+        Math.sin(a) * spd,
+        0.38 + nextRand() * 0.22,
+        1.15 + nextRand() * 0.6,
+        -12,
+        0.95,
+        i % 2 === 0 ? 0xffffff : 0xffd700
+      );
+    }
+  }
+
+  function spawnGuardBlock(origin: Vec3Like): void {
+    spawnBurstRing(origin, 1.1, 0x60d5ff, 0xe0f8ff, 0.35, 2.2, 0.28);
+    spawnHitSparks({ x: origin.x, y: (origin.y ?? 0) + 1.15, z: origin.z }, 0x7dd3fc);
+  }
+
+  function spawnGuardShatter(origin: Vec3Like): void {
+    spawnBurstRing(origin, 1.15, 0xff2244, 0xff9944, 0.5, 4.2, 0.5);
+    for (let i = 0; i < 24; i++) {
+      const a = nextRand() * Math.PI * 2;
+      const spd = 4.5 + nextRand() * 5.0;
+      emitParticle(
+        origin.x,
+        (origin.y ?? 0) + 1.15,
+        origin.z,
+        Math.cos(a) * spd,
+        2.8 + nextRand() * 4.2,
+        Math.sin(a) * spd,
+        0.42 + nextRand() * 0.25,
+        1.25 + nextRand() * 0.7,
+        -15,
+        0.94,
+        i % 2 === 0 ? 0xff1c42 : 0xffaa33
+      );
+    }
+  }
+
+  function spawnWeaponClash(origin: Vec3Like): void {
+    spawnBurstRing(origin, 1.2, 0xfff0a8, 0xffffff, 0.4, 3.6, 0.36);
+    for (let i = 0; i < 28; i++) {
+      const a = nextRand() * Math.PI * 2;
+      const spd = 5.0 + nextRand() * 6.0;
+      emitParticle(
+        origin.x,
+        (origin.y ?? 0) + 1.2,
+        origin.z,
+        Math.cos(a) * spd,
+        3.2 + nextRand() * 5.0,
+        Math.sin(a) * spd,
+        0.34 + nextRand() * 0.24,
+        1.0 + nextRand() * 0.7,
+        -18,
+        0.96,
+        i % 3 === 0 ? 0xffffff : 0xffdf4d
+      );
+    }
+  }
+
+  function spawnHeavyWindup(origin: Vec3Like, colorHex = 0xff6b1a): void {
+    spawnBurstRing(origin, 0.12, colorHex, 0xfff0c0, 2.2, 0.55, 0.36);
+  }
+
+  function spawnRageTransition(origin: Vec3Like): void {
+    spawnKoShockwave(origin, 0xff143b);
+    spawnBurstRing(origin, 0.2, 0xff143b, 0xff6680, 0.8, 6.5, 0.75);
+    for (let i = 0; i < 32; i++) {
+      const a = (i / 32) * Math.PI * 2;
+      const spd = 3.5 + nextRand() * 4.5;
+      emitParticle(
+        origin.x + Math.cos(a) * 0.8,
+        0.4 + nextRand() * 1.2,
+        origin.z + Math.sin(a) * 0.8,
+        Math.cos(a) * spd,
+        4.5 + nextRand() * 5.5,
+        Math.sin(a) * spd,
+        0.65 + nextRand() * 0.4,
+        1.3 + nextRand() * 0.7,
+        -5,
+        0.96,
+        i % 2 === 0 ? 0xff143b : 0xff8833
+      );
+    }
   }
 
   function update(dt: number): void {
     const safeDt = Math.max(0.0001, Math.min(dt, 0.1));
+
+    // Update GPU Instanced Particle System (zero allocations)
+    let particlesDirty = false;
+    for (let i = 0; i < GPU_PARTICLE_COUNT; i++) {
+      if (!pActive[i]) continue;
+      particlesDirty = true;
+      pAge[i] += safeDt;
+      const frac = pAge[i] / pMaxAge[i];
+      const o = i * 16;
+      if (frac >= 1) {
+        pActive[i] = 0;
+        pMatArray[o + 0] = 0;
+        pMatArray[o + 5] = 0;
+        pMatArray[o + 10] = 0;
+        continue;
+      }
+
+      pVy[i] += pGravity[i] * safeDt;
+      const dragPow = pDrag[i];
+      pVx[i] *= dragPow;
+      pVz[i] *= dragPow;
+      pX[i] += pVx[i] * safeDt;
+      pY[i] += pVy[i] * safeDt;
+      pZ[i] += pVz[i] * safeDt;
+      if (pY[i] < 0.06) {
+        pY[i] = 0.06;
+        pVy[i] = Math.abs(pVy[i]) * 0.35;
+      }
+
+      const sc = pSize[i] * (1 - frac * 0.85);
+      pMatArray[o + 0] = sc;
+      pMatArray[o + 1] = 0;
+      pMatArray[o + 2] = 0;
+      pMatArray[o + 3] = 0;
+      pMatArray[o + 4] = 0;
+      pMatArray[o + 5] = sc;
+      pMatArray[o + 6] = 0;
+      pMatArray[o + 7] = 0;
+      pMatArray[o + 8] = 0;
+      pMatArray[o + 9] = 0;
+      pMatArray[o + 10] = sc;
+      pMatArray[o + 11] = 0;
+      pMatArray[o + 12] = pX[i];
+      pMatArray[o + 13] = pY[i];
+      pMatArray[o + 14] = pZ[i];
+      pMatArray[o + 15] = 1;
+    }
+    if (particlesDirty) {
+      particleMesh.instanceMatrix.needsUpdate = true;
+    }
 
     // Lava Rise
     for (let i = 0; i < lavaPool.length; i++) {
@@ -1027,25 +1391,6 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
       s.mat.opacity = (1 - p) * 0.95;
     }
 
-    // Hit Sparks
-    for (let i = 0; i < sparkPool.length; i++) {
-      const s = sparkPool[i];
-      if (!s.active) continue;
-      s.age += safeDt;
-      const p = s.age / s.duration;
-      if (p >= 1) {
-        s.active = false;
-        s.mesh.visible = false;
-        continue;
-      }
-      s.vy -= 14 * safeDt;
-      s.mesh.position.x += s.vx * safeDt;
-      s.mesh.position.y = Math.max(0.05, s.mesh.position.y + s.vy * safeDt);
-      s.mesh.position.z += s.vz * safeDt;
-      s.mesh.scale.setScalar(1 - p * 0.72);
-      s.mat.opacity = 1 - p;
-    }
-
     // Explosions
     for (let i = 0; i < explosionPool.length; i++) {
       const s = explosionPool[i];
@@ -1104,18 +1449,44 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
       s.pillarAuraMat.opacity = (1 - p) * 0.8;
       s.ringMat.opacity = (1 - p) * 0.95;
     }
+
+    // Interplay Burst Rings (Perfect Parry, Guard Block, Guard Shatter, Weapon Clash, Heavy Windup)
+    for (let i = 0; i < burstPool.length; i++) {
+      const s = burstPool[i];
+      if (!s.active) continue;
+      s.age += safeDt;
+      const p = s.age / s.duration;
+      if (p >= 1) {
+        s.active = false;
+        s.root.visible = false;
+        continue;
+      }
+      const easeOut = 1 - (1 - p) * (1 - p);
+      s.ring.scale.setScalar(s.startScale + (s.endScale - s.startScale) * easeOut);
+      s.flash.scale.setScalar(0.5 + easeOut * 1.4);
+      s.ringMat.opacity = (1 - p) * 0.96;
+      s.flashMat.opacity = Math.max(0, 1 - p * 2.1);
+    }
   }
 
   function clear(): void {
+    pActive.fill(0);
+    for (let i = 0; i < GPU_PARTICLE_COUNT; i++) {
+      const o = i * 16;
+      pMatArray[o + 0] = 0;
+      pMatArray[o + 5] = 0;
+      pMatArray[o + 10] = 0;
+    }
+    particleMesh.instanceMatrix.needsUpdate = true;
     for (const s of lavaPool) { s.active = false; s.root.visible = false; }
     for (const s of goldShotPool) { s.active = false; s.root.visible = false; }
     for (const s of airBurnPool) { s.active = false; s.root.visible = false; }
     for (const s of barrierPool) { s.active = false; s.root.visible = false; }
     for (const s of slashPool) { s.active = false; s.mesh.visible = false; }
-    for (const s of sparkPool) { s.active = false; s.mesh.visible = false; }
     for (const s of explosionPool) { s.active = false; s.root.visible = false; }
-    for (const s of koPool) { s.active = false; s.root.visible = false; }
     for (const s of dashPool) { s.active = false; s.root.visible = false; }
+    for (const s of koPool) { s.active = false; s.root.visible = false; }
+    for (const s of burstPool) { s.active = false; s.root.visible = false; }
   }
 
   function dispose(): void {
@@ -1143,6 +1514,13 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     spawnExplosion,
     spawnKoShockwave,
     spawnDashAfterimage,
+    spawnPerfectParry,
+    spawnGuardBlock,
+    spawnGuardShatter,
+    spawnWeaponClash,
+    spawnHeavyWindup,
+    spawnDustPuffs,
+    spawnRageTransition,
     update,
     clear,
     dispose,

@@ -14,6 +14,10 @@ export const SAMURAI_ANIM_STATES = [
   'hit_recoil',
   'ko',
   'victory',
+  'guard',
+  'parry_flash',
+  'heavy_windup',
+  'stagger',
 ] as const;
 
 export type SamuraiAnimState = (typeof SAMURAI_ANIM_STATES)[number];
@@ -57,6 +61,8 @@ export interface SamuraiRig {
   setWeapon: (weaponId: string) => void;
   /** Optional contrasting trim/role ring + overhead HP bar (zero per-frame allocations) */
   setRoleVisual: (role: SamuraiRole, trimHex?: number) => void;
+  /** Enraged visual state (e.g. Shadow King Phase 2 Rage <= 50% HP or Max Flow) */
+  setRageMode: (enabled: boolean) => void;
   updateOverheadHp: (hp: number, maxHp: number, visible?: boolean, cameraQuaternion?: THREE.Quaternion) => void;
   setWireframe: (enabled: boolean) => void;
   dispose: () => void;
@@ -82,6 +88,10 @@ function resolveAnimState(raw: string): SamuraiAnimState {
   if (s === 'hit' || s === 'hurt' || s === 'recoil') return 'hit_recoil';
   if (s === 'dead' || s === 'death' || s === 'down') return 'ko';
   if (s === 'win' || s === 'celebrate') return 'victory';
+  if (s === 'block' || s === 'defend') return 'guard';
+  if (s === 'parry' || s === 'deflect') return 'parry_flash';
+  if (s === 'windup' || s === 'charge' || s === 'heavy_charge') return 'heavy_windup';
+  if (s === 'stun' || s === 'daze' || s === 'guard_broken') return 'stagger';
   return 'idle';
 }
 
@@ -753,13 +763,19 @@ export function createSamuraiRig(
   const hpBgMesh = new THREE.Mesh(trackGeo(geometries, new THREE.PlaneGeometry(1.16, 0.16)), hpBgMat);
   hpBgMesh.castShadow = false;
   hpBgMesh.receiveShadow = false;
+  hpBgMesh.renderOrder = 10;
   overheadGroup.add(hpBgMesh);
 
   const hpFillMesh = new THREE.Mesh(trackGeo(geometries, new THREE.PlaneGeometry(1.08, 0.1)), hpFillMat);
-  hpFillMesh.position.z = 0.006;
+  hpFillMesh.position.z = 0.025;
   hpFillMesh.castShadow = false;
   hpFillMesh.receiveShadow = false;
+  hpFillMesh.renderOrder = 11;
   overheadGroup.add(hpFillMesh);
+
+  let isRageMode = false;
+  const baseAccentIntensity = materials.accent.emissiveIntensity;
+  const basePrimaryIntensity = materials.primary.emissiveIntensity;
 
   const rig: SamuraiRig = {
     root,
@@ -819,6 +835,23 @@ export function createSamuraiRig(
           materials.secondary.color.setHex(trimHex);
           secondaryDouble.color.setHex(trimHex);
           materials.cloth.color.setHex(trimHex).multiplyScalar(0.45);
+        }
+      }
+    },
+    setRageMode(enabled: boolean) {
+      if (isRageMode === enabled) return;
+      isRageMode = enabled;
+      if (enabled) {
+        materials.accent.emissiveIntensity = Math.max(3.8, baseAccentIntensity * 1.6);
+        materials.primary.emissiveIntensity = Math.max(1.05, basePrimaryIntensity * 1.8);
+        if (auraRing) {
+          (auraRing.material as THREE.MeshBasicMaterial).opacity = 0.88;
+        }
+      } else {
+        materials.accent.emissiveIntensity = baseAccentIntensity;
+        materials.primary.emissiveIntensity = basePrimaryIntensity;
+        if (auraRing) {
+          (auraRing.material as THREE.MeshBasicMaterial).opacity = resolvedTier === 'shadow_king' ? 0.72 : 0.46;
         }
       }
     },
@@ -1085,6 +1118,79 @@ export function updateSamuraiAnimation(
       leftArmZ = 0.45;
       weaponMountX = isForwardRanged ? 0.55 : baseGripX - 0.2;
       capeRotX = 0.32 + Math.sin(t * 5) * 0.1;
+      break;
+    }
+
+    case 'guard': {
+      // Braced samurai guard stance: weapon held diagonally across chest to intercept strikes
+      hipsY = 0.9;
+      torsoRotX = 0.12;
+      torsoRotY = -0.35;
+      headRotY = 0.32;
+      leftLegX = -0.26;
+      rightLegX = 0.24;
+      leftLegZ = -0.12;
+      rightLegZ = 0.12;
+      rightArmX = -1.32;
+      rightArmY = 0.55;
+      rightArmZ = 0.42;
+      leftArmX = -1.15;
+      leftArmZ = -0.35;
+      weaponMountX = isForwardRanged ? 1.15 : baseGripX - 0.55;
+      weaponMountZ = -0.72;
+      capeRotX = 0.18;
+      break;
+    }
+
+    case 'parry_flash': {
+      // Snappy upward/outward deflection riposte!
+      const prog = explicitProgress !== undefined ? explicitProgress : Math.min(1, st / 0.26);
+      const snap = Math.sin(prog * Math.PI);
+      hipsY = 0.96 + snap * 0.04;
+      torsoRotX = -0.14 * snap;
+      torsoRotY = 0.48 * snap;
+      rightArmX = -1.95 - snap * 0.45;
+      rightArmY = -0.65 * snap;
+      rightArmZ = -0.65;
+      leftArmX = -0.5;
+      leftArmZ = 0.55;
+      weaponMountX = baseGripX - 0.25;
+      capeRotX = 0.36;
+      break;
+    }
+
+    case 'heavy_windup': {
+      // Dramatic coiled Heavy Guard-Break charge — unmistakable telegraph!
+      const tremor = Math.sin(st * 28) * 0.04;
+      hipsY = 0.88;
+      torsoRotX = -0.22;
+      torsoRotY = -0.68;
+      headRotY = 0.52;
+      leftLegX = -0.3;
+      rightLegX = 0.34;
+      rightArmX = -2.35 + tremor;
+      rightArmY = -0.35;
+      rightArmZ = -0.35;
+      leftArmX = -1.55 + tremor;
+      leftArmZ = 0.25;
+      weaponMountX = baseGripX - 0.15;
+      capeRotX = 0.34;
+      break;
+    }
+
+    case 'stagger': {
+      // Wide-open guard-broken / parried daze sway
+      const sway = Math.sin(st * 11);
+      hipsY = 0.91;
+      torsoRotX = -0.32;
+      torsoRotZ = sway * 0.24;
+      headRotX = -0.25;
+      headRotY = sway * 0.35;
+      leftArmX = -0.45;
+      rightArmX = -0.4;
+      leftArmZ = 0.82;
+      rightArmZ = -0.82;
+      capeRotX = 0.08;
       break;
     }
   }

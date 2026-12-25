@@ -22,6 +22,20 @@ export interface SoundEngine {
   playWeaponAttack(weaponId: string): void;
   /** Crisp wind-burst + cloth snap for samurai dash. */
   playDash(): void;
+  /** Cast-steel weapon clash ring + spark crackle when two swings collide. */
+  playWeaponClash(): void;
+  /** Resonant Perfect Parry chime + deep sub-hit + time-freeze shimmer. */
+  playPerfectParry(): void;
+  /** Rising dark resonant blade charge hum for Heavy Guard-Break windup. */
+  playHeavyCharge(): void;
+  /** Tight damped steel-on-steel clang when Guard blocks a strike. */
+  playGuardBlock(): void;
+  /** Heavy armor/guard shatter crack + descending crunch + sub impact. */
+  playGuardBreak(): void;
+  /** Pentatonic rising Flow ignition chime that climbs in pitch with combo count. */
+  playFlowUp(comboCount?: number): void;
+  /** Ominous volcanic taiko slam + demonic horn swell for Shadow King Phase 2 Rage. */
+  playBossRage(): void;
   /** Crisp armor impact + sub thud (heavier crunch/sub when heavy = true). */
   playHit(heavy?: boolean): void;
   /** Deep filtered noise + sub-bass boom for Grenade / Grenade Launcher. */
@@ -95,6 +109,10 @@ const THROTTLE_WINDOWS_SEC: Record<string, number> = {
   hit: 0.032,
   explosion: 0.04,
   dash: 0.035,
+  guard_block: 0.035,
+  weapon_clash: 0.045,
+  heavy_charge: 0.08,
+  flow_up: 0.06,
   ui_click: 0.065,
   denied: 0.08,
   unmute: 0.12,
@@ -1105,6 +1123,290 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     }, 'dash');
   };
 
+  const playWeaponClash = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      const j = pitchJitter(0.05);
+      // Crisp spark-burst metallic transient
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now,
+        duration: 0.065,
+        peakGain: 0.3,
+        attack: 0.002,
+        filterType: 'bandpass',
+        startFreq: 3600 * j,
+        endFreq: 1400 * j,
+        q: 2.2,
+      });
+      // Cast-steel blade clash inharmonic ringing partials with detuned shimmer
+      [1480, 2320, 3490, 4660].forEach((freq, idx) => {
+        playTone(audioCtx, bus, {
+          type: idx % 2 === 0 ? 'triangle' : 'sine',
+          startFreq: freq * j,
+          endFreq: freq * 0.96 * j,
+          startTime: now,
+          duration: 0.34 - idx * 0.04,
+          peakGain: 0.16 / (1 + idx * 0.38),
+          attack: 0.002,
+          detune: (idx % 2 === 0 ? -9 : 11) + detuneJitter(8),
+        });
+      });
+      // Weighty steel-rebound sub bounce
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 175 * j,
+        endFreq: 68 * j,
+        startTime: now,
+        duration: 0.14,
+        peakGain: 0.28,
+        attack: 0.003,
+      });
+    }, 'weapon_clash');
+  };
+
+  const playPerfectParry = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      // Razor-sharp steel-stop transient
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now,
+        duration: 0.045,
+        peakGain: 0.3,
+        attack: 0.001,
+        filterType: 'highpass',
+        startFreq: 2800,
+        endFreq: 5600,
+      });
+      // Deep freeze-frame sub-hit punch
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 138,
+        endFreq: 34,
+        startTime: now,
+        duration: 0.34,
+        peakGain: 0.5,
+        attack: 0.003,
+      });
+      // Soaring radiant samurai parry bell chord (A5 - E6 - A6 - B6)
+      [880, 1318.51, 1760, 1975.53].forEach((freq, idx) => {
+        playTone(audioCtx, bus, {
+          type: idx === 0 ? 'triangle' : 'sine',
+          startFreq: freq,
+          endFreq: freq * 1.01,
+          startTime: now + idx * 0.014,
+          duration: 0.62 - idx * 0.05,
+          peakGain: 0.17 / (1 + idx * 0.25),
+          attack: 0.004,
+          detune: idx % 2 === 0 ? -5 : 6,
+        });
+      });
+      // Airy golden time-freeze shimmer tail
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now + 0.015,
+        duration: 0.42,
+        peakGain: 0.14,
+        attack: 0.012,
+        filterType: 'bandpass',
+        startFreq: 2400,
+        endFreq: 5200,
+        q: 1.8,
+      });
+    });
+  };
+
+  const playHeavyCharge = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      const j = pitchJitter(0.04);
+      // Rising dark resonant blade energy hum
+      playTone(audioCtx, bus, {
+        type: 'sawtooth',
+        startFreq: 112 * j,
+        endFreq: 256 * j,
+        startTime: now,
+        duration: 0.38,
+        peakGain: 0.18,
+        attack: 0.06,
+        filterType: 'lowpass',
+        filterStartFreq: 280,
+        filterEndFreq: 1650,
+        filterQ: 2.6,
+      });
+      // Steel tension harmonic gleam
+      playTone(audioCtx, bus, {
+        type: 'triangle',
+        startFreq: 440 * j,
+        endFreq: 880 * j,
+        startTime: now + 0.04,
+        duration: 0.34,
+        peakGain: 0.09,
+        attack: 0.08,
+      });
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now,
+        duration: 0.34,
+        peakGain: 0.11,
+        attack: 0.08,
+        filterType: 'bandpass',
+        startFreq: 600 * j,
+        endFreq: 2400 * j,
+        q: 2.4,
+      });
+    }, 'heavy_charge');
+  };
+
+  const playGuardBlock = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      const j = pitchJitter(0.06);
+      // Tight damped steel-on-steel thud
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 190 * j,
+        endFreq: 74 * j,
+        startTime: now,
+        duration: 0.1,
+        peakGain: 0.32,
+        attack: 0.002,
+      });
+      // Short damped blade-guard clang
+      [690, 1140].forEach((freq, idx) => {
+        playTone(audioCtx, bus, {
+          type: 'triangle',
+          startFreq: freq * j,
+          endFreq: freq * 0.91 * j,
+          startTime: now,
+          duration: 0.11,
+          peakGain: idx === 0 ? 0.16 : 0.1,
+          attack: 0.002,
+          detune: detuneJitter(14),
+        });
+      });
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now,
+        duration: 0.045,
+        peakGain: 0.18,
+        attack: 0.002,
+        filterType: 'bandpass',
+        startFreq: 1900 * j,
+        endFreq: 750 * j,
+        q: 1.8,
+      });
+    }, 'guard_block');
+  };
+
+  const playGuardBreak = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      // Sharp armor/guard fracture crackle
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now,
+        duration: 0.09,
+        peakGain: 0.38,
+        attack: 0.002,
+        filterType: 'bandpass',
+        startFreq: 2800,
+        endFreq: 650,
+        q: 1.3,
+      });
+      // Heavy shattering sub impact
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 145,
+        endFreq: 30,
+        startTime: now,
+        duration: 0.36,
+        peakGain: 0.52,
+        attack: 0.003,
+      });
+      // Descending armor-break crunch
+      playTone(audioCtx, bus, {
+        type: 'sawtooth',
+        startFreq: 340,
+        endFreq: 68,
+        startTime: now,
+        duration: 0.28,
+        peakGain: 0.22,
+        attack: 0.004,
+        filterType: 'lowpass',
+        filterStartFreq: 1400,
+        filterEndFreq: 220,
+        filterQ: 1.8,
+      });
+      // High metallic shatter shards
+      [1240, 1890, 2720].forEach((freq, idx) => {
+        playTone(audioCtx, bus, {
+          type: 'triangle',
+          startFreq: freq,
+          endFreq: freq * 0.72,
+          startTime: now + idx * 0.022,
+          duration: 0.22,
+          peakGain: 0.12 / (1 + idx * 0.3),
+          attack: 0.002,
+        });
+      });
+    });
+  };
+
+  const playFlowUp = (comboCount = 2): void => {
+    withAudio((audioCtx, bus, now) => {
+      // Pentatonic Yo-scale climb scaled by comboCount (2x, 3x, 4x, 5x+)
+      const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+      const stepIdx = Math.max(0, Math.min(scale.length - 2, Math.floor(comboCount) - 2));
+      const root = scale[stepIdx];
+      const fifth = scale[Math.min(scale.length - 1, stepIdx + 1)];
+
+      [root, fifth, root * 2].forEach((freq, idx) => {
+        playTone(audioCtx, bus, {
+          type: idx < 2 ? 'sine' : 'triangle',
+          startFreq: freq,
+          endFreq: freq * 1.012,
+          startTime: now + idx * 0.035,
+          duration: 0.28 - idx * 0.03,
+          peakGain: 0.14 / (1 + idx * 0.28),
+          attack: 0.004,
+        });
+      });
+    }, 'flow_up');
+  };
+
+  const playBossRage = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      // Massive ominous taiko double-slam
+      playTaikoHit(audioCtx, bus, now, 0.9);
+      playTaikoHit(audioCtx, bus, now + 0.16, 1.0);
+      // Dark demonic war-horn swell (D2 + Eb2 ominous tension)
+      [73.42, 110.0, 155.56].forEach((freq, idx) => {
+        playTone(audioCtx, bus, {
+          type: 'sawtooth',
+          startFreq: freq * 0.96,
+          endFreq: freq * 1.03,
+          startTime: now + 0.08,
+          duration: 1.05,
+          peakGain: 0.17 / (1 + idx * 0.3),
+          attack: 0.09,
+          filterType: 'lowpass',
+          filterStartFreq: 240,
+          filterEndFreq: 1450,
+          filterQ: 2.2,
+        });
+      });
+      // Dark volcanic roar + bronze gong rattle
+      playBronzeGong(audioCtx, bus, now + 0.16, [98, 146.83, 211, 311], 1.3, 0.15);
+      playNoise(audioCtx, bus, {
+        buffer: rumbleNoise ?? whiteNoise,
+        startTime: now + 0.05,
+        duration: 0.95,
+        peakGain: 0.32,
+        attack: 0.08,
+        filterType: 'lowpass',
+        startFreq: 900,
+        endFreq: 180,
+      });
+    });
+  };
+
   const playHit = (heavy = false): void => {
     withAudio((audioCtx, bus, now) => {
       const j = pitchJitter(0.06);
@@ -1749,6 +2051,13 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     playCountdownTick,
     playWeaponAttack,
     playDash,
+    playWeaponClash,
+    playPerfectParry,
+    playHeavyCharge,
+    playGuardBlock,
+    playGuardBreak,
+    playFlowUp,
+    playBossRage,
     playHit,
     playExplosion,
     playSpecialCast,

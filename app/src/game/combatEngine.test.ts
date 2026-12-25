@@ -186,6 +186,8 @@ describe('Combat Engine Simulation', () => {
     const allEvents: CombatEvent[] = [];
     for (let strike = 0; strike < 5; strike += 1) {
       match.hitstopTimer = 0;
+      enemy.invulnTimer = 0;
+      enemy.guardActive = false;
       player.attackCooldown = 0;
       player.x = 0;
       player.z = 0;
@@ -342,6 +344,121 @@ describe('Combat Engine Simulation', () => {
     expect(creatorPrize.hydrobucks).toBe(0);
     expect(creatorPrize.isCreatorProfile).toBe(true);
     expect(Object.keys(creatorPrize.potions)).toHaveLength(0);
+  });
+
+  it('enforces 0.65s post-hit invulnerability, Guard Block, Perfect Parry (95ms hitstop + stagger + Flow), Heavy Guard-Break, and Weapon Clash', () => {
+    const profiles = createDefaultProfiles();
+    const match = createMatch({ mode: '1v1', profile: profiles.normal, rng: makeSeededRng(11) });
+    match.phase = 'fighting';
+    match.introTimer = 0;
+
+    const player = match.fighters.find((f) => f.isPlayer)!;
+    const enemy = match.fighters.find((f) => !f.isPlayer)!;
+    enemy.weaponId = 'sword';
+    enemy.specialCooldown = 99;
+    enemy.attackCooldown = 99;
+
+    // 1. Post-hit 0.65s invulnerability prevents instant mash-melting
+    player.x = 0;
+    player.z = 0;
+    enemy.x = 0;
+    enemy.z = -1.8;
+    stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(11));
+    expect(enemy.hitsRemaining).toBe(4);
+    expect(enemy.invulnTimer).toBeGreaterThan(0.5);
+
+    // Immediate second swing while enemy has invulnTimer > 0 deals 0 extra hits
+    match.hitstopTimer = 0;
+    player.attackCooldown = 0;
+    enemy.x = 0;
+    enemy.z = -1.8;
+    stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(11));
+    expect(enemy.hitsRemaining).toBe(4);
+
+    // 2. Guard Block absorbs normal strike (0 HP lost, -1 guardStamina)
+    enemy.invulnTimer = 0;
+    enemy.guardActive = true;
+    enemy.aiGuardHoldTimer = 2.0;
+    enemy.parryWindowTimer = 0;
+    enemy.guardStamina = 3;
+    match.hitstopTimer = 0;
+    player.attackCooldown = 0;
+    enemy.x = 0;
+    enemy.z = -1.8;
+    const blockEvents = stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(11));
+    expect(enemy.hitsRemaining).toBe(4);
+    expect(enemy.guardStamina).toBe(2);
+    expect(blockEvents.some((e) => e.type === 'guard_block')).toBe(true);
+
+    // 3. Heavy Guard-Break (0.42s windup) SHATTERS Guard!
+    match.hitstopTimer = 0;
+    player.attackCooldown = 0;
+    enemy.guardActive = true;
+    enemy.aiGuardHoldTimer = 2.0;
+    enemy.parryWindowTimer = 0;
+    enemy.x = 0;
+    enemy.z = -2.0;
+    const windupEvents = stepMatch(match, { ...IDLE_INPUT, heavyAttack: true }, 0.016, makeSeededRng(11));
+    expect(windupEvents.some((e) => e.type === 'heavy_windup')).toBe(true);
+    expect(player.heavyPending).toBe(true);
+
+    const heavyEvents: CombatEvent[] = [];
+    for (let i = 0; i < 12; i += 1) {
+      enemy.x = 0;
+      enemy.z = -2.0;
+      enemy.guardActive = true;
+      enemy.aiGuardHoldTimer = 2.0;
+      enemy.parryWindowTimer = 0;
+      heavyEvents.push(...stepMatch(match, IDLE_INPUT, 0.04, makeSeededRng(11)));
+    }
+    expect(heavyEvents.some((e) => e.type === 'guard_break')).toBe(true);
+    expect(enemy.guardStamina).toBe(0);
+    expect(enemy.hitsRemaining).toBe(3);
+    expect(match.combatStats.guardBreaks).toBe(1);
+
+    // 4. Perfect Parry (240ms window): 0 HP lost, 95ms hitstop, staggers attacker, +35% Special refund, +2 Flow
+    match.hitstopTimer = 0;
+    player.invulnTimer = 0;
+    player.guardStamina = 3;
+    player.wasGuarding = false;
+    player.specialCooldown = 8.0;
+    player.flowCount = 0;
+    player.x = 0;
+    player.z = 0;
+    enemy.action = 'idle';
+    enemy.actionTimer = 0;
+    enemy.guardActive = false;
+    enemy.aiGuardHoldTimer = 0;
+    enemy.attackCooldown = 0;
+    enemy.x = 0;
+    enemy.z = -1.8;
+    const parryEvents = stepMatch(match, { ...IDLE_INPUT, guard: true }, 0.016, () => 0.99);
+    expect(parryEvents.some((e) => e.type === 'perfect_parry')).toBe(true);
+    expect(player.hitsRemaining).toBe(5);
+    expect(enemy.action).toBe('staggered');
+    expect(player.flowCount).toBeGreaterThanOrEqual(2);
+    expect(player.specialCooldown).toBeLessThan(5.5);
+    expect(match.combatStats.parries).toBe(1);
+
+    // 5. Simultaneous Weapon Clash bounces both fighters back with 0 HP lost
+    match.hitstopTimer = 0;
+    player.invulnTimer = 0;
+    player.guardActive = false;
+    player.action = 'idle';
+    player.actionTimer = 0;
+    player.attackCooldown = 0;
+    player.x = 0;
+    player.z = 0;
+    enemy.invulnTimer = 0;
+    enemy.action = 'attack';
+    enemy.swingActiveTimer = 0.15;
+    enemy.attackCooldown = 99;
+    enemy.x = 0;
+    enemy.z = -1.8;
+    const clashEvents = stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(11));
+    expect(clashEvents.some((e) => e.type === 'weapon_clash')).toBe(true);
+    expect(enemy.hitsRemaining).toBe(3);
+    expect(match.combatStats.clashes).toBe(1);
   });
 });
 

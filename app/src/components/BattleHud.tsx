@@ -16,6 +16,7 @@ import {
   Volume2,
   VolumeX,
   Wind,
+  Zap,
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import {
@@ -29,11 +30,19 @@ import {
 import type { PotionId } from '../game/types';
 import { useGameStore, type FighterHudSummary } from '../store/gameStore';
 
+export interface InterplayCallout {
+  id: number;
+  kind: 'parry' | 'guard_break' | 'clash';
+  text: string;
+  subtext?: string;
+}
+
 export interface BattleHudProps {
   onTriggerSpecial?: () => void;
   onDrinkPotion?: (potionId: PotionId) => void;
   onExitBattle?: () => void;
   onPauseChange?: (paused: boolean) => void;
+  interplayCallout?: InterplayCallout | null;
 }
 
 const FOCUS_RING =
@@ -146,6 +155,7 @@ export const BattleHud: React.FC<BattleHudProps> = ({
   onDrinkPotion,
   onExitBattle,
   onPauseChange,
+  interplayCallout,
 }) => {
   const matchHud = useGameStore((s) => s.matchHud);
   const viewMode = useGameStore((s) => s.viewMode);
@@ -202,6 +212,22 @@ export const BattleHud: React.FC<BattleHudProps> = ({
   const alert = matchHud.incomingAlert;
 
   const activeCounterTimer = player.activeCounterTimer;
+
+  // Read Iteration 1 samurai interplay fields gracefully
+  const extPlayer = player as FighterHudSummary & {
+    guardStamina?: number;
+    maxGuardStamina?: number;
+    isGuarding?: boolean;
+    isHeavyWindup?: boolean;
+    flowCombo?: number;
+    staggerTimer?: number;
+  };
+  const guardStamina = extPlayer.guardStamina ?? 3;
+  const maxGuardStamina = extPlayer.maxGuardStamina ?? 3;
+  const isGuarding = Boolean(extPlayer.isGuarding);
+  const isHeavyWindup = Boolean(extPlayer.isHeavyWindup);
+  const flowCombo = extPlayer.flowCombo ?? 0;
+  const isStaggered = (extPlayer.staggerTimer ?? 0) > 0.05;
 
   const specialReady = player.specialCooldown <= 0.05 && player.alive;
   const dashReady = player.dashCooldown <= 0.05 && player.alive;
@@ -273,6 +299,57 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                   maxHits={player.maxHits}
                   fillColor={player.hitsRemaining <= 2 ? '#ef4444' : '#10b981'}
                 />
+
+                {/* 3 Guard Stamina Pips + FLOW xN Combo Badge */}
+                <div className="mt-1.5 flex items-center justify-between gap-2">
+                  <div
+                    className="flex items-center gap-1"
+                    aria-label={`Guard stamina ${Math.floor(guardStamina)} of ${maxGuardStamina}`}
+                  >
+                    <Shield
+                      className={`h-3 w-3 shrink-0 ${
+                        isStaggered
+                          ? 'text-red-400'
+                          : isGuarding
+                            ? 'text-cyan-300'
+                            : 'text-sky-400/80'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <div className="flex items-center gap-1">
+                      {Array.from({ length: maxGuardStamina }, (_, i) => {
+                        const filled = guardStamina >= i + 0.99;
+                        const partial = !filled && guardStamina > i;
+                        return (
+                          <span
+                            key={i}
+                            className={`h-1.5 w-4 rounded-sm border transition-colors sm:w-5 ${
+                              isStaggered
+                                ? 'border-red-500/60 bg-red-950'
+                                : filled
+                                  ? isGuarding
+                                    ? 'border-cyan-200 bg-cyan-300'
+                                    : 'border-sky-300/70 bg-sky-400'
+                                  : partial
+                                    ? 'border-sky-400/40 bg-sky-900'
+                                    : 'border-white/10 bg-[#211a1d]'
+                            }`}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {flowCombo >= 2 ? (
+                    <span className="shrink-0 rounded-md border border-amber-300/80 bg-gradient-to-r from-amber-600 to-red-700 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-white shadow">
+                      FLOW x{flowCombo}
+                    </span>
+                  ) : isStaggered ? (
+                    <span className="shrink-0 rounded bg-red-950 px-1.5 py-0.5 text-[9px] font-black uppercase text-red-300">
+                      BROKEN!
+                    </span>
+                  ) : null}
+                </div>
 
                 <div className="mt-1 flex items-center justify-between gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#a89f96]">
                   <span className="flex items-center gap-1 truncate">
@@ -415,6 +492,35 @@ export const BattleHud: React.FC<BattleHudProps> = ({
           )}
         </div>
 
+        {/* Non-Blocking Floating Interplay Callout (PERFECT PARRY! / GUARD BREAK! / WEAPON CLASH!) */}
+        {interplayCallout && (
+          <div
+            key={interplayCallout.id}
+            role="status"
+            aria-live="polite"
+            className="pointer-events-none mx-auto my-auto flex flex-col items-center px-4 text-center"
+          >
+            <div
+              className={`rounded-xl border-2 px-5 py-2 shadow-2xl ${
+                interplayCallout.kind === 'parry'
+                  ? 'border-cyan-300 bg-[#0b2333]/92 text-cyan-200'
+                  : interplayCallout.kind === 'guard_break'
+                    ? 'border-orange-400 bg-[#2d1208]/92 text-amber-200'
+                    : 'border-amber-200 bg-[#201912]/92 text-white'
+              }`}
+            >
+              <div className="text-lg font-black uppercase tracking-[0.16em] sm:text-2xl">
+                {interplayCallout.text}
+              </div>
+              {interplayCallout.subtext && (
+                <div className="text-[10px] font-extrabold uppercase tracking-widest opacity-90">
+                  {interplayCallout.subtext}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* BOTTOM HUD: Urgent Incoming Special Alert + Desktop Action/Potion Bar */}
         <div className={`flex flex-col items-center gap-2 ${touchActive ? 'mb-44' : ''}`}>
           {/* High-Contrast Urgent Counter Alert (flips to COUNTER ARMED! once matching potion drunk) */}
@@ -468,22 +574,50 @@ export const BattleHud: React.FC<BattleHudProps> = ({
           {/* Action Bar: Dash + Special Ability + 3 Reactive Counter Potions (Desktop / non-touch only) */}
           {!touchActive && (
             <>
-              <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2">
-                {/* Attack Readiness Indicator */}
+              <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
+                {/* Guard / Parry Indicator */}
                 <div
-                  className={`iron-panel hidden min-h-[50px] min-w-[82px] flex-col justify-center rounded-xl border px-2.5 py-1.5 text-left sm:flex ${
-                    attackReady
-                      ? 'border-red-400/50 bg-[#231215] text-white'
-                      : 'border-white/10 bg-[#141012]/90 text-[#8a807a]'
+                  className={`iron-panel hidden min-h-[50px] min-w-[92px] items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-left lg:flex ${
+                    isGuarding
+                      ? 'border-cyan-300 bg-[#0f2b3b] text-cyan-100'
+                      : guardStamina >= 1
+                        ? 'border-cyan-400/45 bg-[#121c24] text-white'
+                        : 'border-red-500/40 bg-[#1e1013] text-red-300'
                   }`}
                 >
-                  <div className="text-[10px] font-black uppercase tracking-wider">[Space]</div>
-                  <div className="text-[10px] font-bold">
-                    {attackReady ? (
-                      <span className="text-red-300">STRIKE</span>
-                    ) : (
-                      <span>{player.attackCooldown.toFixed(1)}s</span>
-                    )}
+                  <Shield className="h-4 w-4 shrink-0 text-cyan-300" />
+                  <div>
+                    <div className="text-[10px] font-black uppercase tracking-wider">[F/RMB]</div>
+                    <div className="text-[10px] font-bold">
+                      {isGuarding ? (
+                        <span className="text-cyan-200">GUARD</span>
+                      ) : (
+                        <span className="text-sky-300">PARRY</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Heavy Guard-Break Indicator */}
+                <div
+                  className={`iron-panel hidden min-h-[50px] min-w-[86px] items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-left lg:flex ${
+                    isHeavyWindup
+                      ? 'border-amber-300 bg-[#361b0a] text-amber-200'
+                      : attackReady
+                        ? 'border-orange-400/45 bg-[#211510] text-white'
+                        : 'border-white/10 bg-[#141012]/90 text-[#8a807a]'
+                  }`}
+                >
+                  <Zap className="h-4 w-4 shrink-0 text-orange-400" />
+                  <div>
+                    <div className="text-[10px] font-black uppercase tracking-wider">[R]</div>
+                    <div className="text-[10px] font-bold">
+                      {isHeavyWindup ? (
+                        <span className="text-amber-300">BREAK!</span>
+                      ) : (
+                        <span className="text-orange-300">HEAVY</span>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -599,10 +733,14 @@ export const BattleHud: React.FC<BattleHudProps> = ({
               </div>
 
               {/* Desktop Controls Hint */}
-              <div className="hidden items-center gap-3 rounded-lg bg-[#0d090b]/85 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#a89f96] md:flex">
+              <div className="hidden items-center gap-2.5 rounded-lg bg-[#0d090b]/85 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#a89f96] md:flex">
                 <span>WASD Move</span>
                 <span>·</span>
-                <span>Click / Space Attack</span>
+                <span>Click/Space Strike</span>
+                <span>·</span>
+                <span>F/RMB Guard &amp; Parry</span>
+                <span>·</span>
+                <span>R Heavy Break</span>
                 <span>·</span>
                 <span>Shift Dash</span>
                 <span>·</span>
@@ -610,9 +748,7 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                 <span>·</span>
                 <span>1-3 Potions</span>
                 <span>·</span>
-                <span>V Camera</span>
-                <span>·</span>
-                <span>Esc Menu</span>
+                <span>V Cam</span>
               </div>
             </>
           )}
@@ -710,7 +846,10 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                 <div className="mb-1 font-black uppercase tracking-wider text-amber-300">
                   Quick Controls
                 </div>
-                <p>WASD / Arrows: Move · Click / Space: Attack · Shift: Dash</p>
+                <p>WASD / Arrows: Move · Click / Space: Quick Strike · Shift: Dash</p>
+                <p className="mt-0.5">
+                  F / Right-Click: Guard &amp; Perfect Parry · R / Hold Atk: Heavy Guard-Break
+                </p>
                 <p className="mt-0.5">
                   E: Special · 1 Flame Res · 2 Water Bottle · 3 Gold Res · V: Camera
                 </p>

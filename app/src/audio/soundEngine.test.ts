@@ -138,6 +138,13 @@ describe('soundEngine', () => {
       engine.playWeaponAttack('sword');
       engine.playWeaponAttack('shurikens');
       engine.playDash();
+      engine.playWeaponClash();
+      engine.playPerfectParry();
+      engine.playHeavyCharge();
+      engine.playGuardBlock();
+      engine.playGuardBreak();
+      engine.playFlowUp(3);
+      engine.playBossRage();
       engine.playHit();
       engine.playHit(true);
       engine.playExplosion();
@@ -177,6 +184,13 @@ describe('soundEngine', () => {
     expect(typeof soundEngine.playCountdownTick).toBe('function');
     expect(typeof soundEngine.playWeaponAttack).toBe('function');
     expect(typeof soundEngine.playDash).toBe('function');
+    expect(typeof soundEngine.playWeaponClash).toBe('function');
+    expect(typeof soundEngine.playPerfectParry).toBe('function');
+    expect(typeof soundEngine.playHeavyCharge).toBe('function');
+    expect(typeof soundEngine.playGuardBlock).toBe('function');
+    expect(typeof soundEngine.playGuardBreak).toBe('function');
+    expect(typeof soundEngine.playFlowUp).toBe('function');
+    expect(typeof soundEngine.playBossRage).toBe('function');
     expect(typeof soundEngine.playHit).toBe('function');
     expect(typeof soundEngine.playExplosion).toBe('function');
     expect(typeof soundEngine.playSpecialCast).toBe('function');
@@ -344,6 +358,14 @@ describe('soundEngine', () => {
       ['playCountdownTick(1)', () => engine.playCountdownTick(1)],
       ['playCountdownTick(0)', () => engine.playCountdownTick(0)],
       ['playDash', () => engine.playDash()],
+      ['playWeaponClash', () => engine.playWeaponClash()],
+      ['playPerfectParry', () => engine.playPerfectParry()],
+      ['playHeavyCharge', () => engine.playHeavyCharge()],
+      ['playGuardBlock', () => engine.playGuardBlock()],
+      ['playGuardBreak', () => engine.playGuardBreak()],
+      ['playFlowUp(2)', () => engine.playFlowUp(2)],
+      ['playFlowUp(5)', () => engine.playFlowUp(5)],
+      ['playBossRage', () => engine.playBossRage()],
       ['playHit(false)', () => engine.playHit(false)],
       ['playHit(true)', () => engine.playHit(true)],
       ['playExplosion', () => engine.playExplosion()],

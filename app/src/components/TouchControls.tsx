@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Droplets, Flame, Shield, Swords, Wind } from 'lucide-react';
+import { Droplets, Flame, Shield, Swords, Wind, Zap } from 'lucide-react';
 import { POTION_LIST } from '../game/catalog';
 import type { PotionId } from '../game/types';
 import { useGameStore } from '../store/gameStore';
@@ -11,6 +11,8 @@ export interface TouchInputState {
   moveZ: number;
   attackHeld: boolean;
   attackQueued: boolean;
+  guardHeld: boolean;
+  heavyQueued: boolean;
   dashQueued: boolean;
   specialQueued: boolean;
   potionQueued: PotionId | null;
@@ -22,6 +24,8 @@ export function createEmptyTouchInput(): TouchInputState {
     moveZ: 0,
     attackHeld: false,
     attackQueued: false,
+    guardHeld: false,
+    heavyQueued: false,
     dashQueued: false,
     specialQueued: false,
     potionQueued: null,
@@ -33,7 +37,7 @@ export interface TouchControlsProps {
   forceVisible?: boolean;
 }
 
-const JOYSTICK_RADIUS = 52;
+const JOYSTICK_RADIUS = 50;
 const DEADZONE = 0.12;
 
 function getPotionIcon(potionId: PotionId) {
@@ -55,6 +59,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   const matchHud = useGameStore((s) => s.matchHud);
   const [isCoarsePointer, setIsCoarsePointer] = useState(false);
   const [isShortViewport, setIsShortViewport] = useState(false);
+  const [guardActiveUi, setGuardActiveUi] = useState(false);
 
   const stickBaseRef = useRef<HTMLDivElement | null>(null);
   const stickKnobRef = useRef<HTMLDivElement | null>(null);
@@ -129,10 +134,10 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
       style={{
         /* Lifted >= 32px above iOS home indicator on portrait/iPad; compact on short iPhone landscape (390px tall) */
         paddingBottom: isShortViewport
-          ? 'max(0.75rem, var(--sab))'
+          ? 'max(0.65rem, var(--sab))'
           : 'max(2rem, calc(var(--sab) + 1.5rem))',
-        paddingLeft: 'max(0.85rem, var(--sal))',
-        paddingRight: 'max(0.85rem, var(--sar))',
+        paddingLeft: 'max(0.75rem, var(--sal))',
+        paddingRight: 'max(0.75rem, var(--sar))',
       }}
     >
       {/* Left-Thumb Virtual Movement Joystick */}
@@ -158,23 +163,23 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
         role="application"
         aria-label="Virtual movement joystick"
         className={`pointer-events-auto relative flex touch-none select-none items-center justify-center rounded-full border-2 border-amber-400/50 bg-[#140f12]/82 shadow-xl ${
-          isShortViewport ? 'h-[104px] w-[104px]' : 'h-[124px] w-[124px]'
+          isShortViewport ? 'h-[100px] w-[100px]' : 'h-[120px] w-[120px]'
         }`}
       >
         <div className="pointer-events-none h-12 w-12 rounded-full border border-white/10" />
         <div
           ref={stickKnobRef}
           className={`pointer-events-none absolute rounded-full border-2 border-amber-300/85 bg-gradient-to-b from-red-600 to-red-900 shadow-lg ${
-            isShortViewport ? 'h-[44px] w-[44px]' : 'h-[52px] w-[52px]'
+            isShortViewport ? 'h-[42px] w-[42px]' : 'h-[50px] w-[50px]'
           }`}
         />
       </div>
 
-      {/* Right-Side Separate Counter Potion Strip (>=16px gap) + Ergonomic Thumb Arc */}
+      {/* Right-Side Separate Counter Potion Strip + Ergonomic Samurai Interplay Cluster */}
       <div className="pointer-events-auto flex flex-col items-end select-none touch-none">
-        {/* Separate Counter Potion Strip (>=16px / mb-4 separation from ATK/SPEC on portrait/iPad) */}
+        {/* Separate Counter Potion Strip */}
         <div
-          className={`${isShortViewport ? 'mb-2' : 'mb-4'} flex items-center gap-1.5`}
+          className={`${isShortViewport ? 'mb-1.5' : 'mb-3'} flex items-center gap-1.5`}
           role="group"
           aria-label="Counter Potions"
         >
@@ -200,7 +205,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                   inputRef.current.potionQueued = pot.id;
                 }}
                 aria-label={`Drink ${pot.name}`}
-                className={`flex min-h-[46px] min-w-[60px] flex-col items-center justify-center rounded-xl border px-1.5 py-1 text-[10px] font-black leading-tight ${
+                className={`flex min-h-[44px] min-w-[56px] flex-col items-center justify-center rounded-xl border px-1.5 py-1 text-[10px] font-black leading-tight ${
                   isActiveShield
                     ? 'border-2 border-sky-300 bg-[#0e2433] text-sky-200'
                     : isUrgent
@@ -222,25 +227,50 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
           })}
         </div>
 
-        {/* Ergonomic Thumb Arc: DASH (left) · SPEC (upper-middle) · ATK (bottom-right) */}
-        <div className="flex items-end gap-2.5">
+        {/* Upper Samurai Interplay Row: BLK (Hold Guard/Parry) · HVY (Guard-Break) · SPEC */}
+        <div className={`${isShortViewport ? 'mb-1.5' : 'mb-2'} flex items-center gap-2`}>
           <button
             type="button"
-            disabled={!dashReady}
             onPointerDown={(e) => {
               e.preventDefault();
-              if (!dashReady) return;
-              inputRef.current.dashQueued = true;
+              inputRef.current.guardHeld = true;
+              setGuardActiveUi(true);
             }}
-            aria-label="Dash"
-            className={`mb-1 flex h-[54px] w-[54px] flex-col items-center justify-center rounded-full border text-[10px] font-black uppercase active:scale-95 ${
-              dashReady
-                ? 'border-sky-400/60 bg-[#162029]/92 text-[#f5efe6]'
-                : 'border-white/10 bg-[#151114]/85 text-[#7c736d]'
+            onPointerUp={() => {
+              inputRef.current.guardHeld = false;
+              setGuardActiveUi(false);
+            }}
+            onPointerCancel={() => {
+              inputRef.current.guardHeld = false;
+              setGuardActiveUi(false);
+            }}
+            aria-label="Guard and Perfect Parry"
+            aria-pressed={guardActiveUi}
+            className={`flex flex-col items-center justify-center rounded-full border text-[10px] font-black uppercase active:scale-95 ${
+              isShortViewport ? 'h-[46px] w-[46px]' : 'h-[52px] w-[52px]'
+            } ${
+              guardActiveUi
+                ? 'border-2 border-cyan-300 bg-[#0f2c3d] text-cyan-100 shadow-lg'
+                : 'border-cyan-400/55 bg-[#121d26]/92 text-cyan-200'
             }`}
           >
-            <Wind className="h-4 w-4 text-sky-300" />
-            <span>{dashReady ? 'Dash' : `${player?.dashCooldown.toFixed(0) ?? ''}s`}</span>
+            <Shield className="h-4 w-4 text-cyan-300" />
+            <span>Blk</span>
+          </button>
+
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              inputRef.current.heavyQueued = true;
+            }}
+            aria-label="Heavy Guard-Break Strike"
+            className={`flex flex-col items-center justify-center rounded-full border border-orange-400/70 bg-gradient-to-b from-orange-700 to-orange-950 text-[10px] font-black uppercase text-orange-100 active:scale-95 ${
+              isShortViewport ? 'h-[46px] w-[46px]' : 'h-[52px] w-[52px]'
+            }`}
+          >
+            <Zap className="h-4 w-4 text-amber-300" />
+            <span>Hvy</span>
           </button>
 
           <button
@@ -252,7 +282,9 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               inputRef.current.specialQueued = true;
             }}
             aria-label="Special Ability"
-            className={`mb-5 flex h-[60px] w-[60px] flex-col items-center justify-center rounded-full border text-[10px] font-black uppercase active:scale-95 ${
+            className={`flex flex-col items-center justify-center rounded-full border text-[10px] font-black uppercase active:scale-95 ${
+              isShortViewport ? 'h-[48px] w-[48px]' : 'h-[54px] w-[54px]'
+            } ${
               specialReady
                 ? 'border-amber-300 bg-gradient-to-b from-amber-600 to-amber-900 text-white shadow-lg'
                 : 'border-white/10 bg-[#151114]/85 text-[#7c736d]'
@@ -260,6 +292,30 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
           >
             <Flame className="h-4 w-4" />
             <span>{specialReady ? 'Spec' : `${player?.specialCooldown.toFixed(0) ?? ''}s`}</span>
+          </button>
+        </div>
+
+        {/* Lower Primary Row: DASH + ATK */}
+        <div className="flex items-end gap-2.5">
+          <button
+            type="button"
+            disabled={!dashReady}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              if (!dashReady) return;
+              inputRef.current.dashQueued = true;
+            }}
+            aria-label="Dash"
+            className={`mb-1 flex flex-col items-center justify-center rounded-full border text-[10px] font-black uppercase active:scale-95 ${
+              isShortViewport ? 'h-[48px] w-[48px]' : 'h-[52px] w-[52px]'
+            } ${
+              dashReady
+                ? 'border-sky-400/60 bg-[#162029]/92 text-[#f5efe6]'
+                : 'border-white/10 bg-[#151114]/85 text-[#7c736d]'
+            }`}
+          >
+            <Wind className="h-4 w-4 text-sky-300" />
+            <span>{dashReady ? 'Dash' : `${player?.dashCooldown.toFixed(0) ?? ''}s`}</span>
           </button>
 
           <button
@@ -275,10 +331,12 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             onPointerCancel={() => {
               inputRef.current.attackHeld = false;
             }}
-            aria-label="Attack"
-            className="crimson-cta flex h-[74px] w-[74px] flex-col items-center justify-center rounded-full text-xs font-black uppercase text-white active:scale-95"
+            aria-label="Quick Strike Attack"
+            className={`crimson-cta flex flex-col items-center justify-center rounded-full text-xs font-black uppercase text-white active:scale-95 ${
+              isShortViewport ? 'h-[60px] w-[60px]' : 'h-[68px] w-[68px]'
+            }`}
           >
-            <Swords className="h-6 w-6" />
+            <Swords className={isShortViewport ? 'h-5 w-5' : 'h-6 w-6'} />
             <span>Atk</span>
           </button>
         </div>
