@@ -126,13 +126,15 @@ describe('soundEngine', () => {
     vi.restoreAllMocks();
   });
 
-  it('falls back safely when AudioContext is unavailable (jsdom / SSR)', () => {
+  it('falls back safely when AudioContext is unavailable or throws in headless environments', () => {
     const engine = createSoundEngine({ autoAttachUnlockListeners: false });
 
     expect(engine.isMuted()).toBe(false);
     expect(() => {
       engine.unlock();
       engine.playBattleStart();
+      engine.playCountdownTick(3);
+      engine.playCountdownTick(0);
       engine.playWeaponAttack('sword');
       engine.playWeaponAttack('shurikens');
       engine.playDash();
@@ -147,10 +149,23 @@ describe('soundEngine', () => {
       engine.playVictory();
       engine.playDefeat();
       engine.playUiClick();
+      engine.playUnmuteChime();
+      engine.playDenied();
       engine.playPurchase();
       engine.setMuted(true);
       engine.setMuted(false);
       engine.dispose();
+    }).not.toThrow();
+
+    // Throwing AudioContext constructor should also fail silently with zero console errors
+    (globalThis as Record<string, unknown>).AudioContext = vi.fn(() => {
+      throw new Error('NotAllowedError');
+    });
+    const guarded = createSoundEngine({ autoAttachUnlockListeners: false });
+    expect(() => {
+      guarded.unlock();
+      guarded.playUiClick();
+      guarded.dispose();
     }).not.toThrow();
   });
 
@@ -159,6 +174,7 @@ describe('soundEngine', () => {
     expect(typeof soundEngine.setMuted).toBe('function');
     expect(typeof soundEngine.isMuted).toBe('function');
     expect(typeof soundEngine.playBattleStart).toBe('function');
+    expect(typeof soundEngine.playCountdownTick).toBe('function');
     expect(typeof soundEngine.playWeaponAttack).toBe('function');
     expect(typeof soundEngine.playDash).toBe('function');
     expect(typeof soundEngine.playHit).toBe('function');
@@ -171,10 +187,12 @@ describe('soundEngine', () => {
     expect(typeof soundEngine.playVictory).toBe('function');
     expect(typeof soundEngine.playDefeat).toBe('function');
     expect(typeof soundEngine.playUiClick).toBe('function');
+    expect(typeof soundEngine.playUnmuteChime).toBe('function');
+    expect(typeof soundEngine.playDenied).toBe('function');
     expect(typeof soundEngine.playPurchase).toBe('function');
   });
 
-  it('toggles mute state and prevents audio playback while muted', () => {
+  it('toggles mute state, prevents audio while muted, and plays confirmation chime on unmute', () => {
     const mockCtx = createMockAudioContext('running');
     (globalThis as Record<string, unknown>).AudioContext = vi.fn(() => mockCtx);
 
@@ -204,9 +222,9 @@ describe('soundEngine', () => {
     engine.playUiClick();
     expect(mockCtx._nodes.oscillators.length).toBe(oscCountBefore);
 
+    // Unmuting should automatically play the warm confirmation chime
     engine.setMuted(false);
     expect(engine.isMuted()).toBe(false);
-    engine.playUiClick();
     expect(mockCtx._nodes.oscillators.length).toBeGreaterThan(oscCountBefore);
 
     engine.dispose();
@@ -225,29 +243,60 @@ describe('soundEngine', () => {
     engine.dispose();
   });
 
-  it('micro-throttles simultaneous FFA combat triggers within the cooldown window', () => {
+  it('deduplicates rapid double-fired UI clicks and micro-throttles FFA clashes', () => {
     const mockCtx = createMockAudioContext('running');
     (globalThis as Record<string, unknown>).AudioContext = vi.fn(() => mockCtx);
 
     const engine = createSoundEngine({ autoAttachUnlockListeners: false });
 
-    engine.playHit(false);
-    const afterFirst = mockCtx._nodes.oscillators.length;
-    expect(afterFirst).toBeGreaterThan(0);
+    // Double-fired UI click within 65ms -> only 1 click synthesized
+    engine.playUiClick();
+    const afterFirstClick = mockCtx._nodes.oscillators.length;
+    expect(afterFirstClick).toBeGreaterThan(0);
 
-    // Same timestamp (0ms delta) should be throttled
-    engine.playHit(false);
-    expect(mockCtx._nodes.oscillators.length).toBe(afterFirst);
+    mockCtx.currentTime += 0.01;
+    engine.playUiClick();
+    expect(mockCtx._nodes.oscillators.length).toBe(afterFirstClick);
 
-    // Advancing past 32ms window allows next hit through
+    mockCtx.currentTime += 0.08;
+    engine.playUiClick();
+    expect(mockCtx._nodes.oscillators.length).toBeGreaterThan(afterFirstClick);
+
+    // Simultaneous FFA hits within 32ms -> throttled
+    engine.playHit(false);
+    const afterFirstHit = mockCtx._nodes.oscillators.length;
+    engine.playHit(false);
+    expect(mockCtx._nodes.oscillators.length).toBe(afterFirstHit);
+
     mockCtx.currentTime += 0.05;
     engine.playHit(true);
-    expect(mockCtx._nodes.oscillators.length).toBeGreaterThan(afterFirst);
+    expect(mockCtx._nodes.oscillators.length).toBeGreaterThan(afterFirstHit);
 
     engine.dispose();
   });
 
-  it('synthesizes every SFX method, all 10 weapons, and all 3 special abilities cleanly', () => {
+  it('spaces Victory/Defeat fanfare cleanly after a 0.8s KO hit-stop beat', () => {
+    const mockCtx = createMockAudioContext('running');
+    mockCtx.currentTime = 10.0;
+    (globalThis as Record<string, unknown>).AudioContext = vi.fn(() => mockCtx);
+
+    const engine = createSoundEngine({ autoAttachUnlockListeners: false });
+
+    engine.playKO();
+    const oscCountAfterKo = mockCtx._nodes.oscillators.length;
+
+    // Immediately triggering Victory 0.1s later should schedule notes at >= 10.8s
+    mockCtx.currentTime = 10.1;
+    engine.playVictory();
+    const victoryOscs = mockCtx._nodes.oscillators.slice(oscCountAfterKo);
+    expect(victoryOscs.length).toBeGreaterThan(0);
+    const firstVictoryStart = victoryOscs[0].start.mock.calls[0][0] as number;
+    expect(firstVictoryStart).toBeGreaterThanOrEqual(10.8);
+
+    engine.dispose();
+  });
+
+  it('synthesizes every SFX method, countdown ticks, all 10 weapons, and all 3 special abilities cleanly', () => {
     const mockCtx = createMockAudioContext('running');
     (globalThis as Record<string, unknown>).AudioContext = vi.fn(() => mockCtx);
 
@@ -290,6 +339,10 @@ describe('soundEngine', () => {
 
     const sfxCalls: Array<[string, () => void]> = [
       ['playBattleStart', () => engine.playBattleStart()],
+      ['playCountdownTick(3)', () => engine.playCountdownTick(3)],
+      ['playCountdownTick(2)', () => engine.playCountdownTick(2)],
+      ['playCountdownTick(1)', () => engine.playCountdownTick(1)],
+      ['playCountdownTick(0)', () => engine.playCountdownTick(0)],
       ['playDash', () => engine.playDash()],
       ['playHit(false)', () => engine.playHit(false)],
       ['playHit(true)', () => engine.playHit(true)],
@@ -301,11 +354,13 @@ describe('soundEngine', () => {
       ['playVictory', () => engine.playVictory()],
       ['playDefeat', () => engine.playDefeat()],
       ['playUiClick', () => engine.playUiClick()],
+      ['playUnmuteChime', () => engine.playUnmuteChime()],
+      ['playDenied', () => engine.playDenied()],
       ['playPurchase', () => engine.playPurchase()],
     ];
 
     for (const [label, fn] of sfxCalls) {
-      mockCtx.currentTime += 0.1;
+      mockCtx.currentTime += 0.2;
       const before =
         mockCtx._nodes.oscillators.length + mockCtx._nodes.bufferSources.length;
       fn();
@@ -318,12 +373,12 @@ describe('soundEngine', () => {
     expect(mockCtx._nodes.oscillators.filter((o) => o.type === 'square').length).toBe(0);
 
     // Verify all scheduled oscillators and noise sources were started and stopped
-    expect(mockCtx._nodes.oscillators.length).toBeGreaterThan(50);
+    expect(mockCtx._nodes.oscillators.length).toBeGreaterThan(60);
     for (const osc of mockCtx._nodes.oscillators) {
       expect(osc.start).toHaveBeenCalledTimes(1);
       expect(osc.stop).toHaveBeenCalledTimes(1);
     }
-    expect(mockCtx._nodes.bufferSources.length).toBeGreaterThan(20);
+    expect(mockCtx._nodes.bufferSources.length).toBeGreaterThan(25);
     for (const src of mockCtx._nodes.bufferSources) {
       expect(src.start).toHaveBeenCalledTimes(1);
       expect(src.stop).toHaveBeenCalledTimes(1);

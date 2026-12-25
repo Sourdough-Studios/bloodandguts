@@ -2,6 +2,7 @@ import {
   ARENA_RADIUS,
   BATTLE_START_CALLOUT,
   POTION_ORDER,
+  POTIONS,
   SPECIAL_ABILITIES,
   SPECIAL_ABILITY_ORDER,
   STARTER_WEAPONS,
@@ -32,13 +33,73 @@ import type {
 } from './types';
 
 export const PLAYER_TEAM_ID = 'player_team';
-export const INTRO_DURATION_SECONDS = 1.6;
+export const INTRO_DURATION_SECONDS = 2.0;
+export const KO_SLOWMO_DURATION = 0.85;
 export const BASE_MOVE_SPEED = 7.6;
 export const DASH_SPEED = 22;
 export const DASH_DURATION = 0.22;
 export const DASH_COOLDOWN = 1.75;
-export const COUNTER_POTION_WINDOW = 1.85;
+export const COUNTER_POTION_WINDOW = 2.2;
 export const FIGHTER_HIT_RADIUS = 1.05;
+
+function getMeleeLunge(weaponId: WeaponId): number {
+  switch (weaponId) {
+    case 'dagger':
+      return 0.9;
+    case 'axe':
+      return 0.72;
+    case 'sword':
+      return 0.68;
+    case 'trident':
+      return 0.62;
+    case 'spear':
+      return 0.58;
+    default:
+      return 0;
+  }
+}
+
+function getWeaponKnockback(weaponId: WeaponId): number {
+  switch (weaponId) {
+    case 'grenade_launcher':
+      return 2.6;
+    case 'grenade':
+      return 2.3;
+    case 'axe':
+      return 2.1;
+    case 'trident':
+      return 1.85;
+    case 'spear':
+      return 1.35;
+    case 'sword':
+      return 1.1;
+    case 'bow':
+    case 'crossbow':
+      return 0.75;
+    case 'dagger':
+      return 0.55;
+    case 'shurikens':
+      return 0.4;
+    default:
+      return 1.0;
+  }
+}
+
+function isHeavyWeapon(weaponId: WeaponId): boolean {
+  return (
+    weaponId === 'axe' ||
+    weaponId === 'trident' ||
+    weaponId === 'grenade' ||
+    weaponId === 'grenade_launcher'
+  );
+}
+
+function getIntroCountdown(introTimer: number): 3 | 2 | 1 | 0 {
+  if (introTimer > 1.35) return 3;
+  if (introTimer > 0.7) return 2;
+  if (introTimer > 0.15) return 1;
+  return 0;
+}
 
 let uidCounter = 1;
 function nextUid(prefix: string): string {
@@ -450,12 +511,27 @@ export function createMatch(options: CreateMatchOptions): MatchState {
     );
   }
 
+  // Co-op balance: when Acer (20 HP Creator) fights alongside the player, reinforce rivals so the player contributes meaningfully.
+  if (allyAcer) {
+    for (const f of fighters) {
+      if (f.teamId !== PLAYER_TEAM_ID) {
+        const bonusHits = f.isBoss ? 5 : 3;
+        f.maxHits += bonusHits;
+        f.hitsRemaining += bonusHits;
+      }
+    }
+  }
+
   return {
     mode,
     allyAcer,
     arenaRadius: ARENA_RADIUS,
     phase: 'intro',
     introTimer: INTRO_DURATION_SECONDS,
+    introCountdown: 3,
+    hitstopTimer: 0,
+    koSlowMoTimer: 0,
+    pendingOutcome: null,
     elapsedTime: 0,
     fighters,
     projectiles: [],
@@ -544,6 +620,18 @@ export function generateVictoryPrize(
     }
   }
 
+  if (profile.infiniteHydrobucks) {
+    return {
+      hydrobucks: 0,
+      unlockedArmors,
+      unlockedWeapons,
+      unlockedWeaponTiers,
+      potions: profile.infinitePotions ? {} : potions,
+      headline: mode === 'shadow_king' ? 'Creator Vanquished Shadow King!' : `${headline} (Creator)`,
+      isCreatorProfile: true,
+    };
+  }
+
   return {
     hydrobucks,
     unlockedArmors,
@@ -551,6 +639,7 @@ export function generateVictoryPrize(
     unlockedWeaponTiers,
     potions,
     headline,
+    isCreatorProfile: false,
   };
 }
 
@@ -577,11 +666,38 @@ function applyHitsToFighter(
   weaponId: WeaponId,
   fighters: FighterState[],
   events: CombatEvent[],
+  state?: MatchState,
+  originX?: number,
+  originZ?: number,
+  bypassDashIframe = false,
 ): void {
   if (!target.alive || hits <= 0) return;
 
+  // Dash i-frames: crisp dodge window while dashing
+  if (!bypassDashIframe && target.action === 'dash' && target.actionTimer > 0) {
+    return;
+  }
+
   target.hitsRemaining = Math.max(0, target.hitsRemaining - hits);
   target.hitFlashTimer = 0.25;
+
+  const attacker = fighters.find((f) => f.id === attackerId);
+  const srcX = originX ?? attacker?.x ?? target.x;
+  const srcZ = originZ ?? attacker?.z ?? target.z;
+  const dx = target.x - srcX;
+  const dz = target.z - srcZ;
+  const dist = Math.hypot(dx, dz);
+  const kb = getWeaponKnockback(weaponId);
+  if (dist > 0.001 && kb > 0) {
+    const pushed = clampToArena(target.x + (dx / dist) * kb, target.z + (dz / dist) * kb);
+    target.x = pushed.x;
+    target.z = pushed.z;
+  }
+
+  if (state) {
+    const stopDur = isHeavyWeapon(weaponId) || hits >= 2 ? 0.06 : 0.045;
+    state.hitstopTimer = Math.max(state.hitstopTimer, stopDur);
+  }
 
   events.push({
     type: 'hit',
@@ -601,7 +717,6 @@ function applyHitsToFighter(
     target.vx = 0;
     target.vz = 0;
 
-    const attacker = fighters.find((f) => f.id === attackerId);
     if (attacker) {
       attacker.koCount += 1;
     }
@@ -617,7 +732,7 @@ function applyHitsToFighter(
     });
   } else if (target.action !== 'casting_special' && target.action !== 'drinking_potion') {
     target.action = 'hit';
-    target.actionTimer = 0.16;
+    target.actionTimer = isHeavyWeapon(weaponId) || hits >= 2 ? 0.28 : 0.16;
   }
 }
 
@@ -627,7 +742,25 @@ export function triggerDrinkPotion(
   events: CombatEvent[],
 ): boolean {
   if (!fighter.alive) return false;
+
+  // Prevent double-burning an already-active shield of the same type
+  if (fighter.activeCounterPotion === potionId && fighter.activeCounterTimer > 0.2) {
+    events.push({
+      type: 'action_feedback',
+      fighterId: fighter.id,
+      kind: 'potion_already_active',
+      message: `${POTIONS[potionId].shortName.toUpperCase()} ALREADY ARMED!`,
+    });
+    return false;
+  }
+
   if (!fighter.infinitePotions && (fighter.potions[potionId] ?? 0) <= 0) {
+    events.push({
+      type: 'action_feedback',
+      fighterId: fighter.id,
+      kind: 'potion_empty',
+      message: `OUT OF ${POTIONS[potionId].shortName.toUpperCase()}!`,
+    });
     return false;
   }
 
@@ -655,13 +788,26 @@ function executeAttack(
   fighters: FighterState[],
   projectiles: ProjectileState[],
   events: CombatEvent[],
+  state?: MatchState,
 ): void {
   const weapon = WEAPONS[attacker.weaponId];
   const tierScale = TIERS[attacker.weaponTier].cooldownScale;
+  const allyTempoScale = attacker.isAllyAcer ? 1.35 : 1.0;
 
-  attacker.attackCooldown = weapon.cooldown * tierScale;
+  attacker.attackCooldown = weapon.cooldown * tierScale * allyTempoScale;
   attacker.action = 'attack';
   attacker.actionTimer = 0.28;
+
+  // Micro forward-lunge on melee swings so melee fighters close distance against kiting ranged AI
+  const lunge = getMeleeLunge(attacker.weaponId);
+  if (lunge > 0) {
+    const nextPos = clampToArena(
+      attacker.x + Math.sin(attacker.facingAngle) * lunge,
+      attacker.z + Math.cos(attacker.facingAngle) * lunge,
+    );
+    attacker.x = nextPos.x;
+    attacker.z = nextPos.z;
+  }
 
   events.push({
     type: 'attack',
@@ -690,7 +836,17 @@ function executeAttack(
         if (diff > halfArc) continue;
       }
 
-      applyHitsToFighter(target, weapon.hitsPerStrike, attacker.id, attacker.weaponId, fighters, events);
+      applyHitsToFighter(
+        target,
+        weapon.hitsPerStrike,
+        attacker.id,
+        attacker.weaponId,
+        fighters,
+        events,
+        state,
+        attacker.x,
+        attacker.z,
+      );
     }
   }
 
@@ -734,8 +890,20 @@ export function triggerSpecialAbility(
   fighters: FighterState[],
   specialCasts: ActiveSpecialCast[],
   events: CombatEvent[],
+  explicitTarget?: { x: number; z: number } | null,
 ): ActiveSpecialCast | null {
-  if (!caster.alive || caster.specialCooldown > 0) return null;
+  if (!caster.alive) return null;
+  if (caster.specialCooldown > 0) {
+    if (caster.isPlayer) {
+      events.push({
+        type: 'action_feedback',
+        fighterId: caster.id,
+        kind: 'special_cooldown',
+        message: `SPECIAL READY IN ${caster.specialCooldown.toFixed(1)}s`,
+      });
+    }
+    return null;
+  }
 
   const spec = SPECIAL_ABILITIES[caster.specialAbility];
   const tierScale = TIERS[caster.armorTier].cooldownScale;
@@ -744,10 +912,29 @@ export function triggerSpecialAbility(
   let targetX = caster.x + Math.sin(caster.facingAngle) * Math.min(8, spec.range * 0.5);
   let targetZ = caster.z + Math.cos(caster.facingAngle) * Math.min(8, spec.range * 0.5);
 
-  if (target) {
+  if (explicitTarget && Number.isFinite(explicitTarget.x) && Number.isFinite(explicitTarget.z)) {
+    const dx = explicitTarget.x - caster.x;
+    const dz = explicitTarget.z - caster.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > 0.01) {
+      caster.facingAngle = Math.atan2(dx, dz);
+      const clampedDist = Math.min(dist, spec.range);
+      targetX = caster.x + (dx / dist) * clampedDist;
+      targetZ = caster.z + (dz / dist) * clampedDist;
+    }
+  } else if (target) {
     const dx = target.x - caster.x;
     const dz = target.z - caster.z;
     const dist = Math.hypot(dx, dz);
+    if (caster.isPlayer && dist > spec.range + 2.5) {
+      events.push({
+        type: 'action_feedback',
+        fighterId: caster.id,
+        kind: 'special_out_of_range',
+        message: 'SPECIAL OUT OF RANGE — MOVE CLOSER!',
+      });
+      return null;
+    }
     caster.facingAngle = Math.atan2(dx, dz);
     if (dist <= spec.range) {
       targetX = target.x;
@@ -756,6 +943,14 @@ export function triggerSpecialAbility(
       targetX = caster.x + (dx / dist) * spec.range;
       targetZ = caster.z + (dz / dist) * spec.range;
     }
+  } else if (caster.isPlayer) {
+    events.push({
+      type: 'action_feedback',
+      fighterId: caster.id,
+      kind: 'special_out_of_range',
+      message: 'NO TARGET IN SIGHT!',
+    });
+    return null;
   }
 
   const clamped = clampToArena(targetX, targetZ, ARENA_RADIUS - 1.5);
@@ -894,7 +1089,7 @@ function updateAiFighter(
 
   // Trigger primary weapon attack when in range
   if (ai.attackCooldown <= 0 && dist <= weapon.range + 0.35) {
-    executeAttack(ai, state.fighters, state.projectiles, events);
+    executeAttack(ai, state.fighters, state.projectiles, events, state);
   }
 }
 
@@ -951,6 +1146,9 @@ function stepProjectiles(state: MatchState, dt: number, events: CombatEvent[]): 
               proj.weaponId,
               state.fighters,
               events,
+              state,
+              proj.x,
+              proj.z,
             );
           }
         }
@@ -962,6 +1160,9 @@ function stepProjectiles(state: MatchState, dt: number, events: CombatEvent[]): 
           proj.weaponId,
           state.fighters,
           events,
+          state,
+          proj.x,
+          proj.z,
         );
       }
       continue;
@@ -1013,6 +1214,12 @@ function stepSpecialCasts(state: MatchState, dt: number, events: CombatEvent[]):
             defender.activeCounterPotion === cast.counterPotion &&
             defender.activeCounterTimer > 0
           ) {
+            // Reward perfect counter: refund 3s off defender's Special CD & briefly stagger caster
+            defender.specialCooldown = Math.max(0, defender.specialCooldown - 3.0);
+            if (caster && caster.alive) {
+              caster.action = 'hit';
+              caster.actionTimer = Math.max(caster.actionTimer, 0.35);
+            }
             events.push({
               type: 'special_countered',
               defenderId: defender.id,
@@ -1021,6 +1228,7 @@ function stepSpecialCasts(state: MatchState, dt: number, events: CombatEvent[]):
               abilityId: cast.abilityId,
               potionId: cast.counterPotion,
               message: `${spec.name.toUpperCase()} BLOCKED!`,
+              rewardText: '-3s SPECIAL CD!',
               x: defender.x,
               z: defender.z,
             });
@@ -1032,6 +1240,10 @@ function stepSpecialCasts(state: MatchState, dt: number, events: CombatEvent[]):
               casterWeapon,
               state.fighters,
               events,
+              state,
+              cast.targetX,
+              cast.targetZ,
+              true,
             );
           }
         }
@@ -1043,12 +1255,22 @@ function stepSpecialCasts(state: MatchState, dt: number, events: CombatEvent[]):
             const timeRemaining = Math.max(0, cast.telegraphDuration - cast.elapsed);
             if (!incomingAlert || timeRemaining < incomingAlert.timeRemaining) {
               const spec = SPECIAL_ABILITIES[cast.abilityId];
+              const potionSpec = POTIONS[cast.counterPotion];
+              const counterArmed =
+                player.activeCounterPotion === cast.counterPotion &&
+                player.activeCounterTimer > 0;
               incomingAlert = {
                 castId: cast.id,
                 abilityId: cast.abilityId,
                 abilityName: spec.name,
                 casterName: cast.casterName,
                 requiredPotion: cast.counterPotion,
+                counterPotionName: potionSpec.shortName,
+                counterHotkey: potionSpec.hotkey,
+                counterArmed,
+                targetX: cast.targetX,
+                targetZ: cast.targetZ,
+                radius: cast.radius,
                 timeRemaining,
                 totalDuration: cast.telegraphDuration,
               };
@@ -1070,34 +1292,24 @@ function stepSpecialCasts(state: MatchState, dt: number, events: CombatEvent[]):
   state.incomingAlert = incomingAlert;
 }
 
-function checkMatchEnd(state: MatchState, events: CombatEvent[]): void {
-  if (state.phase === 'ended') return;
+function checkMatchEnd(state: MatchState): void {
+  if (state.phase === 'ended' || state.phase === 'ko_finish') return;
 
   const alivePlayerTeam = state.fighters.filter((f) => f.alive && f.teamId === PLAYER_TEAM_ID);
   const aliveEnemies = state.fighters.filter((f) => f.alive && f.teamId !== PLAYER_TEAM_ID);
 
   if (aliveEnemies.length === 0 && alivePlayerTeam.length > 0) {
-    state.phase = 'ended';
-    state.outcome = 'victory';
+    state.phase = 'ko_finish';
+    state.pendingOutcome = 'victory';
+    state.koSlowMoTimer = KO_SLOWMO_DURATION;
     state.winnerNames = alivePlayerTeam.map((f) => f.displayName);
     state.wonWithAcer = state.allyAcer && alivePlayerTeam.some((f) => f.isAllyAcer);
-    events.push({
-      type: 'match_end',
-      outcome: 'victory',
-      winnerNames: state.winnerNames,
-      withAcer: state.wonWithAcer,
-    });
   } else if (alivePlayerTeam.length === 0) {
-    state.phase = 'ended';
-    state.outcome = 'defeat';
+    state.phase = 'ko_finish';
+    state.pendingOutcome = 'defeat';
+    state.koSlowMoTimer = KO_SLOWMO_DURATION;
     state.winnerNames = aliveEnemies.map((f) => f.displayName);
     state.wonWithAcer = false;
-    events.push({
-      type: 'match_end',
-      outcome: 'defeat',
-      winnerNames: state.winnerNames,
-      withAcer: false,
-    });
   }
 }
 
@@ -1107,7 +1319,7 @@ export function stepMatch(
   dtRaw: number,
   rng: () => number = Math.random,
 ): CombatEvent[] {
-  const dt = Math.min(0.05, Math.max(0, dtRaw));
+  const rawDt = Math.min(0.05, Math.max(0, dtRaw));
   const events: CombatEvent[] = [];
 
   if (state.phase === 'ended') {
@@ -1115,17 +1327,53 @@ export function stepMatch(
   }
 
   if (state.phase === 'intro') {
+    const prevCountdown = state.introCountdown;
     const wasFresh = state.introTimer === INTRO_DURATION_SECONDS;
     if (wasFresh) {
-      events.push({ type: 'battle_start', message: BATTLE_START_CALLOUT });
+      events.push({ type: 'countdown_tick', value: 3 });
     }
-    state.introTimer = Math.max(0, state.introTimer - dt);
+    state.introTimer = Math.max(0, state.introTimer - rawDt);
+    const nextCountdown = getIntroCountdown(state.introTimer);
+    state.introCountdown = nextCountdown;
+    if (nextCountdown !== prevCountdown) {
+      if (nextCountdown === 2 || nextCountdown === 1) {
+        events.push({ type: 'countdown_tick', value: nextCountdown });
+      } else if (nextCountdown === 0) {
+        events.push({ type: 'battle_start', message: BATTLE_START_CALLOUT });
+      }
+    }
     if (state.introTimer <= 0) {
       state.phase = 'fighting';
     }
     return events;
   }
 
+  // Dramatic 0.85s KO slow-mo beat before Victory/Defeat modal appears
+  if (state.phase === 'ko_finish') {
+    state.koSlowMoTimer = Math.max(0, state.koSlowMoTimer - rawDt);
+    const slowDt = rawDt * 0.22;
+    state.elapsedTime += slowDt;
+    stepSpecialCasts(state, slowDt, events);
+    if (state.koSlowMoTimer <= 0) {
+      state.phase = 'ended';
+      state.outcome = state.pendingOutcome ?? 'victory';
+      events.push({
+        type: 'match_end',
+        outcome: state.outcome,
+        winnerNames: state.winnerNames,
+        withAcer: state.wonWithAcer,
+      });
+    }
+    return events;
+  }
+
+  // Punchy 45-60ms hitstop freeze-frame on heavy/clean hits
+  if (state.hitstopTimer > 0) {
+    state.hitstopTimer = Math.max(0, state.hitstopTimer - rawDt);
+    return events;
+  }
+
+  const dt = rawDt;
   state.elapsedTime += dt;
 
   // Tick fighter cooldowns and timers
@@ -1203,8 +1451,12 @@ export function stepMatch(
       player.facingAngle = input.aimAngle;
     }
 
-    if (input.useSpecial && player.specialCooldown <= 0) {
-      triggerSpecialAbility(player, state.fighters, state.specialCasts, events);
+    if (input.useSpecial) {
+      const explicitTarget =
+        typeof input.aimX === 'number' && typeof input.aimZ === 'number'
+          ? { x: input.aimX, z: input.aimZ }
+          : null;
+      triggerSpecialAbility(player, state.fighters, state.specialCasts, events, explicitTarget);
     } else if (input.attack && player.attackCooldown <= 0) {
       // Gentle auto-aim toward nearest enemy when player didn't pass an explicit aimAngle
       if (input.aimAngle == null) {
@@ -1217,7 +1469,7 @@ export function stepMatch(
           }
         }
       }
-      executeAttack(player, state.fighters, state.projectiles, events);
+      executeAttack(player, state.fighters, state.projectiles, events, state);
     }
   }
 
@@ -1255,7 +1507,7 @@ export function stepMatch(
 
   stepProjectiles(state, dt, events);
   stepSpecialCasts(state, dt, events);
-  checkMatchEnd(state, events);
+  checkMatchEnd(state);
 
   return events;
 }

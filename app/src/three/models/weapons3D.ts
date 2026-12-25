@@ -752,8 +752,19 @@ export function createProjectileMesh(
   const ownsMaterials = !existingMaterials;
   const mats = existingMaterials ?? getTierMaterials(resolvedTier);
   const geometries: THREE.BufferGeometry[] = [];
+  const extraMaterials: THREE.Material[] = [];
   const group = new THREE.Group();
   group.name = `projectile_${resolvedWeapon}_${resolvedTier}`;
+
+  // Reusable additive glowing trail material so projectiles pop clearly in 3D, 2.5D, and 2D!
+  const trailMat = new THREE.MeshBasicMaterial({
+    color: mats.palette.accentEmissive,
+    transparent: true,
+    opacity: 0.72,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  extraMaterials.push(trailMat);
 
   let spinAxis: 'x' | 'y' | 'z' | 'none' = 'none';
   let spinSpeed = 0;
@@ -761,52 +772,62 @@ export function createProjectileMesh(
   switch (resolvedWeapon) {
     case 'bow': {
       const shaft = new THREE.Mesh(
-        trackGeo(geometries, new THREE.CylinderGeometry(0.012, 0.012, 0.9, 6)),
+        trackGeo(geometries, new THREE.CylinderGeometry(0.015, 0.015, 0.96, 6)),
         mats.secondary
       );
       shaft.rotation.x = Math.PI / 2;
       group.add(shaft);
 
       const head = new THREE.Mesh(
-        trackGeo(geometries, new THREE.ConeGeometry(0.035, 0.14, 4)),
+        trackGeo(geometries, new THREE.ConeGeometry(0.042, 0.16, 4)),
         mats.blade
       );
       head.rotation.x = Math.PI / 2;
-      head.position.z = 0.5;
+      head.position.z = 0.54;
       group.add(head);
 
-      const fletchGeo = trackGeo(geometries, new THREE.BoxGeometry(0.08, 0.008, 0.16));
+      const fletchGeo = trackGeo(geometries, new THREE.BoxGeometry(0.095, 0.01, 0.18));
       const f1 = new THREE.Mesh(fletchGeo, mats.accent);
-      f1.position.z = -0.36;
+      f1.position.z = -0.38;
       group.add(f1);
       const f2 = new THREE.Mesh(fletchGeo, mats.accent);
-      f2.position.z = -0.36;
+      f2.position.z = -0.38;
       f2.rotation.z = Math.PI / 2;
       group.add(f2);
+
+      // Glowing arrow wake trail
+      const trail = new THREE.Mesh(
+        trackGeo(geometries, new THREE.ConeGeometry(0.065, 0.85, 6)),
+        trailMat
+      );
+      trail.rotation.x = -Math.PI / 2;
+      trail.position.z = -0.82;
+      group.add(trail);
       break;
     }
 
     case 'crossbow': {
       const shaft = new THREE.Mesh(
-        trackGeo(geometries, new THREE.CylinderGeometry(0.016, 0.016, 0.62, 6)),
+        trackGeo(geometries, new THREE.CylinderGeometry(0.02, 0.02, 0.68, 6)),
         mats.primary
       );
       shaft.rotation.x = Math.PI / 2;
       group.add(shaft);
 
       const head = new THREE.Mesh(
-        trackGeo(geometries, new THREE.ConeGeometry(0.04, 0.15, 4)),
+        trackGeo(geometries, new THREE.ConeGeometry(0.048, 0.17, 4)),
         mats.blade
       );
       head.rotation.x = Math.PI / 2;
-      head.position.z = 0.36;
+      head.position.z = 0.4;
       group.add(head);
 
       const trail = new THREE.Mesh(
-        trackGeo(geometries, new THREE.BoxGeometry(0.06, 0.06, 0.14)),
-        mats.accent
+        trackGeo(geometries, new THREE.ConeGeometry(0.075, 0.95, 6)),
+        trailMat
       );
-      trail.position.z = -0.26;
+      trail.rotation.x = -Math.PI / 2;
+      trail.position.z = -0.68;
       group.add(trail);
       spinAxis = 'z';
       spinSpeed = 12;
@@ -815,8 +836,16 @@ export function createProjectileMesh(
 
     case 'grenade':
     case 'grenade_launcher': {
-      const body = buildGrenadeBody(geometries, mats, 1.25);
+      const body = buildGrenadeBody(geometries, mats, 1.35);
       group.add(body);
+
+      const fuseGlow = new THREE.Mesh(
+        trackGeo(geometries, new THREE.SphereGeometry(0.11, 8, 6)),
+        trailMat
+      );
+      fuseGlow.position.y = 0.22;
+      group.add(fuseGlow);
+
       spinAxis = 'x';
       spinSpeed = 10;
       break;
@@ -827,6 +856,15 @@ export function createProjectileMesh(
       sub.group.rotation.x = Math.PI / 2;
       sub.group.position.z = -0.55;
       group.add(sub.group);
+
+      const trail = new THREE.Mesh(
+        trackGeo(geometries, new THREE.ConeGeometry(0.16, 1.2, 8)),
+        trailMat
+      );
+      trail.rotation.x = -Math.PI / 2;
+      trail.position.z = -1.35;
+      group.add(trail);
+
       return {
         group,
         weaponId: resolvedWeapon,
@@ -836,30 +874,33 @@ export function createProjectileMesh(
         dispose() {
           sub.dispose();
           for (const geo of geometries) geo.dispose();
+          for (const m of extraMaterials) m.dispose();
           if (ownsMaterials) mats.dispose();
         },
       };
     }
 
     case 'shurikens': {
-      const star = buildShurikenStar(geometries, mats, 1.35);
+      const star = buildShurikenStar(geometries, mats, 1.48);
       group.add(star);
 
+      // Bright spinning outer motion disc + inner ring so shurikens read crisply in 3D/2.5D/2D
       const halo = new THREE.Mesh(
-        trackGeo(geometries, new THREE.TorusGeometry(0.24, 0.012, 6, 16)),
-        mats.accent
+        trackGeo(geometries, new THREE.RingGeometry(0.18, 0.34, 18)),
+        trailMat
       );
-      halo.rotation.x = Math.PI / 2;
+      halo.rotation.x = -Math.PI / 2;
+      halo.material.side = THREE.DoubleSide;
       group.add(halo);
 
       spinAxis = 'y';
-      spinSpeed = 24;
+      spinSpeed = 26;
       break;
     }
 
     default: {
       const crescent = new THREE.Mesh(
-        trackGeo(geometries, new THREE.TorusGeometry(0.26, 0.032, 6, 14, Math.PI)),
+        trackGeo(geometries, new THREE.TorusGeometry(0.28, 0.036, 6, 14, Math.PI)),
         mats.accent
       );
       crescent.rotation.x = Math.PI / 2;
@@ -879,6 +920,9 @@ export function createProjectileMesh(
     dispose() {
       for (const geo of geometries) {
         geo.dispose();
+      }
+      for (const m of extraMaterials) {
+        m.dispose();
       }
       if (ownsMaterials) {
         mats.dispose();

@@ -154,6 +154,11 @@ export type FighterActionState =
   | 'idle'
   | 'move'
   | 'attack'
+  | 'heavy_windup'
+  | 'heavy_attack'
+  | 'guard'
+  | 'guard_broken'
+  | 'staggered'
   | 'dash'
   | 'casting_special'
   | 'drinking_potion'
@@ -187,6 +192,19 @@ export interface FighterState {
   dashCooldown: number;
   specialCooldown: number;
   hitFlashTimer: number;
+  invulnTimer: number;
+  guardStamina: number;
+  maxGuardStamina: number;
+  guardActive: boolean;
+  wasGuarding: boolean;
+  parryWindowTimer: number;
+  heavyWindupTimer: number;
+  heavyPending: boolean;
+  swingActiveTimer: number;
+  flowCount: number;
+  flowTimer: number;
+  maxFlow: number;
+  aiGuardHoldTimer: number;
   activeCounterPotion: PotionId | null;
   activeCounterTimer: number;
   potions: Record<PotionId, number>;
@@ -238,6 +256,12 @@ export interface IncomingSpecialAlert {
   abilityName: string;
   casterName: string;
   requiredPotion: PotionId;
+  counterPotionName: string;
+  counterHotkey: '1' | '2' | '3';
+  counterArmed: boolean;
+  targetX: number;
+  targetZ: number;
+  radius: number;
   timeRemaining: number;
   totalDuration: number;
 }
@@ -249,6 +273,7 @@ export interface PrizeDrop {
   unlockedWeaponTiers: TierId[];
   potions: Partial<Record<PotionId, number>>;
   headline: string;
+  isCreatorProfile?: boolean;
 }
 
 export interface TournamentEntry {
@@ -276,14 +301,82 @@ export interface PlayerInput {
   moveX: number;
   moveZ: number;
   aimAngle?: number | null;
+  aimX?: number | null;
+  aimZ?: number | null;
   attack: boolean;
+  heavyAttack?: boolean;
+  guard?: boolean;
   dash: boolean;
   useSpecial: boolean;
   drinkPotion: PotionId | null;
 }
 
+export interface MatchCombatStats {
+  parries: number;
+  guardBreaks: number;
+  clashes: number;
+  potionCounters: number;
+  maxFlow: number;
+}
+
 export type CombatEvent =
+  | { type: 'countdown_tick'; value: 3 | 2 | 1 }
   | { type: 'battle_start'; message: 'Blood and Guts, Go!' }
+  | {
+      type: 'action_feedback';
+      fighterId: string;
+      kind: 'potion_already_active' | 'potion_empty' | 'special_cooldown' | 'special_out_of_range';
+      message: string;
+    }
+  | {
+      type: 'heavy_windup';
+      attackerId: string;
+      weaponId: WeaponId;
+      x: number;
+      z: number;
+      angle: number;
+      duration: number;
+    }
+  | {
+      type: 'guard_block';
+      defenderId: string;
+      attackerId: string;
+      guardStamina: number;
+      x: number;
+      z: number;
+    }
+  | {
+      type: 'perfect_parry';
+      defenderId: string;
+      defenderName: string;
+      attackerId: string;
+      attackerName: string;
+      flowCount: number;
+      x: number;
+      z: number;
+    }
+  | {
+      type: 'guard_break';
+      attackerId: string;
+      defenderId: string;
+      defenderName: string;
+      x: number;
+      z: number;
+    }
+  | {
+      type: 'weapon_clash';
+      fighterAId: string;
+      fighterBId: string;
+      x: number;
+      z: number;
+    }
+  | {
+      type: 'flow_up';
+      fighterId: string;
+      flowCount: number;
+      x: number;
+      z: number;
+    }
   | {
       type: 'attack';
       attackerId: string;
@@ -355,6 +448,7 @@ export type CombatEvent =
       abilityId: SpecialAbilityId;
       potionId: PotionId;
       message: string;
+      rewardText?: string;
       x: number;
       z: number;
     }
@@ -378,8 +472,12 @@ export interface MatchState {
   mode: CombatMode;
   allyAcer: boolean;
   arenaRadius: number;
-  phase: 'intro' | 'fighting' | 'ended';
+  phase: 'intro' | 'fighting' | 'ko_finish' | 'ended';
   introTimer: number;
+  introCountdown: 3 | 2 | 1 | 0;
+  hitstopTimer: number;
+  koSlowMoTimer: number;
+  pendingOutcome: 'victory' | 'defeat' | null;
   elapsedTime: number;
   fighters: FighterState[];
   projectiles: ProjectileState[];
@@ -389,6 +487,7 @@ export interface MatchState {
   winnerNames: string[];
   wonWithAcer: boolean;
   prize: PrizeDrop | null;
+  combatStats: MatchCombatStats;
   tournamentRound?: 1 | 2 | 3;
 }
 

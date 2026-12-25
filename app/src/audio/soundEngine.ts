@@ -1,20 +1,23 @@
 /**
  * Blood and Guts — 100% Procedural Web Audio API Sound Engine
  *
- * Zero external audio files. Safe in jsdom / SSR when AudioContext is unavailable.
- * Routes all voices through a master GainNode + DynamicsCompressorNode to guarantee
- * zero clipping and punchy, layered AAA samurai combat SFX.
+ * Zero external audio files. Safe in jsdom / SSR / headless Chromium when AudioContext
+ * is unavailable or gated by autoplay policy. Routes all voices through a master
+ * GainNode + DynamicsCompressorNode to guarantee zero clipping and punchy, layered
+ * AAA samurai combat SFX.
  */
 
 export interface SoundEngine {
   /** Unlocks/resumes the underlying AudioContext (safe to call on any user gesture). */
   unlock(): void;
-  /** Mutes or unmutes all synthesized audio output. */
+  /** Mutes or unmutes all synthesized audio output (plays confirmation chime on unmute). */
   setMuted(muted: boolean): void;
   /** Returns whether audio output is currently muted. */
   isMuted(): boolean;
   /** Dramatic taiko drum roll + cast-bronze gong & brass hit for "Blood and Guts, Go!". */
   playBattleStart(): void;
+  /** Crisp 3-2-1-GO! countdown cue (3/2/1 = rising taiko+hyoshigi tick, 0 = climactic GO!). */
+  playCountdownTick(step: number): void;
   /** Distinct layered attack SFX with organic pitch jitter for all 10 weapons. */
   playWeaponAttack(weaponId: string): void;
   /** Crisp wind-burst + cloth snap for samurai dash. */
@@ -31,14 +34,18 @@ export interface SoundEngine {
   playPotionDrink(): void;
   /** Crystalline parry shield chime + barrier burst when countering a special ability. */
   playPotionCounter(): void;
-  /** Dramatic deep cast-bronze dojo gong + sub impact for "<NAME> KO!". */
+  /** Dramatic 0.8s KO hit-stop/slow-mo sub dive + cast-bronze dojo gong for "<NAME> KO!". */
   playKO(): void;
-  /** Heroic pentatonic samurai victory fanfare with brass/koto warmth and bronze shimmer. */
+  /** Heroic pentatonic samurai victory fanfare (respects 0.8s KO impact beat). */
   playVictory(): void;
-  /** Somber descending defeat cadence with inharmonic bronze gong tail. */
+  /** Somber descending defeat cadence with inharmonic bronze gong tail (respects 0.8s KO beat). */
   playDefeat(): void;
-  /** Crisp tactile wooden lacquer UI click with subtle organic pitch variation. */
+  /** Crisp tactile wooden lacquer UI click (deduplicated within 65ms to prevent double-clicks). */
   playUiClick(): void;
+  /** Warm two-note koto/bell confirmation chime when audio is unmuted. */
+  playUnmuteChime(): void;
+  /** Low muted wooden double-thud for unaffordable shop items or invalid potion/special actions. */
+  playDenied(): void;
   /** Sparkling Hydrobucks coin cascade for shop purchases. */
   playPurchase(): void;
   /** Releases event listeners and closes the AudioContext cleanly. */
@@ -81,20 +88,39 @@ interface NoiseSpec {
 
 const MIN_EXP = 0.0001;
 const MASTER_VOLUME = 0.78;
+const KO_BEAT_SECONDS = 0.8;
 
 const THROTTLE_WINDOWS_SEC: Record<string, number> = {
   weapon_attack: 0.035,
   hit: 0.032,
   explosion: 0.04,
   dash: 0.035,
+  ui_click: 0.065,
+  denied: 0.08,
+  unmute: 0.12,
 };
 
 function getAudioContextCtor(): AudioContextCtor | null {
-  const g = globalThis as unknown as {
-    AudioContext?: AudioContextCtor;
-    webkitAudioContext?: AudioContextCtor;
-  };
-  return g.AudioContext ?? g.webkitAudioContext ?? null;
+  try {
+    const g = globalThis as unknown as {
+      AudioContext?: AudioContextCtor;
+      webkitAudioContext?: AudioContextCtor;
+    };
+    return g.AudioContext ?? g.webkitAudioContext ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function isUserActivationBlocked(): boolean {
+  try {
+    if (typeof navigator === 'undefined') return false;
+    const ua = (navigator as unknown as { userActivation?: { hasBeenActive?: boolean } })
+      .userActivation;
+    return Boolean(ua && ua.hasBeenActive === false);
+  } catch {
+    return false;
+  }
 }
 
 function clampExp(value: number): number {
@@ -260,7 +286,9 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
   let rumbleNoise: AudioBuffer | null = null;
   let muted = false;
   let listenersAttached = false;
+  let hasUserGesture = !autoAttachUnlockListeners;
   let disposed = false;
+  let lastKoAt = -Infinity;
   const lastPlayedAt = new Map<string, number>();
 
   const detachUnlockListeners = (): void => {
@@ -268,10 +296,12 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     window.removeEventListener('pointerdown', handleFirstInteraction);
     window.removeEventListener('keydown', handleFirstInteraction);
     window.removeEventListener('touchstart', handleFirstInteraction);
+    window.removeEventListener('click', handleFirstInteraction);
     listenersAttached = false;
   };
 
   const handleFirstInteraction = (): void => {
+    hasUserGesture = true;
     unlock();
     if (ctx && ctx.state === 'running') {
       detachUnlockListeners();
@@ -284,18 +314,28 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     window.addEventListener('pointerdown', handleFirstInteraction, { passive: true });
     window.addEventListener('keydown', handleFirstInteraction, { passive: true });
     window.addEventListener('touchstart', handleFirstInteraction, { passive: true });
+    window.addEventListener('click', handleFirstInteraction, { passive: true });
     listenersAttached = true;
   };
 
-  const ensureContext = (): { ctx: AudioContext; bus: AudioNode } | null => {
+  const ensureContext = (allowBeforeGesture = false): { ctx: AudioContext; bus: AudioNode } | null => {
     if (disposed) return null;
 
     if (!ctx) {
+      // Avoid headless/autoplay Chromium console warnings when audio is triggered before any gesture
+      if (!allowBeforeGesture && !hasUserGesture && isUserActivationBlocked()) {
+        return null;
+      }
+
       const Ctor = getAudioContextCtor();
       if (!Ctor) return null;
 
       try {
         ctx = new Ctor();
+        if (!ctx || typeof ctx.createGain !== 'function') {
+          ctx = null;
+          return null;
+        }
         masterGain = ctx.createGain();
         setParamValue(masterGain.gain, muted ? 0 : MASTER_VOLUME, ctx.currentTime);
 
@@ -329,7 +369,7 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
         const res = ctx.resume();
         if (res && typeof res.catch === 'function') {
           res.catch(() => {
-            /* ignore autoplay rejection until gesture */
+            /* ignore autoplay rejection in headless/locked environments */
           });
         }
       } catch {
@@ -372,13 +412,41 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
 
   const unlock = (): void => {
     if (disposed) return;
-    const ready = ensureContext();
+    hasUserGesture = true;
+    const ready = ensureContext(true);
     if (ready && ready.ctx.state === 'running') {
       detachUnlockListeners();
     }
   };
 
+  const playUnmuteChime = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      // Warm two-note koto/bell confirmation chime (E5 -> B5)
+      [659.25, 987.77].forEach((freq, idx) => {
+        const t = now + idx * 0.065;
+        playTone(audioCtx, bus, {
+          type: 'sine',
+          startFreq: freq,
+          endFreq: freq * 1.005,
+          startTime: t,
+          duration: 0.22 - idx * 0.02,
+          peakGain: 0.16,
+          attack: 0.004,
+        });
+        playTone(audioCtx, bus, {
+          type: 'triangle',
+          startFreq: freq * 2,
+          startTime: t,
+          duration: 0.1,
+          peakGain: 0.045,
+          attack: 0.003,
+        });
+      });
+    }, 'unmute');
+  };
+
   const setMuted = (nextMuted: boolean): void => {
+    const wasMuted = muted;
     muted = Boolean(nextMuted);
     if (ctx && masterGain) {
       const target = muted ? 0 : MASTER_VOLUME;
@@ -387,6 +455,10 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
       } else {
         setParamValue(masterGain.gain, target, ctx.currentTime);
       }
+    }
+    // Play a pleasant confirmation chime when transitioning from muted -> unmuted
+    if (wasMuted && !muted) {
+      playUnmuteChime();
     }
   };
 
@@ -502,6 +574,57 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
         startFreq: 2400,
         endFreq: 900,
         q: 1.2,
+      });
+    });
+  };
+
+  const playCountdownTick = (step: number): void => {
+    withAudio((audioCtx, bus, now) => {
+      if (step <= 0) {
+        // Climactic "GO!" / "FIGHT!" — crisp taiko slam + bronze gong + bright brass chord
+        playTaikoHit(audioCtx, bus, now, 1.0);
+        playBronzeGong(audioCtx, bus, now, [220, 329.63, 440, 659.25], 1.05, 0.15);
+        [293.66, 440].forEach((freq, i) => {
+          playTone(audioCtx, bus, {
+            type: 'sawtooth',
+            startFreq: freq,
+            endFreq: freq * 1.005,
+            startTime: now,
+            duration: 0.65,
+            peakGain: i === 0 ? 0.16 : 0.12,
+            attack: 0.018,
+            filterType: 'lowpass',
+            filterStartFreq: 600,
+            filterEndFreq: 2600,
+            filterQ: 1.2,
+          });
+        });
+        return;
+      }
+
+      // Rising 3 -> 2 -> 1 tense samurai hyoshigi clack + taiko pulse
+      const clampedStep = Math.max(1, Math.min(3, Math.round(step)));
+      const pitchLift = 1 + (3 - clampedStep) * 0.14;
+      playTaikoHit(audioCtx, bus, now, 0.52 + (3 - clampedStep) * 0.12);
+
+      // Hyoshigi hardwood clack
+      playTone(audioCtx, bus, {
+        type: 'triangle',
+        startFreq: 760 * pitchLift,
+        endFreq: 520 * pitchLift,
+        startTime: now,
+        duration: 0.09,
+        peakGain: 0.2,
+        attack: 0.002,
+      });
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 1520 * pitchLift,
+        endFreq: 1180 * pitchLift,
+        startTime: now,
+        duration: 0.065,
+        peakGain: 0.1,
+        attack: 0.002,
       });
     });
   };
@@ -1338,12 +1461,14 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
 
   const playKO = (): void => {
     withAudio((audioCtx, bus, now) => {
+      lastKoAt = now;
+
       // Crisp mallet/impact strike transient
       playNoise(audioCtx, bus, {
         buffer: whiteNoise,
         startTime: now,
-        duration: 0.045,
-        peakGain: 0.3,
+        duration: 0.05,
+        peakGain: 0.32,
         attack: 0.001,
         filterType: 'bandpass',
         startFreq: 2200,
@@ -1351,26 +1476,39 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
         q: 1.6,
       });
 
-      // Massive sub impact
+      // Dramatic 0.8s hit-stop / slow-mo sub-bass dive
       playTone(audioCtx, bus, {
         type: 'sine',
-        startFreq: 98,
-        endFreq: 28,
+        startFreq: 115,
+        endFreq: 24,
         startTime: now,
-        duration: 0.54,
-        peakGain: 0.52,
+        duration: 0.72,
+        peakGain: 0.56,
         attack: 0.004,
       });
 
+      // Slow-mo time-dilation downward filter sweep
+      playNoise(audioCtx, bus, {
+        buffer: rumbleNoise ?? whiteNoise,
+        startTime: now + 0.02,
+        duration: 0.75,
+        peakGain: 0.28,
+        attack: 0.015,
+        filterType: 'lowpass',
+        startFreq: 1600,
+        endFreq: 110,
+        q: 1.4,
+      });
+
       // Deep cast-bronze dojo gong partials with detuned beating shimmer
-      playBronzeGong(audioCtx, bus, now, [110, 165, 233.08, 349.23, 493.88], 1.5, 0.19);
+      playBronzeGong(audioCtx, bus, now + 0.03, [110, 165, 233.08, 349.23, 493.88], 1.55, 0.19);
 
       // Bronze crash shimmer
       playNoise(audioCtx, bus, {
         buffer: whiteNoise,
-        startTime: now + 0.005,
+        startTime: now + 0.03,
         duration: 0.88,
-        peakGain: 0.2,
+        peakGain: 0.18,
         attack: 0.008,
         filterType: 'bandpass',
         startFreq: 1650,
@@ -1382,10 +1520,13 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
 
   const playVictory = (): void => {
     withAudio((audioCtx, bus, now) => {
+      // Respect the 0.8s KO hit-stop/slow-mo impact beat before launching the Victory fanfare
+      const startAt = Math.max(now, lastKoAt + KO_BEAT_SECONDS);
+
       // Heroic Japanese Yo-scale pentatonic ascent (D4 -> E4 -> A4 -> B4 -> D5)
       const notes = [293.66, 329.63, 440.0, 493.88, 587.33];
       notes.forEach((freq, idx) => {
-        const t = now + idx * 0.11;
+        const t = startAt + idx * 0.11;
         const isFinal = idx === notes.length - 1;
         const dur = isFinal ? 0.95 : 0.22;
 
@@ -1414,7 +1555,7 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
       });
 
       // Celebratory taiko punctuation + bronze shimmer on final D5 chord
-      const finalTime = now + 0.44;
+      const finalTime = startAt + 0.44;
       playTaikoHit(audioCtx, bus, finalTime, 0.85);
       playTone(audioCtx, bus, {
         type: 'sine',
@@ -1441,10 +1582,13 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
 
   const playDefeat = (): void => {
     withAudio((audioCtx, bus, now) => {
+      // Respect the 0.8s KO hit-stop/slow-mo impact beat before launching the Defeat cadence
+      const startAt = Math.max(now, lastKoAt + KO_BEAT_SECONDS);
+
       // Somber descending cadence (A4 -> F4 -> E4 -> D4 -> A3)
       const notes = [440.0, 349.23, 329.63, 293.66, 220.0];
       notes.forEach((freq, idx) => {
-        const t = now + idx * 0.15;
+        const t = startAt + idx * 0.15;
         const isFinal = idx === notes.length - 1;
         playTone(audioCtx, bus, {
           type: 'triangle',
@@ -1461,7 +1605,7 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
       });
 
       // True inharmonic cast-bronze gong tail + dark filtered wash
-      const gongTime = now + 0.6;
+      const gongTime = startAt + 0.6;
       playBronzeGong(audioCtx, bus, gongTime, [110, 162, 229, 341], 1.15, 0.14);
       playNoise(audioCtx, bus, {
         buffer: rumbleNoise ?? whiteNoise,
@@ -1498,7 +1642,49 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
         filterType: 'highpass',
         startFreq: 2400 * j,
       });
-    });
+    }, 'ui_click');
+  };
+
+  const playDenied = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      const j = pitchJitter(0.03);
+      // Clear, non-harsh muted wooden double-thud (unaffordable shop / invalid potion / out-of-range special)
+      playTone(audioCtx, bus, {
+        type: 'triangle',
+        startFreq: 175 * j,
+        endFreq: 112 * j,
+        startTime: now,
+        duration: 0.075,
+        peakGain: 0.24,
+        attack: 0.003,
+        filterType: 'lowpass',
+        filterStartFreq: 520,
+        filterEndFreq: 220,
+      });
+      playTone(audioCtx, bus, {
+        type: 'triangle',
+        startFreq: 132 * j,
+        endFreq: 86 * j,
+        startTime: now + 0.07,
+        duration: 0.095,
+        peakGain: 0.22,
+        attack: 0.003,
+        filterType: 'lowpass',
+        filterStartFreq: 420,
+        filterEndFreq: 170,
+      });
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now,
+        duration: 0.035,
+        peakGain: 0.08,
+        attack: 0.002,
+        filterType: 'bandpass',
+        startFreq: 480,
+        endFreq: 240,
+        q: 1.5,
+      });
+    }, 'denied');
   };
 
   const playPurchase = (): void => {
@@ -1533,6 +1719,7 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     disposed = true;
     detachUnlockListeners();
     lastPlayedAt.clear();
+    lastKoAt = -Infinity;
     if (ctx && typeof ctx.close === 'function') {
       try {
         const res = ctx.close();
@@ -1559,6 +1746,7 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     setMuted,
     isMuted,
     playBattleStart,
+    playCountdownTick,
     playWeaponAttack,
     playDash,
     playHit,
@@ -1571,6 +1759,8 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     playVictory,
     playDefeat,
     playUiClick,
+    playUnmuteChime,
+    playDenied,
     playPurchase,
     dispose,
   };

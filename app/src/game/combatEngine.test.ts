@@ -148,22 +148,23 @@ describe('Blood and Guts Catalog & Rules', () => {
 });
 
 describe('Combat Engine Simulation', () => {
-  it('emits "Blood and Guts, Go!" on battle start and transitions intro -> fighting', () => {
+  it('emits 3-2-1 countdown ticks and "Blood and Guts, Go!" on battle start and transitions intro -> fighting', () => {
     const profiles = createDefaultProfiles();
     const match = createMatch({ mode: '1v1', profile: profiles.normal, rng: makeSeededRng(1) });
     expect(match.phase).toBe('intro');
 
-    const startEvents = stepMatch(match, IDLE_INPUT, 0.05, makeSeededRng(1));
-    expect(startEvents.some((e) => e.type === 'battle_start' && e.message === BATTLE_START_CALLOUT)).toBe(true);
-
-    // Advance past intro duration
-    for (let i = 0; i < 40; i += 1) {
-      stepMatch(match, IDLE_INPUT, 0.05, makeSeededRng(1));
+    const introEvents: CombatEvent[] = [];
+    for (let i = 0; i < 45; i += 1) {
+      introEvents.push(...stepMatch(match, IDLE_INPUT, 0.05, makeSeededRng(1)));
     }
+    expect(introEvents.some((e) => e.type === 'countdown_tick' && e.value === 3)).toBe(true);
+    expect(introEvents.some((e) => e.type === 'countdown_tick' && e.value === 2)).toBe(true);
+    expect(introEvents.some((e) => e.type === 'countdown_tick' && e.value === 1)).toBe(true);
+    expect(introEvents.some((e) => e.type === 'battle_start' && e.message === BATTLE_START_CALLOUT)).toBe(true);
     expect(match.phase).toBe('fighting');
   });
 
-  it('decrements exact hit-based HP and emits "<WEAPON NAME> KO!" when a fighter reaches 0 hits', () => {
+  it('decrements exact hit-based HP, applies hitstop/knockback, enters 0.85s KO slow-mo beat, and emits "<WEAPON NAME> KO!"', () => {
     const profiles = createDefaultProfiles();
     const match = createMatch({ mode: '1v1', profile: profiles.normal, rng: makeSeededRng(2) });
     match.phase = 'fighting';
@@ -182,9 +183,12 @@ describe('Combat Engine Simulation', () => {
     enemy.specialCooldown = 99;
     enemy.attackCooldown = 99;
 
-    const allEvents = [];
+    const allEvents: CombatEvent[] = [];
     for (let strike = 0; strike < 5; strike += 1) {
+      match.hitstopTimer = 0;
       player.attackCooldown = 0;
+      player.x = 0;
+      player.z = 0;
       enemy.x = 0;
       enemy.z = -1.8;
       const evs = stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(2));
@@ -198,6 +202,11 @@ describe('Combat Engine Simulation', () => {
     expect(koEvent).toBeDefined();
     if (koEvent && koEvent.type === 'ko') {
       expect(koEvent.message).toBe(`${enemy.displayName.toUpperCase()} KO!`);
+    }
+    // Enters 0.85s dramatic KO slow-mo beat first
+    expect(match.phase).toBe('ko_finish');
+    for (let i = 0; i < 20; i += 1) {
+      stepMatch(match, IDLE_INPUT, 0.05, makeSeededRng(2));
     }
     expect(match.phase).toBe('ended');
     expect(match.outcome).toBe('victory');
@@ -227,6 +236,17 @@ describe('Combat Engine Simulation', () => {
     const drinkEvents: CombatEvent[] = [];
     const drank = triggerDrinkPotion(player, 'flame_resistance_potion', drinkEvents);
     expect(drank).toBe(true);
+    expect(player.potions.flame_resistance_potion).toBe(1);
+
+    // Duplicate press while shield is already armed should NOT burn a second potion
+    const dupEvents: CombatEvent[] = [];
+    const drankAgain = triggerDrinkPotion(player, 'flame_resistance_potion', dupEvents);
+    expect(drankAgain).toBe(false);
+    expect(player.potions.flame_resistance_potion).toBe(1);
+    expect(dupEvents.some((e) => e.type === 'action_feedback' && e.kind === 'potion_already_active')).toBe(true);
+
+    // Set specialCooldown to 6s so we verify the -3s perfect-counter refund
+    player.specialCooldown = 6;
 
     // Step through the 1.5s telegraph window
     const resolveEvents: CombatEvent[] = [];
@@ -235,8 +255,9 @@ describe('Combat Engine Simulation', () => {
       resolveEvents.push(...stepMatch(match, IDLE_INPUT, 0.05, makeSeededRng(3)));
     }
 
-    // Player took 0 damage and emitted special_countered!
+    // Player took 0 damage, got -3s Special CD refund, and emitted special_countered!
     expect(player.hitsRemaining).toBe(5);
+    expect(player.specialCooldown).toBeLessThan(2.0);
     expect(
       resolveEvents.some(
         (e) =>
@@ -300,6 +321,27 @@ describe('Combat Engine Simulation', () => {
       const duelNames = duel.fighters.map((f) => f.displayName);
       expect(new Set(duelNames).size).toBe(2);
     }
+  });
+
+  it('scales co-op enemy/boss HP when Acer is an ally, prices potions at 20 HB, and omits redundant +HB for Creator profile', () => {
+    const profiles = createDefaultProfiles();
+    expect(POTIONS.flame_resistance_potion.price).toBe(20);
+    expect(POTIONS.water_bottle.price).toBe(20);
+    expect(POTIONS.gold_resistance_potion.price).toBe(20);
+
+    const coopBoss = createMatch({
+      mode: 'shadow_king',
+      profile: profiles.normal,
+      allyAcer: true,
+      rng: makeSeededRng(9),
+    });
+    const boss = coopBoss.fighters.find((f) => f.isBoss)!;
+    expect(boss.maxHits).toBe(20); // 15 base + 5 co-op bonus
+
+    const creatorPrize = generateVictoryPrize('1v1', profiles.acer_creator, undefined, makeSeededRng(9));
+    expect(creatorPrize.hydrobucks).toBe(0);
+    expect(creatorPrize.isCreatorProfile).toBe(true);
+    expect(Object.keys(creatorPrize.potions)).toHaveLength(0);
   });
 });
 

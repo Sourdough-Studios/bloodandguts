@@ -5,12 +5,15 @@ export const ARENA_TERRAIN_RADIUS = 90;
 export const GRASS_TUFT_COUNT = 820;
 export const MOTE_COUNT = 120;
 
+export type ArenaAtmosphere = 'day' | 'shadow_king';
+
 export interface GrasslandsArena {
   group: THREE.Group;
   combatRadius: number;
   terrainRadius: number;
   grassTufts: THREE.InstancedMesh;
   motes: THREE.InstancedMesh;
+  setAtmosphere: (mode: ArenaAtmosphere) => void;
   update: (elapsedSeconds: number, dt?: number) => void;
   setWireframe: (enabled: boolean) => void;
   dispose: () => void;
@@ -186,7 +189,11 @@ function createWeatheredStoneTextures(
   return { map, bumpMap };
 }
 
-function createSkyDomeTexture(width = 128, height = 256): THREE.CanvasTexture | null {
+function createSkyDomeTexture(
+  mode: ArenaAtmosphere = 'day',
+  width = 128,
+  height = 256
+): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -195,12 +202,22 @@ function createSkyDomeTexture(width = 128, height = 256): THREE.CanvasTexture | 
   if (!ctx) return null;
 
   const grad = ctx.createLinearGradient(0, 0, 0, height);
-  grad.addColorStop(0.0, '#1f64b5');
-  grad.addColorStop(0.32, '#4ea3e0');
-  grad.addColorStop(0.5, '#bce3f5');
-  grad.addColorStop(0.58, '#ffe9b8');
-  grad.addColorStop(0.75, '#6b9459');
-  grad.addColorStop(1.0, '#3e6132');
+  if (mode === 'shadow_king') {
+    // Moody crimson-violet dusk sky for Shadow King boss fights
+    grad.addColorStop(0.0, '#12081c');
+    grad.addColorStop(0.3, '#2e102c');
+    grad.addColorStop(0.5, '#7a1c2e');
+    grad.addColorStop(0.58, '#c93828');
+    grad.addColorStop(0.75, '#3b1e24');
+    grad.addColorStop(1.0, '#1c0f14');
+  } else {
+    grad.addColorStop(0.0, '#1f64b5');
+    grad.addColorStop(0.32, '#4ea3e0');
+    grad.addColorStop(0.5, '#bce3f5');
+    grad.addColorStop(0.58, '#ffe9b8');
+    grad.addColorStop(0.75, '#6b9459');
+    grad.addColorStop(1.0, '#3e6132');
+  }
 
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, width, height);
@@ -890,14 +907,16 @@ export function createGrasslandsArena(): GrasslandsArena {
     group.add(peak);
   }
 
-  // --- 5. WARM SUNLIT SKY DOME & SOFT RADIAL-GRADIENT GLOW SUN ---
-  const skyTex = createSkyDomeTexture();
-  if (skyTex) textures.push(skyTex);
+  // --- 5. WARM SUNLIT SKY DOME & MOODY SHADOW KING DUSK SKY + SOFT RADIAL SUN ---
+  const daySkyTex = createSkyDomeTexture('day');
+  if (daySkyTex) textures.push(daySkyTex);
+  const duskSkyTex = createSkyDomeTexture('shadow_king');
+  if (duskSkyTex) textures.push(duskSkyTex);
 
   const skyMat = trackMat(
     new THREE.MeshBasicMaterial({
-      map: skyTex,
-      color: skyTex ? 0xffffff : 0x87ceeb,
+      map: daySkyTex,
+      color: daySkyTex ? 0xffffff : 0x87ceeb,
       side: THREE.BackSide,
       depthWrite: false,
     })
@@ -1000,12 +1019,31 @@ export function createGrasslandsArena(): GrasslandsArena {
 
   update(0);
 
+  function setAtmosphere(mode: ArenaAtmosphere): void {
+    if (mode === 'shadow_king') {
+      skyMat.map = duskSkyTex;
+      skyMat.color.setHex(duskSkyTex ? 0xffffff : 0x5c1828);
+      skyMat.needsUpdate = true;
+      sunMat.color.setHex(0xff3b4a);
+      groundMat.color.setHex(0x8c7884);
+      moteMat.color.setHex(0xff5a6e);
+    } else {
+      skyMat.map = daySkyTex;
+      skyMat.color.setHex(daySkyTex ? 0xffffff : 0x87ceeb);
+      skyMat.needsUpdate = true;
+      sunMat.color.setHex(0xfff5c0);
+      groundMat.color.setHex(0xffffff);
+      moteMat.color.setHex(0xffb8d0);
+    }
+  }
+
   return {
     group,
     combatRadius: ARENA_COMBAT_RADIUS,
     terrainRadius: ARENA_TERRAIN_RADIUS,
     grassTufts,
     motes,
+    setAtmosphere,
     update,
     setWireframe(enabled: boolean) {
       for (const mat of materials) {

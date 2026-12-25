@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Check,
   Coins,
@@ -29,6 +29,20 @@ export interface ArmoryShopModalProps {
 
 type ArmoryTab = 'armor' | 'weapons' | 'specials' | 'potions';
 
+const FOCUS_RING =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-1 focus-visible:ring-offset-[#0c090a]';
+
+function getPotionIcon(potionId: PotionId) {
+  switch (potionId) {
+    case 'flame_resistance_potion':
+      return <Flame className="h-4 w-4 shrink-0 text-black" aria-hidden="true" />;
+    case 'water_bottle':
+      return <Droplets className="h-4 w-4 shrink-0 text-black" aria-hidden="true" />;
+    case 'gold_resistance_potion':
+      return <Shield className="h-4 w-4 shrink-0 text-black" aria-hidden="true" />;
+  }
+}
+
 export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => {
   const [activeTab, setActiveTab] = useState<ArmoryTab>('armor');
   const [feedback, setFeedback] = useState<{ text: string; ok: boolean } | null>(null);
@@ -54,6 +68,10 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
     if (!muted) soundEngine.playPurchase();
   };
 
+  const playDenied = () => {
+    if (!muted) soundEngine.playDenied();
+  };
+
   const showFeedback = (text: string, ok: boolean) => {
     setFeedback({ text, ok });
   };
@@ -67,13 +85,26 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
     }
   };
 
+  // Bind Escape key to close Armory cleanly
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (onClose) onClose();
+        else closeArmory();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [closeArmory, onClose]);
+
   const handleBuyArmor = (tierId: TierId, name: string) => {
     const res = buyArmor(tierId);
     if (res.ok) {
       playBuy();
       showFeedback(`Unlocked & equipped ${name} Armor!`, true);
     } else {
-      playClick();
+      playDenied();
       showFeedback(res.reason ?? 'Cannot purchase armor.', false);
     }
   };
@@ -84,7 +115,7 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
       playBuy();
       showFeedback(`Unlocked & equipped ${name}! Your fighter name is now ${name}.`, true);
     } else {
-      playClick();
+      playDenied();
       showFeedback(res.reason ?? 'Cannot purchase weapon.', false);
     }
   };
@@ -95,7 +126,7 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
       playBuy();
       showFeedback(`Purchased +1 ${name}!`, true);
     } else {
-      playClick();
+      playDenied();
       showFeedback(res.reason ?? 'Cannot purchase potion.', false);
     }
   };
@@ -125,7 +156,7 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-[#090607]/85 p-2 sm:p-4"
+      className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-[#090607]/85 p-2 sm:p-4 lg:justify-end lg:bg-transparent"
       style={{
         paddingTop: 'max(0.75rem, var(--sat))',
         paddingBottom: 'max(0.75rem, var(--sab))',
@@ -136,10 +167,20 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
       aria-modal="true"
       aria-label="Armory and Shop"
     >
-      <div className="iron-panel flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-amber-400/30">
-        {/* Header */}
+      {/* Desktop / iPad Landscape Split-Screen Live 3D Samurai Preview Badge (left side stays open over WebGL!) */}
+      <div className="pointer-events-none fixed bottom-4 left-4 hidden max-w-[320px] rounded-xl border border-amber-400/35 bg-[#120d0f]/92 px-3.5 py-2 text-xs text-[#f5efe6] lg:block xl:max-w-[380px]">
+        <div className="text-[10px] font-black uppercase tracking-[0.16em] text-amber-300">
+          Live 3D Preview
+        </div>
+        <div className="mt-0.5 font-extrabold">
+          Equip any Armor or Weapon to preview live on your Samurai!
+        </div>
+      </div>
+
+      <div className="iron-panel pointer-events-auto flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-amber-400/35 lg:max-w-[580px] xl:max-w-[700px]">
+        {/* Header — Single X Close Button Always Pinned Top-Right on Title Row */}
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#140e11] px-4 py-3">
-          <div className="min-w-0">
+          <div className="order-1 min-w-0 flex-1">
             <h2 className="text-lg font-black uppercase tracking-[0.14em] text-[#f5efe6] sm:text-xl">
               Armory &amp; Shop
             </h2>
@@ -148,7 +189,7 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="order-3 flex w-full items-center gap-2 sm:order-2 sm:w-auto">
             <div className="flex min-h-[44px] items-center gap-1.5 rounded-xl border border-amber-400/35 bg-[#1e1610] px-3 text-sm font-black text-amber-300">
               <Coins className="h-4 w-4 text-amber-400" />
               <span>
@@ -156,34 +197,39 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
               </span>
               <span className="text-[11px] font-bold uppercase text-amber-200/80">Hydrobucks</span>
             </div>
-
-            <button
-              type="button"
-              onClick={handleClose}
-              aria-label="Close Armory and Shop"
-              className="flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-xl border border-white/15 bg-[#20181b] text-[#f5efe6] transition-colors hover:border-red-400 hover:text-red-300"
-            >
-              <X className="h-5 w-5" />
-            </button>
           </div>
+
+          <button
+            type="button"
+            onClick={handleClose}
+            aria-label="Close Armory and Shop"
+            className={`order-2 flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/15 bg-[#20181b] text-[#f5efe6] transition-colors hover:border-red-400 hover:text-red-300 sm:order-3 ${FOCUS_RING}`}
+          >
+            <X className="h-5 w-5" />
+          </button>
         </div>
 
-        {/* Tabs */}
-        <div className="grid shrink-0 grid-cols-2 gap-1.5 border-b border-white/10 bg-[#110c0e] px-3 py-2 sm:flex sm:flex-row sm:overflow-x-auto">
+        {/* Tabs — Active Tab Unmistakably Highlighted, Inactive Neutral */}
+        <div
+          className="grid shrink-0 grid-cols-2 gap-1.5 border-b border-white/10 bg-[#110c0e] px-3 py-2 sm:grid-cols-4 xl:flex xl:flex-row"
+          role="tablist"
+          aria-label="Armory categories"
+        >
           {tabs.map((tab) => {
             const active = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
                 type="button"
+                role="tab"
                 onClick={() => {
                   playClick();
                   setActiveTab(tab.id);
                 }}
                 aria-selected={active}
-                className={`flex min-h-[44px] min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs font-extrabold uppercase tracking-wide transition-colors sm:shrink-0 sm:px-3.5 sm:text-sm sm:tracking-wider ${
+                className={`flex min-h-[44px] min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-2 text-xs font-extrabold uppercase tracking-wide transition-colors xl:shrink-0 xl:px-3.5 xl:text-sm xl:tracking-wider ${FOCUS_RING} ${
                   active
-                    ? 'border-amber-400/80 bg-gradient-to-b from-red-700 to-red-900 text-white'
+                    ? 'border-amber-400 bg-gradient-to-b from-red-700 to-red-900 text-white shadow'
                     : 'border-white/10 bg-[#1a1316] text-[#c7bdb3] hover:border-white/25 hover:text-white'
                 }`}
               >
@@ -191,14 +237,18 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                 <span className="truncate">
                   {tab.id === 'potions' ? (
                     <>
-                      <span className="sm:hidden">Potions</span>
-                      <span className="hidden sm:inline">{tab.label}</span>
+                      <span className="xl:hidden">Potions</span>
+                      <span className="hidden xl:inline">{tab.label}</span>
                     </>
                   ) : (
                     tab.label
                   )}
                 </span>
-                <span className="shrink-0 rounded-md bg-black/40 px-1.5 py-0.5 text-[10px]">
+                <span
+                  className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] ${
+                    active ? 'bg-amber-400/25 text-amber-200' : 'bg-black/40 text-[#a89f96]'
+                  }`}
+                >
                   {tab.count}
                 </span>
               </button>
@@ -209,7 +259,7 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
         {/* Feedback Strip */}
         {feedback && (
           <div
-            className={`flex items-center justify-between gap-2 border-b px-4 py-2 text-xs font-bold ${
+            className={`flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2 text-xs font-bold ${
               feedback.ok
                 ? 'border-emerald-500/30 bg-emerald-950/90 text-emerald-200'
                 : 'border-red-500/30 bg-red-950/90 text-red-200'
@@ -226,232 +276,290 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
           </div>
         )}
 
-        {/* Content Scroll Area */}
-        <div className="flex-1 overflow-y-auto p-3 sm:p-4">
+        {/* Content Scroll Area — Native 1-Finger iOS/iPadOS Touch Scrolling */}
+        <div
+          className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain p-3 sm:p-4"
+          style={{ touchAction: 'pan-y', WebkitOverflowScrolling: 'touch' }}
+        >
           {/* ARMOR TAB */}
           {activeTab === 'armor' && (
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-              {TIER_LIST.map((tier) => {
-                const unlocked = profile.unlockedArmors.includes(tier.id);
-                const equipped = profile.equippedArmor === tier.id;
-                const canAfford = profile.infiniteHydrobucks || profile.hydrobucks >= tier.price;
+            <div className="space-y-2.5">
+              <div className="rounded-xl border border-white/10 bg-[#140f12] px-3 py-2 text-[11px] text-[#c7bdb3]">
+                <strong className="text-amber-300">Legend:</strong> Rarer tiers grant faster
+                movement &amp; shorter cooldowns ·{' '}
+                <span className="font-bold text-amber-300">* Win Only</span> = Unlock by winning
+                Tournament or Shadow King battles.
+              </div>
 
-                return (
-                  <div
-                    key={tier.id}
-                    className={`flex flex-col justify-between rounded-xl border p-3 transition-colors ${
-                      equipped
-                        ? 'border-amber-400 bg-[#251a14]'
-                        : 'border-white/10 bg-[#161114]'
-                    }`}
-                  >
-                    <div>
-                      {/* Color Swatch Strip */}
-                      <div
-                        className="mb-2.5 h-3 w-full rounded-full border border-white/20"
-                        style={{
-                          background: `linear-gradient(90deg, ${tier.material.primaryHex} 0%, ${tier.material.accentHex} 60%, ${tier.material.emissiveHex} 100%)`,
-                        }}
-                      />
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="text-[10px] font-bold uppercase tracking-widest text-[#a89f96]">
-                            Tier #{tier.rank}
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {TIER_LIST.map((tier) => {
+                  const unlocked = profile.unlockedArmors.includes(tier.id);
+                  const equipped = profile.equippedArmor === tier.id;
+                  const canAfford = profile.infiniteHydrobucks || profile.hydrobucks >= tier.price;
+                  const deficit = Math.max(0, tier.price - profile.hydrobucks);
+
+                  return (
+                    <div
+                      key={tier.id}
+                      className={`flex flex-col justify-between rounded-xl border p-3 transition-colors ${
+                        equipped
+                          ? 'border-amber-400 bg-[#251a14]'
+                          : 'border-white/10 bg-[#161114]'
+                      }`}
+                    >
+                      <div>
+                        {/* Color Swatch Strip */}
+                        <div
+                          className="mb-2.5 h-3 w-full rounded-full border border-white/20"
+                          style={{
+                            background: `linear-gradient(90deg, ${tier.material.primaryHex} 0%, ${tier.material.accentHex} 60%, ${tier.material.emissiveHex} 100%)`,
+                          }}
+                        />
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="text-[10px] font-bold uppercase tracking-widest text-[#a89f96]">
+                              Tier #{tier.rank}
+                            </div>
+                            <h3 className="flex items-center gap-1.5 text-sm font-black text-white">
+                              {tier.id === 'golden_crown' && (
+                                <Crown className="h-4 w-4 text-amber-400" />
+                              )}
+                              {tier.name}
+                            </h3>
                           </div>
-                          <h3 className="flex items-center gap-1.5 text-sm font-black text-white">
-                            {tier.id === 'golden_crown' && (
-                              <Crown className="h-4 w-4 text-amber-400" />
-                            )}
-                            {tier.name}
-                          </h3>
+
+                          {tier.starter && (
+                            <span className="rounded-md bg-emerald-900/90 px-2 py-0.5 text-[10px] font-extrabold uppercase text-emerald-200">
+                              Starter
+                            </span>
+                          )}
+                          {tier.winOnly && (
+                            <span className="rounded-md border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 text-[10px] font-extrabold uppercase text-amber-300">
+                              * Win Only
+                            </span>
+                          )}
                         </div>
 
-                        {tier.starter && (
-                          <span className="rounded-md bg-emerald-900/90 px-2 py-0.5 text-[10px] font-extrabold uppercase text-emerald-200">
-                            Starter
-                          </span>
-                        )}
-                        {tier.winOnly && (
-                          <span className="rounded-md bg-amber-500/20 px-2 py-0.5 text-[10px] font-extrabold uppercase text-amber-300 border border-amber-400/50">
-                            * Win Only
-                          </span>
-                        )}
+                        <p className="mt-1.5 text-[11px] text-[#a89f96]">
+                          Speed +{tier.speedBonus.toFixed(2)} · Cooldown{' '}
+                          {Math.round(tier.cooldownScale * 100)}%
+                        </p>
                       </div>
 
-                      <p className="mt-1.5 text-[11px] text-[#a89f96]">
-                        Speed +{tier.speedBonus.toFixed(2)} · Cooldown{' '}
-                        {Math.round(tier.cooldownScale * 100)}%
-                      </p>
+                      <div className="mt-3">
+                        {equipped ? (
+                          <div className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-amber-400/60 bg-amber-500/15 text-xs font-black uppercase text-amber-300">
+                            <Check className="h-4 w-4" />
+                            Equipped
+                          </div>
+                        ) : unlocked ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              playClick();
+                              equipArmor(tier.id);
+                              showFeedback(`Equipped ${tier.name} Armor!`, true);
+                            }}
+                            className={`min-h-[44px] w-full cursor-pointer rounded-lg border border-white/20 bg-[#251d21] text-xs font-extrabold uppercase tracking-wider text-white hover:border-amber-400/60 hover:bg-[#32262c] ${FOCUS_RING}`}
+                          >
+                            Equip
+                          </button>
+                        ) : tier.winOnly ? (
+                          <div className="flex min-h-[44px] flex-col items-center justify-center rounded-lg border border-amber-500/30 bg-[#1c1610] px-2 text-center text-[11px] font-bold text-amber-300/90">
+                            <span className="flex items-center gap-1">
+                              <Lock className="h-3 w-3" />* Win Only
+                            </span>
+                            <span className="text-[9px] text-amber-200/75">
+                              Win Tournament or Shadow King
+                            </span>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={!canAfford}
+                            onClick={() => handleBuyArmor(tier.id, tier.name)}
+                            className={`flex min-h-[44px] w-full flex-col items-center justify-center rounded-lg px-2 text-xs font-black uppercase tracking-wider transition-colors ${FOCUS_RING} ${
+                              canAfford
+                                ? 'crimson-cta cursor-pointer text-white'
+                                : 'cursor-not-allowed border border-white/10 bg-[#1a1518] text-[#9b8f88]'
+                            }`}
+                          >
+                            <span className="flex items-center gap-1">
+                              <Coins className="h-3.5 w-3.5" />
+                              Buy {tier.price.toLocaleString()} HB
+                            </span>
+                            {!canAfford && (
+                              <span className="text-[9px] font-bold text-red-300/90">
+                                Need +{deficit.toLocaleString()} HB
+                              </span>
+                            )}
+                          </button>
+                        )}
+                      </div>
                     </div>
-
-                    <div className="mt-3">
-                      {equipped ? (
-                        <div className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-amber-400/60 bg-amber-500/15 text-xs font-black uppercase text-amber-300">
-                          <Check className="h-4 w-4" />
-                          Equipped
-                        </div>
-                      ) : unlocked ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            playClick();
-                            equipArmor(tier.id);
-                            showFeedback(`Equipped ${tier.name} Armor!`, true);
-                          }}
-                          className="min-h-[44px] w-full cursor-pointer rounded-lg border border-white/20 bg-[#251d21] text-xs font-extrabold uppercase tracking-wider text-white hover:border-amber-400/60 hover:bg-[#32262c]"
-                        >
-                          Equip
-                        </button>
-                      ) : tier.winOnly ? (
-                        <div className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-amber-500/30 bg-[#1c1610] text-xs font-bold text-amber-300/80">
-                          <Lock className="h-3.5 w-3.5" />
-                          * Win in Battle
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={!canAfford}
-                          onClick={() => handleBuyArmor(tier.id, tier.name)}
-                          className={`flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-colors ${
-                            canAfford
-                              ? 'crimson-cta cursor-pointer text-white'
-                              : 'cursor-not-allowed border border-white/10 bg-[#1a1518] text-[#786e68]'
-                          }`}
-                        >
-                          <Coins className="h-3.5 w-3.5" />
-                          Buy {tier.price.toLocaleString()} HB
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
           )}
 
           {/* WEAPONS TAB */}
           {activeTab === 'weapons' && (
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              {WEAPON_LIST.map((weapon) => {
-                const unlocked = profile.unlockedWeapons.includes(weapon.id);
-                const equipped = profile.equippedWeapon === weapon.id;
-                const canAfford = profile.infiniteHydrobucks || profile.hydrobucks >= weapon.price;
+            <div className="space-y-2.5">
+              {/* Availability Lock Legend */}
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-white/10 bg-[#140f12] px-3 py-2 text-[11px] text-[#c7bdb3]">
+                <strong className="text-amber-300">Unlock Key:</strong>
+                <span>
+                  <strong className="text-orange-300">▲ Must Buy</strong> = Shop (Hydrobucks)
+                </span>
+                <span>
+                  <strong className="text-amber-300">* Win Only</strong> = Win Tournament / Shadow
+                  King
+                </span>
+                <span>
+                  <strong className="text-yellow-300">● Creator Only</strong> = Acer (Creator)
+                  Profile
+                </span>
+              </div>
 
-                return (
-                  <div
-                    key={weapon.id}
-                    className={`flex flex-col justify-between rounded-xl border p-3.5 ${
-                      equipped
-                        ? 'border-amber-400 bg-[#251a14]'
-                        : 'border-white/10 bg-[#161114]'
-                    }`}
-                  >
-                    <div>
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div>
-                          <h3 className="text-base font-black uppercase tracking-wide text-white">
-                            {weapon.displayName}
-                          </h3>
-                          <span className="text-[10px] font-bold uppercase tracking-widest text-[#a89f96]">
-                            {weapon.archetype} · Fighter Name: {weapon.displayName}
-                          </span>
-                        </div>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {WEAPON_LIST.map((weapon) => {
+                  const unlocked = profile.unlockedWeapons.includes(weapon.id);
+                  const equipped = profile.equippedWeapon === weapon.id;
+                  const canAfford = profile.infiniteHydrobucks || profile.hydrobucks >= weapon.price;
+                  const deficit = Math.max(0, weapon.price - profile.hydrobucks);
 
-                        {weapon.starter && (
-                          <span className="rounded-md bg-emerald-900/90 px-2 py-0.5 text-[10px] font-extrabold uppercase text-emerald-200">
-                            Starter
-                          </span>
-                        )}
-                        {weapon.mustBuy && (
-                          <span className="rounded-md border border-orange-400/50 bg-orange-950/90 px-2 py-0.5 text-[10px] font-extrabold uppercase text-orange-200">
-                            ▲ Must Buy
-                          </span>
-                        )}
-                        {weapon.winOnly && (
-                          <span className="rounded-md border border-amber-400/50 bg-amber-950/90 px-2 py-0.5 text-[10px] font-extrabold uppercase text-amber-200">
-                            * Win Only
-                          </span>
-                        )}
-                        {weapon.creatorOnly && (
-                          <span className="rounded-md border border-yellow-300/60 bg-yellow-950/90 px-2 py-0.5 text-[10px] font-extrabold uppercase text-yellow-200">
-                            ● Creator Only
-                          </span>
-                        )}
-                      </div>
-
-                      <p className="mt-2 text-xs text-[#c7bdb3]">{weapon.description}</p>
-
-                      <div className="mt-2 flex flex-wrap gap-2 text-[11px] font-bold text-[#a89f96]">
-                        <span>Range: {weapon.range}</span>
-                        <span>·</span>
-                        <span>CD: {weapon.cooldown.toFixed(2)}s</span>
-                        {weapon.aoeRadius > 0 && (
-                          <>
-                            <span>·</span>
-                            <span className="text-orange-300">Blast: {weapon.aoeRadius}</span>
-                          </>
-                        )}
-                        {weapon.projectileCount > 1 && (
-                          <>
-                            <span>·</span>
-                            <span className="text-amber-300">
-                              {weapon.projectileCount}x Stars
+                  return (
+                    <div
+                      key={weapon.id}
+                      className={`flex flex-col justify-between rounded-xl border p-3.5 ${
+                        equipped
+                          ? 'border-amber-400 bg-[#251a14]'
+                          : 'border-white/10 bg-[#161114]'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <h3 className="text-base font-black uppercase tracking-wide text-white">
+                              {weapon.displayName}
+                            </h3>
+                            <span className="text-[10px] font-bold uppercase tracking-widest text-[#a89f96]">
+                              {weapon.archetype} · Fighter Name: {weapon.displayName}
                             </span>
-                          </>
+                          </div>
+
+                          {weapon.starter && (
+                            <span className="rounded-md bg-emerald-900/90 px-2 py-0.5 text-[10px] font-extrabold uppercase text-emerald-200">
+                              Starter
+                            </span>
+                          )}
+                          {weapon.mustBuy && (
+                            <span className="rounded-md border border-orange-400/50 bg-orange-950/90 px-2 py-0.5 text-[10px] font-extrabold uppercase text-orange-200">
+                              ▲ Must Buy
+                            </span>
+                          )}
+                          {weapon.winOnly && (
+                            <span className="rounded-md border border-amber-400/50 bg-amber-950/90 px-2 py-0.5 text-[10px] font-extrabold uppercase text-amber-200">
+                              * Win Only
+                            </span>
+                          )}
+                          {weapon.creatorOnly && (
+                            <span className="rounded-md border border-yellow-300/60 bg-yellow-950/90 px-2 py-0.5 text-[10px] font-extrabold uppercase text-yellow-200">
+                              ● Creator Only
+                            </span>
+                          )}
+                        </div>
+
+                        <p className="mt-2 text-xs text-[#c7bdb3]">{weapon.description}</p>
+
+                        <div className="mt-2 flex flex-wrap gap-2 text-[11px] font-bold text-[#a89f96]">
+                          <span>Range: {weapon.range}</span>
+                          <span>·</span>
+                          <span>CD: {weapon.cooldown.toFixed(2)}s</span>
+                          {weapon.aoeRadius > 0 && (
+                            <>
+                              <span>·</span>
+                              <span className="text-orange-300">Blast: {weapon.aoeRadius}</span>
+                            </>
+                          )}
+                          {weapon.projectileCount > 1 && (
+                            <>
+                              <span>·</span>
+                              <span className="text-amber-300">
+                                {weapon.projectileCount}x Stars
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="mt-3">
+                        {equipped ? (
+                          <div className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-amber-400/60 bg-amber-500/15 text-xs font-black uppercase text-amber-300">
+                            <Check className="h-4 w-4" />
+                            Equipped
+                          </div>
+                        ) : unlocked ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              playClick();
+                              equipWeapon(weapon.id);
+                              showFeedback(
+                                `Equipped ${weapon.displayName}! Your fighter name is now ${weapon.displayName}.`,
+                                true,
+                              );
+                            }}
+                            className={`min-h-[44px] w-full cursor-pointer rounded-lg border border-white/20 bg-[#251d21] text-xs font-extrabold uppercase tracking-wider text-white hover:border-amber-400/60 hover:bg-[#32262c] ${FOCUS_RING}`}
+                          >
+                            Equip
+                          </button>
+                        ) : weapon.creatorOnly ? (
+                          <div className="flex min-h-[44px] flex-col items-center justify-center rounded-lg border border-yellow-500/30 bg-[#1c1810] px-2 text-center text-[11px] font-bold text-yellow-300/90">
+                            <span className="flex items-center gap-1">
+                              <Crown className="h-3.5 w-3.5" />● Creator Exclusive
+                            </span>
+                            <span className="text-[9px] text-yellow-200/75">
+                              Switch to Acer (Creator) Profile on Title
+                            </span>
+                          </div>
+                        ) : weapon.winOnly ? (
+                          <div className="flex min-h-[44px] flex-col items-center justify-center rounded-lg border border-amber-500/30 bg-[#1c1610] px-2 text-center text-[11px] font-bold text-amber-300/90">
+                            <span className="flex items-center gap-1">
+                              <Lock className="h-3.5 w-3.5" />* Win Only
+                            </span>
+                            <span className="text-[9px] text-amber-200/75">
+                              Win Tournament or Shadow King to Unlock
+                            </span>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={!canAfford}
+                            onClick={() => handleBuyWeapon(weapon.id, weapon.displayName)}
+                            className={`flex min-h-[44px] w-full flex-col items-center justify-center rounded-lg px-2 text-xs font-black uppercase tracking-wider ${FOCUS_RING} ${
+                              canAfford
+                                ? 'crimson-cta cursor-pointer text-white'
+                                : 'cursor-not-allowed border border-white/10 bg-[#1a1518] text-[#9b8f88]'
+                            }`}
+                          >
+                            <span className="flex items-center gap-1">
+                              <Coins className="h-3.5 w-3.5" />
+                              Buy {weapon.price.toLocaleString()} HB
+                            </span>
+                            {!canAfford && (
+                              <span className="text-[9px] font-bold text-red-300/90">
+                                Need +{deficit.toLocaleString()} HB
+                              </span>
+                            )}
+                          </button>
                         )}
                       </div>
                     </div>
-
-                    <div className="mt-3">
-                      {equipped ? (
-                        <div className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-amber-400/60 bg-amber-500/15 text-xs font-black uppercase text-amber-300">
-                          <Check className="h-4 w-4" />
-                          Equipped
-                        </div>
-                      ) : unlocked ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            playClick();
-                            equipWeapon(weapon.id);
-                            showFeedback(
-                              `Equipped ${weapon.displayName}! Your fighter name is now ${weapon.displayName}.`,
-                              true,
-                            );
-                          }}
-                          className="min-h-[44px] w-full cursor-pointer rounded-lg border border-white/20 bg-[#251d21] text-xs font-extrabold uppercase tracking-wider text-white hover:border-amber-400/60 hover:bg-[#32262c]"
-                        >
-                          Equip
-                        </button>
-                      ) : weapon.creatorOnly ? (
-                        <div className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-yellow-500/30 bg-[#1c1810] text-xs font-bold text-yellow-300/85">
-                          <Crown className="h-3.5 w-3.5" />
-                          ● Creator (Acer) Exclusive
-                        </div>
-                      ) : weapon.winOnly ? (
-                        <div className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-amber-500/30 bg-[#1c1610] text-xs font-bold text-amber-300/85">
-                          <Lock className="h-3.5 w-3.5" />
-                          * Win in Battle to Unlock
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={!canAfford}
-                          onClick={() => handleBuyWeapon(weapon.id, weapon.displayName)}
-                          className={`flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg text-xs font-black uppercase tracking-wider ${
-                            canAfford
-                              ? 'crimson-cta cursor-pointer text-white'
-                              : 'cursor-not-allowed border border-white/10 bg-[#1a1518] text-[#786e68]'
-                          }`}
-                        >
-                          <Coins className="h-3.5 w-3.5" />
-                          Buy {weapon.price.toLocaleString()} HB
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
           )}
 
@@ -511,7 +619,7 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                         <button
                           type="button"
                           onClick={() => handleEquipSpecial(ability.id, ability.name)}
-                          className="crimson-cta min-h-[44px] w-full cursor-pointer rounded-lg text-xs font-black uppercase tracking-wider text-white"
+                          className={`crimson-cta min-h-[44px] w-full cursor-pointer rounded-lg text-xs font-black uppercase tracking-wider text-white ${FOCUS_RING}`}
                         >
                           Select Special
                         </button>
@@ -539,6 +647,7 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                   const blocksAbility = SPECIAL_ABILITIES[potion.countersAbility];
                   const stock = profile.potions[potion.id] ?? 0;
                   const canAfford = profile.infiniteHydrobucks || profile.hydrobucks >= potion.price;
+                  const deficit = Math.max(0, potion.price - profile.hydrobucks);
 
                   return (
                     <div
@@ -549,13 +658,16 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-2">
                             <span
-                              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/20 text-black font-black text-sm"
+                              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/20"
                               style={{ backgroundColor: potion.colorHex }}
+                              title={`Hotkey [${potion.hotkey}]`}
                             >
-                              [{potion.hotkey}]
+                              {getPotionIcon(potion.id)}
                             </span>
                             <div>
-                              <h3 className="text-sm font-black text-white">{potion.name}</h3>
+                              <h3 className="text-sm font-black text-white">
+                                [{potion.hotkey}] {potion.name}
+                              </h3>
                               <span className="text-[11px] font-bold text-amber-300">
                                 Stock: {profile.infinitePotions ? '∞ Unlimited' : stock}
                               </span>
@@ -588,14 +700,21 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                             type="button"
                             disabled={!canAfford}
                             onClick={() => handleBuyPotion(potion.id, potion.name)}
-                            className={`flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg text-xs font-black uppercase tracking-wider ${
+                            className={`flex min-h-[44px] w-full flex-col items-center justify-center rounded-lg px-2 text-xs font-black uppercase tracking-wider ${FOCUS_RING} ${
                               canAfford
                                 ? 'crimson-cta cursor-pointer text-white'
-                                : 'cursor-not-allowed border border-white/10 bg-[#1a1518] text-[#786e68]'
+                                : 'cursor-not-allowed border border-white/10 bg-[#1a1518] text-[#9b8f88]'
                             }`}
                           >
-                            <Coins className="h-3.5 w-3.5" />
-                            Buy +1 ({potion.price} HB)
+                            <span className="flex items-center gap-1">
+                              <Coins className="h-3.5 w-3.5" />
+                              Buy +1 ({potion.price} HB)
+                            </span>
+                            {!canAfford && (
+                              <span className="text-[9px] font-bold text-red-300/90">
+                                Need +{deficit.toLocaleString()} HB
+                              </span>
+                            )}
                           </button>
                         )}
                       </div>

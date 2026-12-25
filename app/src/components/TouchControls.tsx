@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Flame, Swords, Wind } from 'lucide-react';
+import { Droplets, Flame, Shield, Swords, Wind } from 'lucide-react';
 import { POTION_LIST } from '../game/catalog';
 import type { PotionId } from '../game/types';
 import { useGameStore } from '../store/gameStore';
@@ -36,6 +36,17 @@ export interface TouchControlsProps {
 const JOYSTICK_RADIUS = 52;
 const DEADZONE = 0.12;
 
+function getPotionIcon(potionId: PotionId) {
+  switch (potionId) {
+    case 'flame_resistance_potion':
+      return <Flame className="h-3.5 w-3.5 shrink-0 text-orange-400" aria-hidden="true" />;
+    case 'water_bottle':
+      return <Droplets className="h-3.5 w-3.5 shrink-0 text-sky-400" aria-hidden="true" />;
+    case 'gold_resistance_potion':
+      return <Shield className="h-3.5 w-3.5 shrink-0 text-amber-300" aria-hidden="true" />;
+  }
+}
+
 export const TouchControls: React.FC<TouchControlsProps> = ({
   inputRef,
   forceVisible = false,
@@ -43,18 +54,26 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   const showTouchControls = useGameStore((s) => s.showTouchControls);
   const matchHud = useGameStore((s) => s.matchHud);
   const [isCoarsePointer, setIsCoarsePointer] = useState(false);
+  const [isShortViewport, setIsShortViewport] = useState(false);
 
   const stickBaseRef = useRef<HTMLDivElement | null>(null);
   const stickKnobRef = useRef<HTMLDivElement | null>(null);
   const activePointerIdRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mq = window.matchMedia('(pointer: coarse)');
-    const update = () => setIsCoarsePointer(mq.matches);
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia?.('(pointer: coarse)');
+    const update = () => {
+      setIsCoarsePointer(Boolean(mq?.matches));
+      setIsShortViewport(window.innerHeight <= 460);
+    };
     update();
-    mq.addEventListener?.('change', update);
-    return () => mq.removeEventListener?.('change', update);
+    mq?.addEventListener?.('change', update);
+    window.addEventListener('resize', update);
+    return () => {
+      mq?.removeEventListener?.('change', update);
+      window.removeEventListener('resize', update);
+    };
   }, []);
 
   const visible = forceVisible || showTouchControls || isCoarsePointer;
@@ -63,6 +82,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   const player = matchHud.player;
   const alert = matchHud.incomingAlert;
   const specialReady = Boolean(player && player.specialCooldown <= 0.05 && player.alive);
+  const dashReady = Boolean(player && player.dashCooldown <= 0.05 && player.alive);
 
   const updateStickFromPoint = (clientX: number, clientY: number) => {
     const base = stickBaseRef.current;
@@ -107,9 +127,12 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
     <div
       className="pointer-events-none fixed inset-x-0 bottom-0 z-25 flex items-end justify-between"
       style={{
-        paddingBottom: 'max(0.85rem, var(--sab))',
-        paddingLeft: 'max(0.75rem, var(--sal))',
-        paddingRight: 'max(0.75rem, var(--sar))',
+        /* Lifted >= 32px above iOS home indicator on portrait/iPad; compact on short iPhone landscape (390px tall) */
+        paddingBottom: isShortViewport
+          ? 'max(0.75rem, var(--sab))'
+          : 'max(2rem, calc(var(--sab) + 1.5rem))',
+        paddingLeft: 'max(0.85rem, var(--sal))',
+        paddingRight: 'max(0.85rem, var(--sar))',
       }}
     >
       {/* Left-Thumb Virtual Movement Joystick */}
@@ -134,23 +157,32 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
         }}
         role="application"
         aria-label="Virtual movement joystick"
-        className="pointer-events-auto relative flex h-[124px] w-[124px] touch-none select-none items-center justify-center rounded-full border-2 border-amber-400/45 bg-[#140f12]/80 shadow-xl"
+        className={`pointer-events-auto relative flex touch-none select-none items-center justify-center rounded-full border-2 border-amber-400/50 bg-[#140f12]/82 shadow-xl ${
+          isShortViewport ? 'h-[104px] w-[104px]' : 'h-[124px] w-[124px]'
+        }`}
       >
-        <div className="pointer-events-none h-14 w-14 rounded-full border border-white/10" />
+        <div className="pointer-events-none h-12 w-12 rounded-full border border-white/10" />
         <div
           ref={stickKnobRef}
-          className="pointer-events-none absolute h-[52px] w-[52px] rounded-full border-2 border-amber-300/80 bg-gradient-to-b from-red-600 to-red-900 shadow-lg"
+          className={`pointer-events-none absolute rounded-full border-2 border-amber-300/85 bg-gradient-to-b from-red-600 to-red-900 shadow-lg ${
+            isShortViewport ? 'h-[44px] w-[44px]' : 'h-[52px] w-[52px]'
+          }`}
         />
       </div>
 
-      {/* Right-Side Combat Action Cluster */}
-      <div className="pointer-events-auto flex flex-col items-end gap-2 select-none touch-none">
-        {/* Quick Counter Potion Row */}
-        <div className="flex items-center gap-1.5">
+      {/* Right-Side Separate Counter Potion Strip (>=16px gap) + Ergonomic Thumb Arc */}
+      <div className="pointer-events-auto flex flex-col items-end select-none touch-none">
+        {/* Separate Counter Potion Strip (>=16px / mb-4 separation from ATK/SPEC on portrait/iPad) */}
+        <div
+          className={`${isShortViewport ? 'mb-2' : 'mb-4'} flex items-center gap-1.5`}
+          role="group"
+          aria-label="Counter Potions"
+        >
           {POTION_LIST.map((pot) => {
             const count = player?.potions[pot.id] ?? 0;
             const hasStock = Boolean(player && (player.infinitePotions || count > 0));
-            const isUrgent = alert?.requiredPotion === pot.id;
+            const isActiveShield = player?.activeCounterPotion === pot.id;
+            const isUrgent = alert?.requiredPotion === pot.id && !isActiveShield;
             const shortLabel =
               pot.id === 'flame_resistance_potion'
                 ? 'Flame'
@@ -161,49 +193,54 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               <button
                 key={pot.id}
                 type="button"
-                disabled={!hasStock}
+                disabled={!hasStock || isActiveShield}
                 onPointerDown={(e) => {
                   e.preventDefault();
-                  if (!hasStock) return;
+                  if (!hasStock || isActiveShield) return;
                   inputRef.current.potionQueued = pot.id;
                 }}
                 aria-label={`Drink ${pot.name}`}
-                className={`flex min-h-[44px] min-w-[58px] flex-col items-center justify-center rounded-xl border px-1.5 py-1 text-[10px] font-black leading-tight ${
-                  isUrgent
-                    ? 'animate-pulse border-2 border-amber-300 bg-[#3d1c0a] text-white'
-                    : hasStock
-                      ? 'border-white/25 bg-[#181216]/90 text-white'
-                      : 'border-white/5 bg-[#120e10]/70 text-[#6e6661]'
+                className={`flex min-h-[46px] min-w-[60px] flex-col items-center justify-center rounded-xl border px-1.5 py-1 text-[10px] font-black leading-tight ${
+                  isActiveShield
+                    ? 'border-2 border-sky-300 bg-[#0e2433] text-sky-200'
+                    : isUrgent
+                      ? 'animate-pulse border-2 border-amber-300 bg-[#3d1c0a] text-white'
+                      : hasStock
+                        ? 'border-white/25 bg-[#181216]/92 text-white'
+                        : 'border-white/5 bg-[#120e10]/70 text-[#6e6661]'
                 }`}
               >
                 <div className="flex items-center gap-1">
-                  <span
-                    className="h-2.5 w-2.5 shrink-0 rounded-full"
-                    style={{ backgroundColor: pot.colorHex }}
-                  />
+                  {getPotionIcon(pot.id)}
                   <span>{shortLabel}</span>
                 </div>
                 <span className="text-[9px] text-amber-300">
-                  {player?.infinitePotions ? '∞' : `x${count}`}
+                  {isActiveShield ? 'ARMED' : player?.infinitePotions ? '∞' : `x${count}`}
                 </span>
               </button>
             );
           })}
         </div>
 
-        {/* Dash + Special + Attack */}
-        <div className="flex items-end gap-2">
+        {/* Ergonomic Thumb Arc: DASH (left) · SPEC (upper-middle) · ATK (bottom-right) */}
+        <div className="flex items-end gap-2.5">
           <button
             type="button"
+            disabled={!dashReady}
             onPointerDown={(e) => {
               e.preventDefault();
+              if (!dashReady) return;
               inputRef.current.dashQueued = true;
             }}
             aria-label="Dash"
-            className="flex h-[52px] w-[52px] flex-col items-center justify-center rounded-full border border-white/25 bg-[#1c1519]/90 text-[10px] font-black uppercase text-[#f5efe6] active:scale-95"
+            className={`mb-1 flex h-[54px] w-[54px] flex-col items-center justify-center rounded-full border text-[10px] font-black uppercase active:scale-95 ${
+              dashReady
+                ? 'border-sky-400/60 bg-[#162029]/92 text-[#f5efe6]'
+                : 'border-white/10 bg-[#151114]/85 text-[#7c736d]'
+            }`}
           >
             <Wind className="h-4 w-4 text-sky-300" />
-            <span>Dash</span>
+            <span>{dashReady ? 'Dash' : `${player?.dashCooldown.toFixed(0) ?? ''}s`}</span>
           </button>
 
           <button
@@ -215,9 +252,9 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               inputRef.current.specialQueued = true;
             }}
             aria-label="Special Ability"
-            className={`flex h-[58px] w-[58px] flex-col items-center justify-center rounded-full border text-[10px] font-black uppercase active:scale-95 ${
+            className={`mb-5 flex h-[60px] w-[60px] flex-col items-center justify-center rounded-full border text-[10px] font-black uppercase active:scale-95 ${
               specialReady
-                ? 'border-amber-300 bg-gradient-to-b from-amber-600 to-amber-900 text-white'
+                ? 'border-amber-300 bg-gradient-to-b from-amber-600 to-amber-900 text-white shadow-lg'
                 : 'border-white/10 bg-[#151114]/85 text-[#7c736d]'
             }`}
           >
@@ -239,7 +276,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               inputRef.current.attackHeld = false;
             }}
             aria-label="Attack"
-            className="crimson-cta flex h-[70px] w-[70px] flex-col items-center justify-center rounded-full text-xs font-black uppercase text-white active:scale-95"
+            className="crimson-cta flex h-[74px] w-[74px] flex-col items-center justify-center rounded-full text-xs font-black uppercase text-white active:scale-95"
           >
             <Swords className="h-6 w-6" />
             <span>Atk</span>

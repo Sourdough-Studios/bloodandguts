@@ -143,7 +143,10 @@ describe('samuraiRig — Articulated Samurai Warrior & Animations', () => {
     const bossRig = createSamuraiRig('shadow_king', 'axe', 'god');
     expect(bossRig.crownGroup).toBeNull();
     expect(bossRig.auraRing).not.toBeNull();
-    expect(bossRig.root.scale.x).toBeGreaterThan(1.1);
+    expect(bossRig.root.scale.x).toBeCloseTo(1.35, 2);
+    bossRig.setRoleVisual('boss');
+    bossRig.updateOverheadHp(12, 15, true);
+    expect(bossRig.overheadGroup.visible).toBe(true);
     bossRig.dispose();
   });
 
@@ -180,6 +183,10 @@ describe('grasslandsArena — Sunlit Flat Grasslands Battlefield', () => {
     expect(arena.grassTufts.count).toBeGreaterThanOrEqual(800);
     expect(countPointLights(arena.group)).toBe(0);
 
+    // Atmosphere toggle for Shadow King boss mode
+    expect(() => arena.setAtmosphere('shadow_king')).not.toThrow();
+    expect(() => arena.setAtmosphere('day')).not.toThrow();
+
     // Sway & mote animation update
     expect(() => arena.update(0.5)).not.toThrow();
     expect(() => arena.update(2.25)).not.toThrow();
@@ -205,6 +212,7 @@ describe('combatVfx — Pooled 3D Combat & Special Ability VFX', () => {
     vfx.spawnHitSparks({ x: 1, y: 1.1, z: 0 }, 0xffd700);
     vfx.spawnExplosion({ x: -2, z: -3 }, 4.0);
     vfx.spawnKoShockwave({ x: 0, z: 0 }, 0xff2949);
+    vfx.spawnDashAfterimage({ x: 2, z: 1 }, Math.PI / 2, 0x5effa8);
 
     expect(countPointLights(vfx.group)).toBe(0);
 

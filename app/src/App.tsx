@@ -21,6 +21,7 @@ export default function App() {
   const nextTournamentRound = useGameStore((s) => s.nextTournamentRound);
   const rematch = useGameStore((s) => s.rematch);
   const returnToTitle = useGameStore((s) => s.returnToTitle);
+  const setPaused = useGameStore((s) => s.setPaused);
 
   const touchInputRef = useRef<TouchInputState>(createEmptyTouchInput());
   const hudActionRef = useRef<HudActionQueue>({
@@ -56,9 +57,17 @@ export default function App() {
   }, []);
 
   const handleExitBattle = useCallback(() => {
+    setPaused(false);
     soundEngine.playUiClick();
     returnToTitle();
-  }, [returnToTitle]);
+  }, [returnToTitle, setPaused]);
+
+  const handlePauseChange = useCallback(
+    (isPaused: boolean) => {
+      setPaused(isPaused);
+    },
+    [setPaused],
+  );
 
   const handleNextRound = useCallback(() => {
     soundEngine.unlock();
@@ -91,6 +100,7 @@ export default function App() {
             onTriggerSpecial={handleTriggerSpecial}
             onDrinkPotion={handleDrinkPotion}
             onExitBattle={handleExitBattle}
+            onPauseChange={handlePauseChange}
           />
           <TouchControls inputRef={touchInputRef} />
           <BattleOverlays

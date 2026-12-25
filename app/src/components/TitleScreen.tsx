@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Coins,
   Crown,
+  Droplets,
   Eye,
   Flame,
   Shield,
@@ -23,7 +24,7 @@ import {
   TIERS,
   WEAPONS,
 } from '../game/catalog';
-import type { CombatMode, ProfileId, ViewMode } from '../game/types';
+import type { CombatMode, PotionId, ProfileId, ViewMode } from '../game/types';
 import { useGameStore } from '../store/gameStore';
 
 export interface TitleScreenProps {
@@ -39,6 +40,9 @@ const VIEW_MODES: readonly { id: ViewMode; label: string; hint: string }[] = [
   { id: '2d', label: '2D', hint: 'Top-Down' },
 ];
 
+const FOCUS_RING =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-1 focus-visible:ring-offset-[#0c090a]';
+
 function getModeIcon(mode: CombatMode) {
   switch (mode) {
     case '1v1':
@@ -49,6 +53,28 @@ function getModeIcon(mode: CombatMode) {
       return <Trophy className="h-4 w-4 shrink-0" />;
     case 'shadow_king':
       return <Skull className="h-4 w-4 shrink-0" />;
+  }
+}
+
+function getPotionIcon(potionId: PotionId) {
+  switch (potionId) {
+    case 'flame_resistance_potion':
+      return <Flame className="h-3.5 w-3.5 shrink-0 text-orange-400" aria-hidden="true" />;
+    case 'water_bottle':
+      return <Droplets className="h-3.5 w-3.5 shrink-0 text-sky-400" aria-hidden="true" />;
+    case 'gold_resistance_potion':
+      return <Shield className="h-3.5 w-3.5 shrink-0 text-amber-300" aria-hidden="true" />;
+  }
+}
+
+function getPotionMicroLabel(potionId: PotionId): string {
+  switch (potionId) {
+    case 'flame_resistance_potion':
+      return 'Flame';
+    case 'water_bottle':
+      return 'Water';
+    case 'gold_resistance_potion':
+      return 'Gold';
   }
 }
 
@@ -101,8 +127,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
   return (
     <div
-      className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between overflow-y-auto"
+      className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between overflow-y-auto overscroll-y-contain"
       style={{
+        touchAction: 'pan-y',
+        WebkitOverflowScrolling: 'touch',
         paddingTop: 'max(0.75rem, var(--sat))',
         paddingBottom: 'max(0.75rem, var(--sab))',
         paddingLeft: 'max(0.75rem, var(--sal))',
@@ -110,7 +138,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       }}
     >
       {/* Top Bar: Title Emblem + Camera Mode Pill + Audio + Hydrobucks */}
-      <header className="pointer-events-auto flex flex-wrap items-center justify-between gap-2">
+      <header
+        className="pointer-events-auto flex shrink-0 flex-wrap items-center justify-between gap-2"
+        style={{ touchAction: 'pan-y' }}
+      >
         <div className="iron-panel flex w-full min-w-0 max-w-full items-center gap-2.5 rounded-xl px-3 py-2 sm:w-auto sm:gap-3 sm:px-4 sm:py-2.5">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-amber-400/40 bg-gradient-to-br from-red-700 to-red-950 text-amber-300 shadow-inner sm:h-10 sm:w-10">
             <Swords className="h-5 w-5" />
@@ -148,7 +179,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   }}
                   title={vm.hint}
                   aria-pressed={active}
-                  className={`min-h-[44px] min-w-[44px] cursor-pointer rounded-lg px-2.5 text-xs font-extrabold tracking-wide transition-colors ${
+                  className={`min-h-[44px] min-w-[44px] cursor-pointer rounded-lg px-2.5 text-xs font-extrabold tracking-wide transition-colors ${FOCUS_RING} ${
                     active
                       ? 'border border-amber-300/60 bg-gradient-to-b from-red-600 to-red-800 text-white shadow'
                       : 'border border-transparent bg-[#1c1518] text-[#c7bdb3] hover:bg-[#2a2024] hover:text-white'
@@ -176,28 +207,27 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             type="button"
             onClick={() => {
               toggleMute();
-              if (muted) {
-                soundEngine.setMuted(false);
-                soundEngine.playUiClick();
-              } else {
-                soundEngine.setMuted(true);
-              }
+              soundEngine.setMuted(!muted);
             }}
             aria-label={muted ? 'Unmute audio' : 'Mute audio'}
-            className="iron-panel flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-xl text-[#f5efe6] transition-colors hover:border-amber-400/50 hover:text-amber-300"
+            aria-pressed={muted}
+            className={`iron-panel flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-xl text-[#f5efe6] transition-colors hover:border-amber-400/50 hover:text-amber-300 ${FOCUS_RING}`}
           >
             {muted ? <VolumeX className="h-5 w-5 text-red-400" /> : <Volume2 className="h-5 w-5" />}
           </button>
         </div>
       </header>
 
-      {/* Mobile 3D Samurai Showcase Window — keeps the samurai visible above controls on iPhone */}
-      <div className="pointer-events-none min-h-[128px] flex-1 sm:min-h-[150px] lg:hidden" />
+      {/* Mobile / Portrait 3D Samurai Showcase Window — keeps the samurai visible & touch-orbitable */}
+      <div className="pointer-events-none min-h-[110px] shrink-0 flex-1 sm:min-h-[72px] md:min-h-[140px] lg:hidden" />
 
-      {/* Middle Layout: Left Panel (Profiles + Modes), Open Center for 3D Samurai, Right Panel (Fighter Summary & CTAs) */}
-      <div className="mt-1 flex flex-col justify-end gap-2 lg:my-0 lg:flex-1 lg:flex-row lg:items-end lg:justify-between lg:gap-3">
+      {/* Middle Layout: Clean flex/grid flow across all 5 viewports (zero overlap on iPhone/iPad/Desktop) */}
+      <div className="mt-2 flex shrink-0 flex-col justify-end gap-2.5 md:grid md:grid-cols-2 md:items-end lg:my-0 lg:flex lg:flex-1 lg:flex-row lg:items-end lg:justify-between lg:gap-3">
         {/* Left Column: Profile Switcher + Combat Mode Selector */}
-        <section className="pointer-events-auto flex w-full flex-col gap-2 lg:max-w-[390px] lg:gap-2.5">
+        <section
+          className="pointer-events-auto flex w-full shrink-0 flex-col gap-2 lg:max-w-[350px] lg:gap-2.5 xl:max-w-[395px]"
+          style={{ touchAction: 'pan-y' }}
+        >
           {/* Profile Switcher */}
           <div className="iron-panel rounded-2xl p-2.5 sm:p-3">
             <div className="mb-1.5 flex items-center justify-between sm:mb-2">
@@ -216,6 +246,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 const isCreator = pid === 'acer_creator';
                 const shortName =
                   pid === 'normal' ? 'Normal' : pid === 'peter_admin' ? 'Peter' : 'Acer';
+                const roleBadge =
+                  pid === 'normal'
+                    ? 'Recommended'
+                    : pid === 'peter_admin'
+                      ? 'Sandbox'
+                      : 'Creator';
+
                 return (
                   <button
                     key={pid}
@@ -226,7 +263,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     }}
                     aria-pressed={isActive}
                     aria-label={`${p.label} ${pos.maxHits} Hits`}
-                    className={`flex min-h-[46px] cursor-pointer flex-col items-start justify-between gap-1 rounded-xl border px-2.5 py-1.5 text-left transition-colors lg:flex-row lg:items-center lg:gap-2 lg:px-3 lg:py-2 ${
+                    className={`flex min-h-[46px] cursor-pointer flex-col items-start justify-between gap-1 rounded-xl border px-2.5 py-1.5 text-left transition-colors lg:flex-row lg:items-center lg:gap-2 lg:px-3 lg:py-2 ${FOCUS_RING} ${
                       isActive
                         ? isCreator
                           ? 'border-amber-400 bg-[#2b2010] text-amber-100'
@@ -235,10 +272,21 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     }`}
                   >
                     <div className="min-w-0 w-full lg:w-auto">
-                      <div className="flex items-center gap-1 text-xs font-extrabold sm:text-sm">
+                      <div className="flex items-center gap-1.5 text-xs font-extrabold sm:text-sm">
                         {isCreator && <Crown className="h-3.5 w-3.5 shrink-0 text-amber-400" />}
                         <span className="truncate lg:hidden">{shortName}</span>
                         <span className="hidden truncate lg:inline">{p.label}</span>
+                        <span
+                          className={`hidden rounded px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider lg:inline ${
+                            pid === 'normal'
+                              ? 'bg-emerald-950 text-emerald-300 border border-emerald-500/40'
+                              : pid === 'peter_admin'
+                                ? 'bg-sky-950 text-sky-300 border border-sky-500/40'
+                                : 'bg-amber-950 text-amber-300 border border-amber-400/50'
+                          }`}
+                        >
+                          {roleBadge}
+                        </span>
                       </div>
                       <div className="hidden truncate text-[11px] text-[#a89f96] lg:block">
                         {isCreator
@@ -278,7 +326,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       setMode(m.id);
                     }}
                     aria-pressed={active}
-                    className={`flex min-h-[46px] cursor-pointer flex-col justify-center rounded-xl border px-2.5 py-1.5 text-left transition-colors lg:min-h-[52px] lg:py-2 ${
+                    className={`flex min-h-[46px] cursor-pointer flex-col justify-center rounded-xl border px-2.5 py-1.5 text-left transition-colors lg:min-h-[52px] lg:py-2 ${FOCUS_RING} ${
                       active
                         ? 'border-amber-400/80 bg-[#2a1619] text-white'
                         : 'border-white/10 bg-[#161114] text-[#c7bdb3] hover:border-white/25 hover:bg-[#1f181c]'
@@ -308,7 +356,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   setAllyAcer(!allyAcer);
                 }}
                 aria-pressed={allyAcer}
-                className={`flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs transition-colors ${
+                className={`flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs transition-colors ${FOCUS_RING} ${
                   activeProfileId === 'acer_creator'
                     ? 'cursor-not-allowed border-white/5 bg-[#141012] text-[#7c736d]'
                     : allyAcer
@@ -342,22 +390,28 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </section>
 
         {/* Right Column: Current Fighter Loadout Summary + Big CTAs */}
-        <section className="pointer-events-auto flex w-full flex-col gap-2.5 lg:max-w-[360px]">
+        <section
+          className="pointer-events-auto flex w-full shrink-0 flex-col gap-2.5 lg:max-w-[335px] xl:max-w-[375px]"
+          style={{ touchAction: 'pan-y' }}
+        >
           <div className="iron-panel rounded-2xl p-3.5">
-            <div className="mb-2.5 flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#a89f96]">
+            <div className="mb-2 flex items-start justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-amber-300/90">
                   Your Weapon Is Your Name
                 </span>
-                <h2 className="truncate text-2xl font-black uppercase tracking-wider text-white">
+                <h2 className="break-words text-xl font-black uppercase leading-tight tracking-wider text-white sm:text-2xl">
                   {weaponSpec.displayName}
                 </h2>
+                <p className="mt-0.5 text-[10px] text-[#a89f96]">
+                  Equip a weapon in the Armory to change your fighter name.
+                </p>
               </div>
               <span
                 className="shrink-0 rounded-lg px-2.5 py-1 text-xs font-black uppercase tracking-wide text-black"
                 style={{ backgroundColor: positionSpec.badgeColor }}
               >
-                {positionSpec.label} · {positionSpec.maxHits} HP
+                {positionSpec.label} · {positionSpec.maxHits} Hits
               </span>
             </div>
 
@@ -392,21 +446,25 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </div>
             </div>
 
-            {/* Counter Potion Stock Preview */}
-            <div className="mt-2 flex items-center justify-between gap-1.5 rounded-xl border border-white/10 bg-[#151013] px-2.5 py-2 text-[11px]">
-              <span className="font-bold uppercase tracking-wider text-[#a89f96]">Potions</span>
-              <div className="flex items-center gap-2">
+            {/* Counter Potion Stock Preview (Accessible Icons + Micro-Labels) */}
+            <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#151013] px-2.5 py-2 text-[11px]">
+              <span className="shrink-0 font-bold uppercase tracking-wider text-[#a89f96]">
+                Potions
+              </span>
+              <div className="flex flex-wrap items-center justify-end gap-2.5">
                 {POTION_LIST.map((pot) => (
                   <span
                     key={pot.id}
                     className="flex items-center gap-1 font-bold text-[#f5efe6]"
-                    title={pot.name}
+                    title={`${pot.name} — blocks ${SPECIAL_ABILITIES[pot.countersAbility].name}`}
                   >
-                    <span
-                      className="h-2.5 w-2.5 rounded-full"
-                      style={{ backgroundColor: pot.colorHex }}
-                    />
-                    {profile.infinitePotions ? '∞' : profile.potions[pot.id] ?? 0}
+                    {getPotionIcon(pot.id)}
+                    <span className="text-[10px] text-[#c7bdb3]">
+                      {getPotionMicroLabel(pot.id)}
+                    </span>
+                    <span className="font-black text-amber-300">
+                      {profile.infinitePotions ? '∞' : profile.potions[pot.id] ?? 0}
+                    </span>
                   </span>
                 ))}
               </div>
@@ -417,7 +475,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               <button
                 type="button"
                 onClick={handleStart}
-                className="crimson-cta flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-black uppercase tracking-[0.1em] text-white transition-transform sm:text-sm lg:min-h-[52px] lg:gap-2 lg:px-4 lg:text-base lg:tracking-[0.14em]"
+                className={`crimson-cta flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-black uppercase tracking-[0.1em] text-white transition-transform sm:text-sm lg:min-h-[52px] lg:gap-2 lg:px-4 lg:text-base lg:tracking-[0.14em] ${FOCUS_RING}`}
               >
                 <Swords className="h-4 w-4 shrink-0 lg:h-5 lg:w-5" />
                 <span>Enter Battle</span>
@@ -426,7 +484,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               <button
                 type="button"
                 onClick={handleArmory}
-                className="flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-amber-400/50 bg-[#231a14] px-3 text-xs font-extrabold uppercase tracking-[0.08em] text-amber-200 transition-colors hover:border-amber-300 hover:bg-[#2f2218] sm:text-sm lg:gap-2 lg:px-4 lg:tracking-[0.12em]"
+                className={`flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-amber-400/50 bg-[#231a14] px-3 text-xs font-extrabold uppercase tracking-[0.08em] text-amber-200 transition-colors hover:border-amber-300 hover:bg-[#2f2218] sm:text-sm lg:gap-2 lg:px-4 lg:tracking-[0.12em] ${FOCUS_RING}`}
               >
                 <ShoppingBag className="h-4 w-4 shrink-0 text-amber-400" />
                 <span>Armory &amp; Shop</span>

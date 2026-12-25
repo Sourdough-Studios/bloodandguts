@@ -38,6 +38,8 @@ export interface SamuraiPivots {
   cape: THREE.Group;
 }
 
+export type SamuraiRole = 'player' | 'ally' | 'enemy' | 'boss';
+
 export interface SamuraiRig {
   root: THREE.Group;
   tierId: TierId;
@@ -48,10 +50,14 @@ export interface SamuraiRig {
   weapon: WeaponModel;
   crownGroup: THREE.Group | null;
   auraRing: THREE.Mesh | null;
+  overheadGroup: THREE.Group;
   animTime: number;
   stateTime: number;
   currentState: SamuraiAnimState;
   setWeapon: (weaponId: string) => void;
+  /** Optional contrasting trim/role ring + overhead HP bar (zero per-frame allocations) */
+  setRoleVisual: (role: SamuraiRole, trimHex?: number) => void;
+  updateOverheadHp: (hp: number, maxHp: number, visible?: boolean, cameraQuaternion?: THREE.Quaternion) => void;
   setWireframe: (enabled: boolean) => void;
   dispose: () => void;
 }
@@ -107,14 +113,14 @@ export function createSamuraiRig(
   const root = new THREE.Group();
   root.name = `samurai_${resolvedTier}_${resolvedWeapon}`;
 
-  // Rank-based heroic stature (Shadow King boss & Creator/God feel imposing)
+  // Rank-based heroic stature (Shadow King boss towers at 1.35x; Creator/God stand tall)
   let statureScale = 1.0;
   if (resolvedTier === 'shadow_king') {
-    statureScale = 1.14;
+    statureScale = 1.35;
   } else if (normalizedRank === 'creator' || normalizedRank === 'acer') {
-    statureScale = 1.07;
+    statureScale = 1.08;
   } else if (normalizedRank === 'god') {
-    statureScale = 1.04;
+    statureScale = 1.05;
   }
   root.scale.setScalar(statureScale);
 
@@ -495,7 +501,7 @@ export function createSamuraiRig(
   function buildArm(side: -1 | 1): THREE.Group {
     const armPivot = new THREE.Group();
     armPivot.name = side === -1 ? 'pivot_leftArm' : 'pivot_rightArm';
-    armPivot.position.set(side * 0.36, 0.52, 0);
+    armPivot.position.set(side * 0.38, 0.52, 0);
     torso.add(armPivot);
 
     // 3-tiered curved Sode shoulder pauldrons
@@ -504,9 +510,9 @@ export function createSamuraiRig(
         trackGeo(
           geometries,
           new THREE.CylinderGeometry(
-            0.13 + i * 0.012,
-            0.145 + i * 0.012,
-            0.11,
+            0.135 + i * 0.012,
+            0.15 + i * 0.012,
+            0.115,
             8,
             1,
             true,
@@ -521,9 +527,9 @@ export function createSamuraiRig(
       armPivot.add(sodeArc);
     }
 
-    // Upper arm sleeve
+    // Slightly thicker upper arm sleeve for bold 3D/2.5D/2D silhouette
     const upperArm = new THREE.Mesh(
-      trackGeo(geometries, new THREE.CylinderGeometry(0.072, 0.064, 0.27, 10)),
+      trackGeo(geometries, new THREE.CylinderGeometry(0.082, 0.072, 0.27, 10)),
       materials.cloth
     );
     upperArm.position.y = -0.14;
@@ -531,7 +537,7 @@ export function createSamuraiRig(
 
     // Hijigane elbow armor cap
     const elbowCap = new THREE.Mesh(
-      trackGeo(geometries, new THREE.SphereGeometry(0.068, 8, 6)),
+      trackGeo(geometries, new THREE.SphereGeometry(0.074, 8, 6)),
       materials.secondary
     );
     elbowCap.position.set(0, -0.27, -0.015);
@@ -539,7 +545,7 @@ export function createSamuraiRig(
 
     // Kote armored forearm gauntlet
     const forearm = new THREE.Mesh(
-      trackGeo(geometries, new THREE.CylinderGeometry(0.068, 0.056, 0.27, 10)),
+      trackGeo(geometries, new THREE.CylinderGeometry(0.076, 0.064, 0.27, 10)),
       materials.primary
     );
     forearm.position.set(0, -0.39, 0.032);
@@ -547,7 +553,7 @@ export function createSamuraiRig(
     armPivot.add(forearm);
 
     const wristGuard = new THREE.Mesh(
-      trackGeo(geometries, new THREE.CylinderGeometry(0.066, 0.066, 0.05, 10)),
+      trackGeo(geometries, new THREE.CylinderGeometry(0.072, 0.072, 0.052, 10)),
       materials.secondary
     );
     wristGuard.position.set(0, -0.5, 0.052);
@@ -556,14 +562,14 @@ export function createSamuraiRig(
 
     // Armored Tekko hand gauntlet (sculpted sphere/bevel + dorsal knuckle plate)
     const hand = new THREE.Mesh(
-      trackGeo(geometries, new THREE.DodecahedronGeometry(0.056, 0)),
+      trackGeo(geometries, new THREE.DodecahedronGeometry(0.06, 0)),
       materials.grip
     );
     hand.position.set(0, -0.56, 0.068);
     armPivot.add(hand);
 
     const tekkoPlate = new THREE.Mesh(
-      trackGeo(geometries, new THREE.CylinderGeometry(0.048, 0.052, 0.065, 6)),
+      trackGeo(geometries, new THREE.CylinderGeometry(0.052, 0.056, 0.068, 6)),
       materials.primary
     );
     tekkoPlate.scale.set(1.1, 1, 0.5);
@@ -579,7 +585,7 @@ export function createSamuraiRig(
   // Weapon mount attached to right hand
   const weaponMount = new THREE.Group();
   weaponMount.name = 'pivot_weaponMount';
-  weaponMount.position.set(0, -0.57, 0.09);
+  weaponMount.position.set(0.03, -0.57, 0.1);
   rightArm.add(weaponMount);
 
   let weapon = createWeaponMesh(resolvedWeapon, resolvedTier, materials);
@@ -590,11 +596,11 @@ export function createSamuraiRig(
   function buildLeg(side: -1 | 1): THREE.Group {
     const legPivot = new THREE.Group();
     legPivot.name = side === -1 ? 'pivot_leftLeg' : 'pivot_rightLeg';
-    legPivot.position.set(side * 0.145, -0.06, 0);
+    legPivot.position.set(side * 0.15, -0.06, 0);
     hips.add(legPivot);
 
     const thigh = new THREE.Mesh(
-      trackGeo(geometries, new THREE.CylinderGeometry(0.11, 0.088, 0.4, 10)),
+      trackGeo(geometries, new THREE.CylinderGeometry(0.118, 0.096, 0.4, 10)),
       materials.cloth
     );
     thigh.position.y = -0.2;
@@ -602,7 +608,7 @@ export function createSamuraiRig(
 
     // Sculpted Tateage knee guard
     const kneeGuard = new THREE.Mesh(
-      trackGeo(geometries, new THREE.SphereGeometry(0.082, 8, 6)),
+      trackGeo(geometries, new THREE.SphereGeometry(0.088, 8, 6)),
       materials.secondary
     );
     kneeGuard.scale.set(0.95, 1.15, 0.85);
@@ -611,7 +617,7 @@ export function createSamuraiRig(
 
     // Suneate armored shin greave
     const shin = new THREE.Mesh(
-      trackGeo(geometries, new THREE.CylinderGeometry(0.082, 0.068, 0.4, 10)),
+      trackGeo(geometries, new THREE.CylinderGeometry(0.09, 0.074, 0.4, 10)),
       materials.primary
     );
     shin.position.y = -0.62;
@@ -647,29 +653,30 @@ export function createSamuraiRig(
     }
   });
 
-  // --- OPTIONAL SUBTLE GROUND AURA RING FOR ELITE RANKS / TIERS (zero PointLights, castShadow = false) ---
-  let auraRing: THREE.Mesh | null = null;
-  if (
+  // --- GROUND AURA / ROLE RING (zero PointLights, castShadow = false) ---
+  const isEliteAura =
     resolvedTier === 'golden_crown' ||
     resolvedTier === 'shadow_king' ||
     resolvedTier === 'god' ||
     resolvedTier === 'infinite' ||
     normalizedRank === 'creator' ||
     normalizedRank === 'acer' ||
-    normalizedRank === 'god'
-  ) {
-    const auraMat = new THREE.MeshBasicMaterial({
-      color: materials.palette.accentEmissive,
-      transparent: true,
-      opacity: 0.44,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    });
-    extraMaterials.push(auraMat);
+    normalizedRank === 'god';
 
+  const auraMat = new THREE.MeshBasicMaterial({
+    color: materials.palette.accentEmissive,
+    transparent: true,
+    opacity: resolvedTier === 'shadow_king' ? 0.72 : isEliteAura ? 0.46 : 0.0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  extraMaterials.push(auraMat);
+
+  let auraRing: THREE.Mesh | null = null;
+  if (isEliteAura) {
     auraRing = new THREE.Mesh(
-      trackGeo(geometries, new THREE.RingGeometry(0.58, 0.74, 28)),
+      trackGeo(geometries, new THREE.RingGeometry(0.58, 0.78, 28)),
       auraMat
     );
     auraRing.rotation.x = -Math.PI / 2;
@@ -677,7 +684,82 @@ export function createSamuraiRig(
     auraRing.castShadow = false;
     auraRing.receiveShadow = false;
     root.add(auraRing);
+
+    // Ominous outer dark-crimson boss sigil ring for Shadow King
+    if (resolvedTier === 'shadow_king') {
+      const bossOuterMat = new THREE.MeshBasicMaterial({
+        color: 0xff143b,
+        transparent: true,
+        opacity: 0.45,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      extraMaterials.push(bossOuterMat);
+      const bossOuterRing = new THREE.Mesh(
+        trackGeo(geometries, new THREE.RingGeometry(0.95, 1.18, 28)),
+        bossOuterMat
+      );
+      bossOuterRing.rotation.x = -Math.PI / 2;
+      bossOuterRing.position.y = 0.025;
+      bossOuterRing.castShadow = false;
+      bossOuterRing.receiveShadow = false;
+      root.add(bossOuterRing);
+    }
   }
+
+  // Subtle role ground ring (visible during battle for instant player/ally/enemy/boss contrast in 2D/FFA)
+  const roleRingMat = new THREE.MeshBasicMaterial({
+    color: 0x38f29b,
+    transparent: true,
+    opacity: 0.0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  extraMaterials.push(roleRingMat);
+  const roleRing = new THREE.Mesh(
+    trackGeo(geometries, new THREE.RingGeometry(0.52, 0.64, 24)),
+    roleRingMat
+  );
+  roleRing.rotation.x = -Math.PI / 2;
+  roleRing.position.y = 0.022;
+  roleRing.castShadow = false;
+  roleRing.receiveShadow = false;
+  root.add(roleRing);
+
+  // Compact world-space overhead HP bar (hidden by default until updateOverheadHp(..., true) is called)
+  const overheadGroup = new THREE.Group();
+  overheadGroup.name = 'overhead_hp_bar';
+  overheadGroup.position.set(0, 2.38, 0);
+  overheadGroup.visible = false;
+  root.add(overheadGroup);
+
+  const hpBgMat = new THREE.MeshBasicMaterial({
+    color: 0x0b0c10,
+    transparent: true,
+    opacity: 0.82,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const hpFillMat = new THREE.MeshBasicMaterial({
+    color: 0x34d399,
+    transparent: true,
+    opacity: 0.96,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  extraMaterials.push(hpBgMat, hpFillMat);
+
+  const hpBgMesh = new THREE.Mesh(trackGeo(geometries, new THREE.PlaneGeometry(1.16, 0.16)), hpBgMat);
+  hpBgMesh.castShadow = false;
+  hpBgMesh.receiveShadow = false;
+  overheadGroup.add(hpBgMesh);
+
+  const hpFillMesh = new THREE.Mesh(trackGeo(geometries, new THREE.PlaneGeometry(1.08, 0.1)), hpFillMat);
+  hpFillMesh.position.z = 0.006;
+  hpFillMesh.castShadow = false;
+  hpFillMesh.receiveShadow = false;
+  overheadGroup.add(hpFillMesh);
 
   const rig: SamuraiRig = {
     root,
@@ -699,6 +781,7 @@ export function createSamuraiRig(
     weapon,
     crownGroup,
     auraRing,
+    overheadGroup,
     animTime: 0,
     stateTime: 0,
     currentState: 'idle',
@@ -712,6 +795,42 @@ export function createSamuraiRig(
       rig.weaponId = normalized;
       weaponMount.rotation.copy(weapon.gripEuler);
       weaponMount.add(weapon.group);
+    },
+    setRoleVisual(role: SamuraiRole, trimHex?: number) {
+      if (role === 'player') {
+        roleRingMat.color.setHex(0x34f59a);
+        roleRingMat.opacity = 0.62;
+        hpFillMat.color.setHex(0x34d399);
+      } else if (role === 'ally') {
+        roleRingMat.color.setHex(0x38d9ff);
+        roleRingMat.opacity = 0.72;
+        hpFillMat.color.setHex(0x38bdf8);
+      } else if (role === 'boss') {
+        roleRingMat.color.setHex(0xff1c42);
+        roleRingMat.opacity = 0.78;
+        hpFillMat.color.setHex(0xff2949);
+      } else {
+        // Enemy rival: contrasting crimson-amber trim & ring so rivals never look like emerald mirrors
+        const contrastHex = trimHex ?? 0xff5a36;
+        roleRingMat.color.setHex(contrastHex);
+        roleRingMat.opacity = 0.62;
+        hpFillMat.color.setHex(0xf97316);
+        if (trimHex !== undefined) {
+          materials.secondary.color.setHex(trimHex);
+          secondaryDouble.color.setHex(trimHex);
+          materials.cloth.color.setHex(trimHex).multiplyScalar(0.45);
+        }
+      }
+    },
+    updateOverheadHp(hp: number, maxHp: number, visible = true, cameraQuaternion?: THREE.Quaternion) {
+      overheadGroup.visible = visible && hp > 0;
+      if (!overheadGroup.visible) return;
+      const ratio = Math.max(0.001, Math.min(1, maxHp > 0 ? hp / maxHp : 0));
+      hpFillMesh.scale.x = ratio;
+      hpFillMesh.position.x = -0.54 * (1 - ratio);
+      if (cameraQuaternion) {
+        overheadGroup.quaternion.copy(cameraQuaternion);
+      }
     },
     setWireframe(enabled: boolean) {
       materials.setWireframe(enabled);

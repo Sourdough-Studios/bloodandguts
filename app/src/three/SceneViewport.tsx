@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { soundEngine } from '../audio/soundEngine';
 import type { TouchInputState } from '../components/TouchControls';
-import { TIERS } from '../game/catalog';
+import { TIERS, WEAPONS } from '../game/catalog';
 import { stepMatch } from '../game/combatEngine';
 import type {
   CombatEvent,
@@ -34,12 +34,29 @@ export interface HudActionQueue {
 export interface SceneViewportProps {
   touchInputRef: React.MutableRefObject<TouchInputState>;
   hudActionRef: React.MutableRefObject<HudActionQueue>;
+  paused?: boolean;
+  onTogglePause?: () => void;
 }
 
 interface TelegraphRing {
   mesh: THREE.Mesh;
   mat: THREE.MeshBasicMaterial;
 }
+
+const MAX_EDGE_INDICATORS = 8;
+const RIVAL_TRIM_PALETTE = [0xdc2626, 0x2563eb, 0xd97706, 0x9333ea, 0xe11d48, 0x0891b2];
+
+const SKY_DAY = new THREE.Color(0x9ec8e8);
+const FOG_DAY = new THREE.Color(0xd8e6d5);
+const SUN_DAY = new THREE.Color(0xfff0d4);
+const HEMI_SKY_DAY = new THREE.Color(0xc2e2ff);
+const HEMI_GROUND_DAY = new THREE.Color(0x3e6b2d);
+
+const SKY_BOSS = new THREE.Color(0x2a1426);
+const FOG_BOSS = new THREE.Color(0x3c1824);
+const SUN_BOSS = new THREE.Color(0xff9c7a);
+const HEMI_SKY_BOSS = new THREE.Color(0xb85b7a);
+const HEMI_GROUND_BOSS = new THREE.Color(0x28181f);
 
 function hexStringToNumber(hex: string): number {
   return parseInt(hex.replace('#', ''), 16) || 0xffffff;
@@ -80,8 +97,19 @@ function getSpecialColorHex(abilityId: SpecialAbilityId): number {
   return 0xffd700;
 }
 
-export function SceneViewport({ touchInputRef, hudActionRef }: SceneViewportProps) {
+export function SceneViewport({
+  touchInputRef,
+  hudActionRef,
+  paused = false,
+  onTogglePause,
+}: SceneViewportProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const indicatorElsRef = useRef<(HTMLDivElement | null)[]>([]);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
+  const onTogglePauseRef = useRef(onTogglePause);
+  onTogglePauseRef.current = onTogglePause;
+
   const muted = useGameStore((s) => s.muted);
 
   useEffect(() => {
@@ -94,8 +122,11 @@ export function SceneViewport({ touchInputRef, hudActionRef }: SceneViewportProp
 
     // ── Scene, Camera, Renderer ───────────────────────────────────────────────
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x9ec8e8);
-    scene.fog = new THREE.FogExp2(0xd8e6d5, 0.0085);
+    const bgColor = SKY_DAY.clone();
+    const fogColor = FOG_DAY.clone();
+    scene.background = bgColor;
+    const fog = new THREE.FogExp2(fogColor.getHex(), 0.0085);
+    scene.fog = fog;
 
     const width = Math.max(container.clientWidth, 1);
     const height = Math.max(container.clientHeight, 1);
@@ -114,6 +145,7 @@ export function SceneViewport({ touchInputRef, hudActionRef }: SceneViewportProp
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
     renderer.domElement.style.display = 'block';
+    renderer.domElement.style.touchAction = 'none';
     container.appendChild(renderer.domElement);
 
     // PMREM environment for metallic armor/weapons
@@ -124,10 +156,10 @@ export function SceneViewport({ touchInputRef, hudActionRef }: SceneViewportProp
     pmrem.dispose();
 
     // ── Golden-Hour Lighting Rig (Zero per-entity PointLights) ────────────────
-    const hemiLight = new THREE.HemisphereLight(0xc2e2ff, 0x3e6b2d, 0.95);
+    const hemiLight = new THREE.HemisphereLight(HEMI_SKY_DAY.getHex(), HEMI_GROUND_DAY.getHex(), 0.95);
     scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight(0xfff0d4, 2.65);
+    const sunLight = new THREE.DirectionalLight(SUN_DAY.getHex(), 2.65);
     sunLight.position.set(18, 28, 16);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.set(2048, 2048);
@@ -193,6 +225,42 @@ export function SceneViewport({ touchInputRef, hudActionRef }: SceneViewportProp
     const sharedTelegraphGeo = new THREE.RingGeometry(0.84, 1.0, 32);
     sharedTelegraphGeo.rotateX(-Math.PI / 2);
 
+    // Desktop mouse ground aim reticle + explosive blast preview ring
+    const aimGroup = new THREE.Group();
+    aimGroup.visible = false;
+    const aimOuterGeo = new THREE.RingGeometry(0.45, 0.62, 24);
+    aimOuterGeo.rotateX(-Math.PI / 2);
+    const aimOuterMat = new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.78,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const aimOuterMesh = new THREE.Mesh(aimOuterGeo, aimOuterMat);
+    aimGroup.add(aimOuterMesh);
+
+    const aimBlastGeo = new THREE.RingGeometry(0.92, 1.0, 32);
+    aimBlastGeo.rotateX(-Math.PI / 2);
+    const aimBlastMat = new THREE.MeshBasicMaterial({
+      color: 0xff6b2b,
+      transparent: true,
+      opacity: 0.55,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const aimBlastMesh = new THREE.Mesh(aimBlastGeo, aimBlastMat);
+    aimBlastMesh.visible = false;
+    aimGroup.add(aimBlastMesh);
+    battleGroup.add(aimGroup);
+
+    const hideAllEdgeIndicators = () => {
+      for (let i = 0; i < MAX_EDGE_INDICATORS; i++) {
+        const el = indicatorElsRef.current[i];
+        if (el) el.style.display = 'none';
+      }
+    };
+
     const clearBattleEntities = () => {
       for (const rig of fighterRigs.values()) {
         battleGroup.remove(rig.root);
@@ -218,22 +286,37 @@ export function SceneViewport({ touchInputRef, hudActionRef }: SceneViewportProp
       }
       telegraphRings.clear();
 
+      aimGroup.visible = false;
+      hideAllEdgeIndicators();
       vfx.clear();
     };
 
     let activeMatchNonce = -1;
     let lastWireframe = useGameStore.getState().showWireframe;
     let lastCameraResetNonce = useGameStore.getState().cameraResetNonce;
+    let lastAtmosphere: 'day' | 'shadow_king' = 'day';
 
     const rebuildBattleRigs = (match: MatchState, wireframe: boolean) => {
       clearBattleEntities();
+      let enemyIdx = 0;
       for (const f of match.fighters) {
         const rig = createSamuraiRig(f.armorTier, f.weaponId, f.positionRank);
-        const scale = f.isBoss ? 1.18 : f.positionRank === 'creator' ? 1.07 : 1.0;
+        const scale = f.isBoss ? 1.35 : f.positionRank === 'creator' ? 1.08 : 1.0;
         rig.root.scale.setScalar(scale);
         rig.root.userData.baseEmissive = rig.materials.primary.emissiveIntensity;
         rig.root.position.set(f.x, 0, f.z);
         rig.root.rotation.y = f.facingAngle;
+        if (f.isPlayer) {
+          rig.setRoleVisual('player');
+        } else if (f.isAllyAcer) {
+          rig.setRoleVisual('ally');
+        } else if (f.isBoss) {
+          rig.setRoleVisual('boss');
+        } else {
+          const trimHex = RIVAL_TRIM_PALETTE[enemyIdx % RIVAL_TRIM_PALETTE.length];
+          enemyIdx += 1;
+          rig.setRoleVisual('enemy', trimHex);
+        }
         rig.setWireframe(wireframe);
         battleGroup.add(rig.root);
         fighterRigs.set(f.id, rig);
@@ -248,12 +331,13 @@ export function SceneViewport({ touchInputRef, hudActionRef }: SceneViewportProp
         const ringMat = new THREE.MeshBasicMaterial({
           color: ringColor,
           transparent: true,
-          opacity: f.isPlayer ? 0.65 : 0.42,
+          opacity: f.isPlayer ? 0.68 : f.isBoss ? 0.6 : 0.44,
           side: THREE.DoubleSide,
           depthWrite: false,
         });
         const ringMesh = new THREE.Mesh(sharedIndicatorGeo, ringMat);
         ringMesh.position.set(f.x, 0.04, f.z);
+        if (f.isBoss) ringMesh.scale.setScalar(1.35);
         battleGroup.add(ringMesh);
         indicatorRings.set(f.id, ringMesh);
       }
@@ -267,8 +351,41 @@ export function SceneViewport({ touchInputRef, hudActionRef }: SceneViewportProp
     let queuedSpecial = false;
     let queuedPotion: PotionId | null = null;
 
+    // Mouse ground aiming & canvas touch pinch-zoom / showcase orbit state
+    const pointerNdc = new THREE.Vector2(0, 0);
+    const raycaster = new THREE.Raycaster();
+    const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const aimWorld = new THREE.Vector3();
+    let pointerAimActive = false;
+
+    const activeCanvasPointers = new Map<number, { x: number; y: number }>();
+    let lastPinchDist = 0;
+    let showcaseDragging = false;
+    let lastDragX = 0;
+    let showcaseZoom = 1.0; // clamped [0.62, 1.55]
+    let battleZoom = 1.0; // clamped [0.70, 1.45]
+
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+      ) {
+        return;
+      }
+
       const code = e.code;
+      const key = e.key;
+      const store = useGameStore.getState();
+
+      if (code === 'Escape' && !e.repeat) {
+        // ArmoryShopModal & BattleHud handle Escape directly; keep onTogglePause fallback if provided
+        if (store.phase === 'battle' && onTogglePauseRef.current) {
+          onTogglePauseRef.current();
+        }
+        return;
+      }
+
       if (
         code === 'Space' ||
         code === 'ArrowUp' ||
@@ -276,12 +393,10 @@ export function SceneViewport({ touchInputRef, hudActionRef }: SceneViewportProp
         code === 'ArrowLeft' ||
         code === 'ArrowRight'
       ) {
-        if (useGameStore.getState().phase === 'battle') {
+        if (store.phase === 'battle') {
           e.preventDefault();
         }
       }
-
-      const store = useGameStore.getState();
 
       if (code === 'KeyV' && !e.repeat) {
         store.cycleViewMode();
@@ -291,29 +406,25 @@ export function SceneViewport({ touchInputRef, hudActionRef }: SceneViewportProp
 
       if (code === 'KeyM' && !e.repeat) {
         store.toggleMute();
-        const nextMuted = useGameStore.getState().muted;
-        soundEngine.setMuted(nextMuted);
-        if (!nextMuted) {
-          soundEngine.playUiClick();
-        }
+        soundEngine.setMuted(useGameStore.getState().muted);
         return;
       }
 
       keysDown.add(code);
 
-      if (store.phase !== 'battle') return;
+      if (store.phase !== 'battle' || pausedRef.current || store.paused) return;
 
       if (code === 'Space' && !e.repeat) {
         queuedAttack = true;
       } else if ((code === 'ShiftLeft' || code === 'ShiftRight') && !e.repeat) {
         queuedDash = true;
-      } else if ((code === 'KeyE' || code === 'KeyQ') && !e.repeat) {
+      } else if ((code === 'KeyE' || code === 'KeyQ' || key === 'e' || key === 'E') && !e.repeat) {
         queuedSpecial = true;
-      } else if (code === 'Digit1' && !e.repeat) {
+      } else if ((code === 'Digit1' || key === '1') && !e.repeat) {
         queuedPotion = 'flame_resistance_potion';
-      } else if (code === 'Digit2' && !e.repeat) {
+      } else if ((code === 'Digit2' || key === '2') && !e.repeat) {
         queuedPotion = 'water_bottle';
-      } else if (code === 'Digit3' && !e.repeat) {
+      } else if ((code === 'Digit3' || key === '3') && !e.repeat) {
         queuedPotion = 'gold_resistance_potion';
       }
     };
@@ -327,23 +438,105 @@ export function SceneViewport({ touchInputRef, hudActionRef }: SceneViewportProp
       mouseAttackHeld = false;
     };
 
-    const onPointerDown = (e: PointerEvent) => {
-      if (e.button !== 0) return;
-      if (useGameStore.getState().phase !== 'battle') return;
-      soundEngine.unlock();
-      mouseAttackHeld = true;
-      queuedAttack = true;
+    const onPointerMove = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse') {
+        const rect = renderer.domElement.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+          pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+          pointerAimActive = true;
+        }
+      }
+
+      const tracked = activeCanvasPointers.get(e.pointerId);
+      if (!tracked) return;
+      tracked.x = e.clientX;
+      tracked.y = e.clientY;
+
+      if (activeCanvasPointers.size >= 2) {
+        // Two-finger pinch-to-zoom on open WebGL canvas
+        const pts = Array.from(activeCanvasPointers.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        if (lastPinchDist > 10 && dist > 10) {
+          const ratio = lastPinchDist / dist;
+          const phase = useGameStore.getState().phase;
+          if (phase === 'battle') {
+            battleZoom = Math.max(0.7, Math.min(1.45, battleZoom * ratio));
+          } else {
+            showcaseZoom = Math.max(0.62, Math.min(1.55, showcaseZoom * ratio));
+          }
+        }
+        lastPinchDist = dist;
+        showcaseDragging = false;
+      } else if (showcaseDragging && useGameStore.getState().phase !== 'battle') {
+        const dx = e.clientX - lastDragX;
+        lastDragX = e.clientX;
+        showcaseYaw -= dx * 0.009;
+      }
     };
 
-    const onPointerUp = () => {
-      mouseAttackHeld = false;
+    const onPointerDown = (e: PointerEvent) => {
+      activeCanvasPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (activeCanvasPointers.size >= 2) {
+        const pts = Array.from(activeCanvasPointers.values());
+        lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        showcaseDragging = false;
+        mouseAttackHeld = false;
+        return;
+      }
+
+      const store = useGameStore.getState();
+      if (store.phase !== 'battle') {
+        showcaseDragging = true;
+        lastDragX = e.clientX;
+        return;
+      }
+
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      if (pausedRef.current || store.paused) return;
+      soundEngine.unlock();
+      if (e.pointerType === 'mouse') {
+        const rect = renderer.domElement.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+          pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+          pointerAimActive = true;
+        }
+        mouseAttackHeld = true;
+        queuedAttack = true;
+      }
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      activeCanvasPointers.delete(e.pointerId);
+      if (activeCanvasPointers.size < 2) {
+        lastPinchDist = 0;
+      }
+      if (activeCanvasPointers.size === 0) {
+        showcaseDragging = false;
+        mouseAttackHeld = false;
+      }
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      // Only zoom when wheel fires directly on the WebGL canvas (never hijacks UI scroll!)
+      e.preventDefault();
+      const delta = 1 + Math.max(-0.25, Math.min(0.25, e.deltaY * 0.0012));
+      if (useGameStore.getState().phase === 'battle') {
+        battleZoom = Math.max(0.7, Math.min(1.45, battleZoom * delta));
+      } else {
+        showcaseZoom = Math.max(0.62, Math.min(1.55, showcaseZoom * delta));
+      }
     };
 
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onWindowBlur);
+    window.addEventListener('pointermove', onPointerMove);
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('wheel', onWheel, { passive: false });
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
 
     const resizeObserver = new ResizeObserver(() => {
       const w = Math.max(container.clientWidth, 1);
@@ -359,6 +552,7 @@ export function SceneViewport({ touchInputRef, hudActionRef }: SceneViewportProp
     const camTargetPos = new THREE.Vector3(0, 4.2, 8.2);
     const lookPos = new THREE.Vector3(0, 1.35, 0);
     const lookTargetPos = new THREE.Vector3(0, 1.35, 0);
+    const projVec = new THREE.Vector3();
     const vfxOriginA = { x: 0, y: 0, z: 0 };
     const vfxOriginB = { x: 0, y: 0, z: 0 };
     const playerInput: PlayerInput = {
@@ -375,6 +569,7 @@ export function SceneViewport({ touchInputRef, hudActionRef }: SceneViewportProp
 
     let showcaseYaw = 0.42;
     let shakeTrauma = 0;
+    let bossAtmosphereBlend = 0;
     let rafId = 0;
     let lastTime = performance.now();
     let elapsed = 0;
@@ -385,8 +580,14 @@ export function SceneViewport({ touchInputRef, hudActionRef }: SceneViewportProp
     const triggerCombatEffects = (events: CombatEvent[], match: MatchState) => {
       for (let i = 0; i < events.length; i++) {
         const ev = events[i];
-        if (ev.type === 'battle_start') {
-          soundEngine.playBattleStart();
+        if (ev.type === 'countdown_tick') {
+          soundEngine.playCountdownTick(ev.value);
+        } else if (ev.type === 'battle_start') {
+          soundEngine.playCountdownTick(0);
+        } else if (ev.type === 'action_feedback') {
+          if (ev.fighterId === 'player') {
+            soundEngine.playDenied();
+          }
         } else if (ev.type === 'attack') {
           soundEngine.playWeaponAttack(ev.weaponId);
           if (ev.archetype === 'melee') {
@@ -409,9 +610,17 @@ export function SceneViewport({ touchInputRef, hudActionRef }: SceneViewportProp
           vfxOriginA.y = 1.3;
           vfxOriginA.z = ev.z;
           vfx.spawnHitSparks(vfxOriginA, heavy ? 0xff7722 : 0xffe066);
-          shakeTrauma = Math.min(1, shakeTrauma + (ev.targetId === 'player' ? 0.45 : 0.22));
+          shakeTrauma = Math.min(1, shakeTrauma + (ev.targetId === 'player' ? 0.45 : 0.24));
         } else if (ev.type === 'dash') {
           soundEngine.playDash();
+          const dasher = match.fighters.find((f) => f.id === ev.fighterId);
+          const dashHex = dasher
+            ? hexStringToNumber(TIERS[dasher.armorTier].material.emissiveHex)
+            : 0x38bdf8;
+          vfxOriginA.x = ev.x;
+          vfxOriginA.y = 0.05;
+          vfxOriginA.z = ev.z;
+          vfx.spawnDashAfterimage(vfxOriginA, ev.angle, dashHex);
         } else if (ev.type === 'explosion') {
           soundEngine.playExplosion();
           vfxOriginA.x = ev.x;
@@ -474,54 +683,147 @@ export function SceneViewport({ touchInputRef, hudActionRef }: SceneViewportProp
       const player = match.fighters.find((f) => f.isPlayer) ?? match.fighters[0];
       if (!player) return 45;
 
-      // Find nearest alive opponent for smart framing
+      const isPortrait = camera.aspect < 0.78;
+
+      // Compute bounding box of alive fighters + nearest rival
       let nearestEnemy: FighterState | null = null;
       let bestDistSq = Infinity;
+      let minX = player.x;
+      let maxX = player.x;
+      let minZ = player.z;
+      let maxZ = player.z;
+
       for (let i = 0; i < match.fighters.length; i++) {
         const f = match.fighters[i];
-        if (!f.alive || f.teamId === player.teamId) continue;
-        const dx = f.x - player.x;
-        const dz = f.z - player.z;
-        const dSq = dx * dx + dz * dz;
-        if (dSq < bestDistSq) {
-          bestDistSq = dSq;
-          nearestEnemy = f;
+        if (!f.alive) continue;
+        if (f.x < minX) minX = f.x;
+        if (f.x > maxX) maxX = f.x;
+        if (f.z < minZ) minZ = f.z;
+        if (f.z > maxZ) maxZ = f.z;
+        if (f.teamId !== player.teamId) {
+          const dx = f.x - player.x;
+          const dz = f.z - player.z;
+          const dSq = dx * dx + dz * dz;
+          if (dSq < bestDistSq) {
+            bestDistSq = dSq;
+            nearestEnemy = f;
+          }
         }
       }
 
       if (viewMode === '2.5d') {
-        // True Smash Bros / Samurai Shodown side-on telephoto camera (+X looking toward -X)
-        // Clamped strictly inside <= 20.5 so no Torii gate pillar ever blocks the lens!
-        const midX = nearestEnemy ? (player.x + nearestEnemy.x) * 0.5 : player.x;
-        const midZ = nearestEnemy ? (player.z + nearestEnemy.z) * 0.5 : player.z;
-        const sep = nearestEnemy ? Math.sqrt(bestDistSq) : 8;
-        const distX = Math.max(15, Math.min(20.5, 14 + sep * 0.65));
-        const camX = Math.min(20.5, midX + distX);
-        camTargetPos.set(camX, 4.1 + sep * 0.08, midZ);
+        // Dynamic Smash-style side-on auto-zoom/pan (+X looking -X) with zero bezel clipping
+        const focusA = player;
+        const focusB = nearestEnemy ?? player;
+        const midX = (focusA.x + focusB.x) * 0.5;
+        const midZ = (focusA.z + focusB.z) * 0.5;
+        const spanZ = Math.abs(focusA.z - focusB.z) + 7.5;
+        const maxCamX = 20.4; // strictly inside Torii gate ring
+
+        let fov = isPortrait ? 52 : 36;
+        const vHalfTan = Math.tan(THREE.MathUtils.degToRad(fov * 0.5));
+        const hHalfTan = vHalfTan * Math.max(camera.aspect, 0.42);
+        let distX = (spanZ * 0.5) / hHalfTan;
+
+        // If portrait/wide span needs more room than the Torii ring allows, widen FOV cleanly
+        if (midX + distX > maxCamX) {
+          distX = Math.max(12, maxCamX - midX);
+          const neededHHalfTan = (spanZ * 0.5) / distX;
+          const neededVHalfTan = neededHHalfTan / Math.max(camera.aspect, 0.42);
+          fov = Math.min(68, Math.max(fov, THREE.MathUtils.radToDeg(Math.atan(neededVHalfTan) * 2)));
+        }
+        distX = Math.max(12.0, Math.min(20.4, distX * battleZoom));
+        const camX = Math.min(maxCamX, midX + distX);
+
+        camTargetPos.set(camX, (3.8 + spanZ * 0.06) * Math.sqrt(battleZoom), midZ);
         lookTargetPos.set(midX, 1.35, midZ);
-        return 34;
+        return fov;
       }
 
       if (viewMode === '2d') {
-        // Crisp high-angle 2D arcade top-down arena view (pulled higher on portrait mobile)
-        const isPortrait = camera.aspect < 0.78;
-        const focusX = player.x * 0.45;
-        const focusZ = player.z * 0.45 + (isPortrait ? -1.5 : 0);
-        const camY = isPortrait ? 40 : 32;
-        camTargetPos.set(focusX, camY, focusZ + 5.5);
-        lookTargetPos.set(focusX, 0, focusZ);
+        // Dynamic zoom-to-fit 2D arcade top-down arena view (frames Shadow King & FFA cleanly)
+        const spanX = maxX - minX + 10;
+        const spanZ = maxZ - minZ + 12;
+        const centerX = (minX + maxX) * 0.35 + player.x * 0.3;
+        const centerZ = (minZ + maxZ) * 0.35 + player.z * 0.3 + (isPortrait ? -1.2 : 0);
+        const aspect = Math.max(camera.aspect, 0.42);
+        const vHalfTan = Math.tan(THREE.MathUtils.degToRad(21)); // half of 42deg FOV
+        const hHalfTan = vHalfTan * aspect;
+        const needYForZ = (spanZ * 0.5) / vHalfTan;
+        const needYForX = (spanX * 0.5) / hHalfTan;
+        const baseCamY = Math.max(isPortrait ? 36 : 30, Math.min(50, Math.max(needYForZ, needYForX)));
+        const camY = Math.max(22, Math.min(58, baseCamY * battleZoom));
+        camTargetPos.set(centerX, camY, centerZ + 4.8);
+        lookTargetPos.set(centerX, 0, centerZ);
         return 42;
       }
 
-      // Default: '3d' — Heroic 3rd-person follow cam behind player (clamped inside Torii ring)
+      // Default: '3d' — Elevated 3rd-person follow cam (bottom HUD never covers feet; wider FOV on portrait)
       const lookBiasX = nearestEnemy ? (nearestEnemy.x - player.x) * 0.16 : 0;
       const lookBiasZ = nearestEnemy ? (nearestEnemy.z - player.z) * 0.16 : 0;
-      const desiredZ = player.z + 13.4;
+      const zOffset = (isPortrait ? 15.0 : 13.8) * battleZoom;
+      const baseY = (isPortrait ? 10.4 : 9.6) * battleZoom;
+      const desiredZ = player.z + zOffset;
       const clampedZ = Math.min(22.0, desiredZ);
       const liftY = desiredZ > 22.0 ? (desiredZ - 22.0) * 0.35 : 0;
-      camTargetPos.set(player.x + lookBiasX * 0.35, 8.6 + liftY, clampedZ);
-      lookTargetPos.set(player.x + lookBiasX, 1.35, player.z + lookBiasZ - 1.2);
-      return 46;
+      camTargetPos.set(player.x + lookBiasX * 0.35, baseY + liftY, clampedZ);
+      lookTargetPos.set(player.x + lookBiasX, 1.55, player.z + lookBiasZ - 1.4);
+      return isPortrait ? 56 : 46;
+    };
+
+    const updateEdgeIndicators = (match: MatchState) => {
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      if (w <= 0 || h <= 0) {
+        hideAllEdgeIndicators();
+        return;
+      }
+
+      let slot = 0;
+      for (let i = 0; i < match.fighters.length && slot < MAX_EDGE_INDICATORS; i++) {
+        const f = match.fighters[i];
+        if (!f.alive || f.isPlayer) continue;
+        projVec.set(f.x, 1.4, f.z).project(camera);
+        const behind = projVec.z > 1;
+        let nx = projVec.x;
+        let ny = projVec.y;
+        if (behind) {
+          nx = -nx;
+          ny = -ny;
+        }
+        const onScreen = !behind && Math.abs(nx) <= 0.92 && Math.abs(ny) <= 0.88;
+        if (onScreen) continue;
+
+        // Clamp onto viewport rim with safe margin
+        const angle = Math.atan2(-ny, nx);
+        const maxAxis = Math.max(Math.abs(nx), Math.abs(ny), 0.001);
+        const rimX = (nx / maxAxis) * 0.88;
+        const rimY = (ny / maxAxis) * 0.80;
+        const px = (rimX * 0.5 + 0.5) * w;
+        const py = (-rimY * 0.5 + 0.5) * h;
+
+        const el = indicatorElsRef.current[slot];
+        if (el) {
+          el.style.display = 'flex';
+          el.style.transform = `translate3d(${px.toFixed(0)}px, ${py.toFixed(0)}px, 0) translate(-50%, -50%)`;
+          el.style.borderColor = f.isAllyAcer ? '#facc15' : f.isBoss ? '#ef4444' : '#f97316';
+          el.style.color = f.isAllyAcer ? '#fef08a' : '#fecaca';
+          const arrow = el.firstElementChild as HTMLElement | null;
+          if (arrow) {
+            arrow.style.transform = `rotate(${(angle * 180) / Math.PI}deg)`;
+          }
+          const label = el.lastElementChild as HTMLElement | null;
+          if (label) {
+            label.textContent = f.isAllyAcer ? 'ACER' : f.isBoss ? 'BOSS' : f.displayName.slice(0, 6).toUpperCase();
+          }
+        }
+        slot++;
+      }
+
+      for (let i = slot; i < MAX_EDGE_INDICATORS; i++) {
+        const el = indicatorElsRef.current[i];
+        if (el) el.style.display = 'none';
+      }
     };
 
     const animate = (now: number) => {
@@ -546,6 +848,26 @@ export function SceneViewport({ touchInputRef, hudActionRef }: SceneViewportProp
       if (cameraResetNonce !== lastCameraResetNonce) {
         lastCameraResetNonce = cameraResetNonce;
         showcaseYaw = 0.42;
+        showcaseZoom = 1.0;
+        battleZoom = 1.0;
+      }
+
+      // Smooth Shadow King crimson-dusk atmosphere transition
+      const desiredAtmosphere: 'day' | 'shadow_king' =
+        phase === 'battle' && activeMatch?.mode === 'shadow_king' ? 'shadow_king' : 'day';
+      if (desiredAtmosphere !== lastAtmosphere) {
+        lastAtmosphere = desiredAtmosphere;
+        arena.setAtmosphere(desiredAtmosphere);
+      }
+      const wantBossMood = desiredAtmosphere === 'shadow_king' ? 1 : 0;
+      if (Math.abs(bossAtmosphereBlend - wantBossMood) > 0.002) {
+        bossAtmosphereBlend += (wantBossMood - bossAtmosphereBlend) * (1 - Math.exp(-3.5 * dt));
+        bgColor.copy(SKY_DAY).lerp(SKY_BOSS, bossAtmosphereBlend);
+        fogColor.copy(FOG_DAY).lerp(FOG_BOSS, bossAtmosphereBlend);
+        fog.color.copy(fogColor);
+        sunLight.color.copy(SUN_DAY).lerp(SUN_BOSS, bossAtmosphereBlend);
+        hemiLight.color.copy(HEMI_SKY_DAY).lerp(HEMI_SKY_BOSS, bossAtmosphereBlend);
+        hemiLight.groundColor.copy(HEMI_GROUND_DAY).lerp(HEMI_GROUND_BOSS, bossAtmosphereBlend);
       }
 
       // Update grasslands swaying grass & motes
@@ -562,174 +884,222 @@ export function SceneViewport({ touchInputRef, hudActionRef }: SceneViewportProp
           rebuildBattleRigs(activeMatch, showWireframe);
         }
 
-        // Gather combined keyboard + mouse + touch + HUD action inputs
-        let mx = 0;
-        let mz = 0;
-        if (keysDown.has('KeyA') || keysDown.has('ArrowLeft')) mx -= 1;
-        if (keysDown.has('KeyD') || keysDown.has('ArrowRight')) mx += 1;
-        if (keysDown.has('KeyW') || keysDown.has('ArrowUp')) mz -= 1;
-        if (keysDown.has('KeyS') || keysDown.has('ArrowDown')) mz += 1;
+        const isPaused = pausedRef.current || store.paused;
 
-        const touch = touchInputRef.current;
-        if (Math.abs(touch.moveX) > 0.05 || Math.abs(touch.moveZ) > 0.05) {
-          mx = touch.moveX;
-          mz = touch.moveZ;
-        }
+        if (!isPaused) {
+          // Gather combined keyboard + mouse + touch + HUD action inputs
+          let mx = 0;
+          let mz = 0;
+          if (keysDown.has('KeyA') || keysDown.has('ArrowLeft')) mx -= 1;
+          if (keysDown.has('KeyD') || keysDown.has('ArrowRight')) mx += 1;
+          if (keysDown.has('KeyW') || keysDown.has('ArrowUp')) mz -= 1;
+          if (keysDown.has('KeyS') || keysDown.has('ArrowDown')) mz += 1;
 
-        const hudQ = hudActionRef.current;
-
-        // Camera-oriented movement mapping: in 2.5D (+X looking -X), D/Right -> -Z, A/Left -> +Z, W/Up -> -X, S/Down -> +X
-        if (viewMode === '2.5d') {
-          playerInput.moveX = mz;
-          playerInput.moveZ = -mx;
-        } else {
-          playerInput.moveX = mx;
-          playerInput.moveZ = mz;
-        }
-        playerInput.aimAngle = null;
-        playerInput.attack =
-          queuedAttack || mouseAttackHeld || touch.attackHeld || touch.attackQueued;
-        playerInput.dash = queuedDash || touch.dashQueued;
-        playerInput.useSpecial = queuedSpecial || touch.specialQueued || hudQ.specialQueued;
-        playerInput.drinkPotion = queuedPotion ?? touch.potionQueued ?? hudQ.potionQueued;
-
-        // Clear one-shot input latches
-        queuedAttack = false;
-        queuedDash = false;
-        queuedSpecial = false;
-        queuedPotion = null;
-        touch.attackQueued = false;
-        touch.dashQueued = false;
-        touch.specialQueued = false;
-        touch.potionQueued = null;
-        hudQ.specialQueued = false;
-        hudQ.potionQueued = null;
-
-        // Step combat simulation
-        const events = stepMatch(activeMatch, playerInput, dt);
-        if (events.length > 0) {
-          triggerCombatEffects(events, activeMatch);
-          store.handleCombatEvents(events, activeMatch);
-          hudSyncTimer = 0;
-        } else {
-          hudSyncTimer += dt;
-          if (hudSyncTimer >= 0.05) {
-            hudSyncTimer = 0;
-            store.syncMatchHud(activeMatch);
+          const touch = touchInputRef.current;
+          if (Math.abs(touch.moveX) > 0.05 || Math.abs(touch.moveZ) > 0.05) {
+            mx = touch.moveX;
+            mz = touch.moveZ;
+            pointerAimActive = false;
           }
-        }
 
-        // Sync 3D Samurai rigs & ground indicators
-        for (let i = 0; i < activeMatch.fighters.length; i++) {
-          const f = activeMatch.fighters[i];
-          const rig = fighterRigs.get(f.id);
-          if (rig) {
-            rig.root.position.set(f.x, 0, f.z);
-            rig.root.rotation.y = f.facingAngle;
+          const hudQ = hudActionRef.current;
 
-            // Punchy brief hit-flash scale pop & emissive boost
-            const baseScale = f.isBoss ? 1.18 : f.positionRank === 'creator' ? 1.07 : 1.0;
-            const baseEmissive =
-              typeof rig.root.userData.baseEmissive === 'number'
-                ? rig.root.userData.baseEmissive
-                : 0.2;
-            if (f.hitFlashTimer > 0) {
-              const flashNorm = Math.min(1, f.hitFlashTimer / 0.18);
-              rig.root.scale.setScalar(baseScale * (1 + flashNorm * 0.09));
-              rig.materials.primary.emissiveIntensity = baseEmissive + flashNorm * 1.45;
-            } else {
-              rig.root.scale.setScalar(baseScale);
-              rig.materials.primary.emissiveIntensity = baseEmissive;
-            }
-
-            const animState = mapFighterAnimState(f, activeMatch);
-            const speedMag = Math.hypot(f.vx, f.vz) / 8;
-            updateSamuraiAnimation(rig, { state: animState, speed: speedMag }, dt);
-          }
-          const ring = indicatorRings.get(f.id);
-          if (ring) {
-            ring.visible = f.alive;
-            ring.position.set(f.x, 0.04, f.z);
-            if (f.activeCounterPotion) {
-              const pulse = 1.15 + Math.sin(elapsed * 16) * 0.12;
-              ring.scale.setScalar(pulse);
-            } else {
-              ring.scale.setScalar(1);
-            }
-          }
-        }
-
-        // Sync 3D Projectiles
-        activeProjIds.clear();
-        for (let i = 0; i < activeMatch.projectiles.length; i++) {
-          const p = activeMatch.projectiles[i];
-          activeProjIds.add(p.id);
-          let mesh = projectileMeshes.get(p.id);
-          if (!mesh) {
-            mesh = createProjectileMesh(p.weaponId, p.weaponTier);
-            battleGroup.add(mesh.group);
-            projectileMeshes.set(p.id, mesh);
-          }
-          mesh.group.position.set(p.x, p.y, p.z);
-          if (mesh.spinAxis === 'y') {
-            mesh.group.rotation.y += mesh.spinSpeed * dt;
-          } else if (mesh.spinAxis === 'x') {
-            mesh.group.rotation.x += mesh.spinSpeed * dt;
+          // Camera-oriented movement mapping
+          if (viewMode === '2.5d') {
+            playerInput.moveX = mz;
+            playerInput.moveZ = -mx;
           } else {
-            mesh.group.rotation.y = Math.atan2(p.vx, p.vz);
+            playerInput.moveX = mx;
+            playerInput.moveZ = mz;
           }
-        }
-        for (const [id, mesh] of projectileMeshes.entries()) {
-          if (!activeProjIds.has(id)) {
-            battleGroup.remove(mesh.group);
-            mesh.dispose();
-            projectileMeshes.delete(id);
-          }
-        }
 
-        // Sync Special Telegraph Warning Rings on the ground
-        activeCastIds.clear();
-        for (let i = 0; i < activeMatch.specialCasts.length; i++) {
-          const cast = activeMatch.specialCasts[i];
-          if (cast.resolved) continue;
-          activeCastIds.add(cast.id);
-          let tRing = telegraphRings.get(cast.id);
-          if (!tRing) {
-            const mat = new THREE.MeshBasicMaterial({
-              color: getSpecialColorHex(cast.abilityId),
-              transparent: true,
-              opacity: 0.72,
-              side: THREE.DoubleSide,
-              depthWrite: false,
-            });
-            const mesh = new THREE.Mesh(sharedTelegraphGeo, mat);
-            battleGroup.add(mesh);
-            tRing = { mesh, mat };
-            telegraphRings.set(cast.id, tRing);
+          // Desktop mouse ground aim raycast + reticle
+          const playerFighter = activeMatch.fighters.find((f) => f.isPlayer);
+          let computedAimAngle: number | null = null;
+          if (pointerAimActive && playerFighter && playerFighter.alive) {
+            raycaster.setFromCamera(pointerNdc, camera);
+            if (raycaster.ray.intersectPlane(groundPlane, aimWorld)) {
+              const dx = aimWorld.x - playerFighter.x;
+              const dz = aimWorld.z - playerFighter.z;
+              if (dx * dx + dz * dz > 0.25) {
+                computedAimAngle = Math.atan2(dx, dz);
+              }
+              const wSpec = WEAPONS[playerFighter.weaponId];
+              const showReticle = wSpec.archetype !== 'melee';
+              aimGroup.visible = showReticle && activeMatch.phase === 'fighting';
+              if (aimGroup.visible) {
+                aimGroup.position.set(aimWorld.x, 0.06, aimWorld.z);
+                aimOuterMesh.rotation.z = elapsed * 1.8;
+                if (wSpec.aoeRadius > 0) {
+                  aimBlastMesh.visible = true;
+                  aimBlastMesh.scale.setScalar(wSpec.aoeRadius);
+                } else {
+                  aimBlastMesh.visible = false;
+                }
+              }
+            } else {
+              aimGroup.visible = false;
+            }
+          } else {
+            aimGroup.visible = false;
           }
-          const progress = Math.min(1, cast.elapsed / Math.max(cast.telegraphDuration, 0.1));
-          const pulse = 1 + Math.sin(elapsed * 22) * 0.04;
-          tRing.mesh.position.set(cast.targetX, 0.08, cast.targetZ);
-          tRing.mesh.scale.setScalar(cast.radius * (0.45 + 0.55 * progress) * pulse);
-          tRing.mat.opacity = 0.45 + 0.45 * Math.abs(Math.sin(elapsed * 14));
-        }
-        for (const [id, tRing] of telegraphRings.entries()) {
-          if (!activeCastIds.has(id)) {
-            battleGroup.remove(tRing.mesh);
-            tRing.mat.dispose();
-            telegraphRings.delete(id);
+
+          playerInput.aimAngle = computedAimAngle;
+          playerInput.aimX = computedAimAngle !== null ? aimWorld.x : null;
+          playerInput.aimZ = computedAimAngle !== null ? aimWorld.z : null;
+          playerInput.attack =
+            queuedAttack || mouseAttackHeld || touch.attackHeld || touch.attackQueued;
+          playerInput.dash = queuedDash || touch.dashQueued;
+          playerInput.useSpecial = queuedSpecial || touch.specialQueued || hudQ.specialQueued;
+          playerInput.drinkPotion = queuedPotion ?? touch.potionQueued ?? hudQ.potionQueued;
+
+          // Clear one-shot input latches
+          queuedAttack = false;
+          queuedDash = false;
+          queuedSpecial = false;
+          queuedPotion = null;
+          touch.attackQueued = false;
+          touch.dashQueued = false;
+          touch.specialQueued = false;
+          touch.potionQueued = null;
+          hudQ.specialQueued = false;
+          hudQ.potionQueued = null;
+
+          // Step combat simulation
+          const events = stepMatch(activeMatch, playerInput, dt);
+          if (events.length > 0) {
+            triggerCombatEffects(events, activeMatch);
+            store.handleCombatEvents(events, activeMatch);
+            hudSyncTimer = 0;
+          } else {
+            hudSyncTimer += dt;
+            if (hudSyncTimer >= 0.05) {
+              hudSyncTimer = 0;
+              store.syncMatchHud(activeMatch);
+            }
           }
+
+          // Sync 3D Samurai rigs & ground indicators
+          for (let i = 0; i < activeMatch.fighters.length; i++) {
+            const f = activeMatch.fighters[i];
+            const rig = fighterRigs.get(f.id);
+            if (rig) {
+              rig.root.position.set(f.x, 0, f.z);
+              rig.root.rotation.y = f.facingAngle;
+
+              const baseScale = f.isBoss ? 1.35 : f.positionRank === 'creator' ? 1.08 : 1.0;
+              const baseEmissive =
+                typeof rig.root.userData.baseEmissive === 'number'
+                  ? rig.root.userData.baseEmissive
+                  : 0.2;
+              if (f.hitFlashTimer > 0) {
+                const flashNorm = Math.min(1, f.hitFlashTimer / 0.18);
+                rig.root.scale.setScalar(baseScale * (1 + flashNorm * 0.09));
+                rig.materials.primary.emissiveIntensity = baseEmissive + flashNorm * 1.45;
+              } else {
+                rig.root.scale.setScalar(baseScale);
+                rig.materials.primary.emissiveIntensity = baseEmissive;
+              }
+
+              const animState = mapFighterAnimState(f, activeMatch);
+              const speedMag = Math.hypot(f.vx, f.vz) / 8;
+              updateSamuraiAnimation(rig, { state: animState, speed: speedMag }, dt);
+
+              const showOverhead =
+                f.alive &&
+                !f.isPlayer &&
+                (viewMode === '2d' || activeMatch.mode === 'ffa' || f.isAllyAcer);
+              rig.updateOverheadHp(f.hitsRemaining, f.maxHits, showOverhead, camera.quaternion);
+            }
+            const ring = indicatorRings.get(f.id);
+            if (ring) {
+              ring.visible = f.alive;
+              ring.position.set(f.x, 0.04, f.z);
+              const baseRingScale = f.isBoss ? 1.35 : 1.0;
+              if (f.activeCounterPotion) {
+                const pulse = baseRingScale * (1.15 + Math.sin(elapsed * 16) * 0.12);
+                ring.scale.setScalar(pulse);
+              } else {
+                ring.scale.setScalar(baseRingScale);
+              }
+            }
+          }
+
+          // Sync 3D Projectiles
+          activeProjIds.clear();
+          for (let i = 0; i < activeMatch.projectiles.length; i++) {
+            const p = activeMatch.projectiles[i];
+            activeProjIds.add(p.id);
+            let mesh = projectileMeshes.get(p.id);
+            if (!mesh) {
+              mesh = createProjectileMesh(p.weaponId, p.weaponTier);
+              battleGroup.add(mesh.group);
+              projectileMeshes.set(p.id, mesh);
+            }
+            mesh.group.position.set(p.x, p.y, p.z);
+            if (mesh.spinAxis === 'y') {
+              mesh.group.rotation.y += mesh.spinSpeed * dt;
+            } else if (mesh.spinAxis === 'x') {
+              mesh.group.rotation.x += mesh.spinSpeed * dt;
+            } else {
+              mesh.group.rotation.y = Math.atan2(p.vx, p.vz);
+            }
+          }
+          for (const [id, mesh] of projectileMeshes.entries()) {
+            if (!activeProjIds.has(id)) {
+              battleGroup.remove(mesh.group);
+              mesh.dispose();
+              projectileMeshes.delete(id);
+            }
+          }
+
+          // Sync Special Telegraph Warning Rings on the ground
+          activeCastIds.clear();
+          for (let i = 0; i < activeMatch.specialCasts.length; i++) {
+            const cast = activeMatch.specialCasts[i];
+            if (cast.resolved) continue;
+            activeCastIds.add(cast.id);
+            let tRing = telegraphRings.get(cast.id);
+            if (!tRing) {
+              const mat = new THREE.MeshBasicMaterial({
+                color: getSpecialColorHex(cast.abilityId),
+                transparent: true,
+                opacity: 0.72,
+                side: THREE.DoubleSide,
+                depthWrite: false,
+              });
+              const mesh = new THREE.Mesh(sharedTelegraphGeo, mat);
+              battleGroup.add(mesh);
+              tRing = { mesh, mat };
+              telegraphRings.set(cast.id, tRing);
+            }
+            const progress = Math.min(1, cast.elapsed / Math.max(cast.telegraphDuration, 0.1));
+            const pulse = 1 + Math.sin(elapsed * 22) * 0.04;
+            tRing.mesh.position.set(cast.targetX, 0.08, cast.targetZ);
+            tRing.mesh.scale.setScalar(cast.radius * (0.45 + 0.55 * progress) * pulse);
+            tRing.mat.opacity = 0.45 + 0.45 * Math.abs(Math.sin(elapsed * 14));
+          }
+          for (const [id, tRing] of telegraphRings.entries()) {
+            if (!activeCastIds.has(id)) {
+              battleGroup.remove(tRing.mesh);
+              tRing.mat.dispose();
+              telegraphRings.delete(id);
+            }
+          }
+
+          vfx.update(dt);
         }
 
         targetFov = computeBattleCameraTargets(activeMatch, viewMode);
       } else {
-        // Title / Armory Showcase Phase
+        // Title / Armory Showcase Phase (Always medium heroic framing — zero high aerial slab exposure)
         if (fighterRigs.size > 0) {
           clearBattleEntities();
           activeMatchNonce = -1;
         }
         battleGroup.visible = false;
         showcaseGroup.visible = true;
+        hideAllEdgeIndicators();
 
         const profile = store.getActiveProfile();
         ensureShowcaseRig(
@@ -745,34 +1115,44 @@ export function SceneViewport({ touchInputRef, hudActionRef }: SceneViewportProp
           updateSamuraiAnimation(showcaseRig, 'idle', dt);
         }
 
-        showcaseYaw += dt * 0.28;
+        if (!showcaseDragging) {
+          showcaseYaw += dt * 0.28;
+        }
         const isPortraitShowcase = camera.aspect < 0.78;
+        const isDesktopArmory = phase === 'armory' && camera.aspect >= 1.1;
+        const lookShiftX = isDesktopArmory ? 1.55 : 0;
+
         if (viewMode === '2.5d') {
           camTargetPos.set(
-            Math.sin(showcaseYaw * 0.35) * 1.4,
+            Math.sin(showcaseYaw * 0.35) * 1.4 + lookShiftX,
             isPortraitShowcase ? 1.85 : 2.0,
-            isPortraitShowcase ? 10.6 : 9.2,
+            (isPortraitShowcase ? 10.6 : 9.0) * showcaseZoom,
           );
-          lookTargetPos.set(0, isPortraitShowcase ? -0.35 : 1.35, 0);
+          lookTargetPos.set(lookShiftX, isPortraitShowcase ? -0.35 : 1.35, 0);
           targetFov = 32;
         } else if (viewMode === '2d') {
-          camTargetPos.set(0, isPortraitShowcase ? 17.5 : 15.5, 4.2);
-          lookTargetPos.set(0, isPortraitShowcase ? -0.35 : 0.8, 0);
+          // Medium heroic elevated showcase on Title (never high aerial zoom exposing slab edge)
+          const r = (isPortraitShowcase ? 7.6 : 6.6) * showcaseZoom;
+          camTargetPos.set(
+            Math.sin(showcaseYaw * 0.5) * r * 0.5 + lookShiftX,
+            (isPortraitShowcase ? 4.4 : 4.8) * showcaseZoom,
+            Math.cos(showcaseYaw * 0.5) * r,
+          );
+          lookTargetPos.set(lookShiftX, isPortraitShowcase ? -0.25 : 1.2, 0);
           targetFov = 42;
         } else {
-          const r = isPortraitShowcase ? 7.4 : 6.2;
+          const r = (isPortraitShowcase ? 7.4 : 6.0) * showcaseZoom;
           camTargetPos.set(
-            Math.sin(showcaseYaw) * r,
-            isPortraitShowcase ? 2.0 : 2.6,
+            Math.sin(showcaseYaw) * r + lookShiftX,
+            (isPortraitShowcase ? 2.0 : 2.45) * Math.sqrt(showcaseZoom),
             Math.cos(showcaseYaw) * r,
           );
-          lookTargetPos.set(0, isPortraitShowcase ? -0.35 : 1.35, 0);
+          lookTargetPos.set(lookShiftX, isPortraitShowcase ? -0.35 : 1.35, 0);
           targetFov = 44;
         }
-      }
 
-      // Update pooled 3D VFX
-      vfx.update(dt);
+        vfx.update(dt);
+      }
 
       // Smooth camera interpolation + subtle hit-shake
       const camLerp = 1 - Math.exp(-8 * dt);
@@ -784,7 +1164,7 @@ export function SceneViewport({ touchInputRef, hudActionRef }: SceneViewportProp
         camera.updateProjectionMatrix();
       }
 
-      if (shakeTrauma > 0.001) {
+      if (shakeTrauma > 0.001 && !pausedRef.current && !store.paused && !store.reducedMotion) {
         const shake = shakeTrauma * shakeTrauma * 0.42;
         camera.position.set(
           camPos.x + Math.sin(elapsed * 57) * shake,
@@ -793,9 +1173,14 @@ export function SceneViewport({ touchInputRef, hudActionRef }: SceneViewportProp
         );
         shakeTrauma = Math.max(0, shakeTrauma - dt * 2.6);
       } else {
+        if (store.reducedMotion) shakeTrauma = 0;
         camera.position.copy(camPos);
       }
       camera.lookAt(lookPos);
+
+      if (phase === 'battle' && activeMatch) {
+        updateEdgeIndicators(activeMatch);
+      }
 
       renderer.render(scene, camera);
 
@@ -821,8 +1206,11 @@ export function SceneViewport({ touchInputRef, hudActionRef }: SceneViewportProp
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onWindowBlur);
+      window.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('wheel', onWheel);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
 
       clearBattleEntities();
       if (showcaseRig) {
@@ -832,6 +1220,10 @@ export function SceneViewport({ touchInputRef, hudActionRef }: SceneViewportProp
       }
       sharedIndicatorGeo.dispose();
       sharedTelegraphGeo.dispose();
+      aimOuterGeo.dispose();
+      aimOuterMat.dispose();
+      aimBlastGeo.dispose();
+      aimBlastMat.dispose();
       vfx.dispose();
       arena.dispose();
       envRT.dispose();
@@ -847,6 +1239,23 @@ export function SceneViewport({ touchInputRef, hudActionRef }: SceneViewportProp
       ref={containerRef}
       data-testid="scene-viewport"
       className="fixed inset-0 h-full w-full overflow-hidden"
-    />
+    >
+      {/* Off-screen enemy / boss / ally edge indicators (zero React re-renders per frame) */}
+      <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden">
+        {Array.from({ length: MAX_EDGE_INDICATORS }, (_, idx) => (
+          <div
+            key={idx}
+            ref={(el) => {
+              indicatorElsRef.current[idx] = el;
+            }}
+            style={{ display: 'none' }}
+            className="absolute left-0 top-0 items-center gap-1 rounded-full border-2 bg-[#140e10]/90 px-2 py-0.5 text-[10px] font-black tracking-wider shadow-lg"
+          >
+            <span className="inline-block text-xs leading-none">➤</span>
+            <span />
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }

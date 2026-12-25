@@ -16,6 +16,7 @@ export interface CombatVfxManager {
   spawnHitSparks: (origin: Vec3Like, colorHex?: number) => void;
   spawnExplosion: (origin: Vec3Like, radius?: number) => void;
   spawnKoShockwave: (origin: Vec3Like, colorHex?: number) => void;
+  spawnDashAfterimage: (origin: Vec3Like, yaw: number, colorHex?: number) => void;
   update: (dt: number) => void;
   clear: () => void;
   dispose: () => void;
@@ -109,8 +110,18 @@ interface ExplosionSlot {
   flashMat: THREE.MeshBasicMaterial;
   sphere: THREE.Mesh;
   sphereMat: THREE.MeshBasicMaterial;
+  smokeCloud: THREE.Mesh;
+  smokeMat: THREE.MeshBasicMaterial;
   ring: THREE.Mesh;
   ringMat: THREE.MeshBasicMaterial;
+}
+
+interface DashSlot {
+  active: boolean;
+  age: number;
+  duration: number;
+  root: THREE.Group;
+  mat: THREE.MeshBasicMaterial;
 }
 
 interface KoSlot {
@@ -239,25 +250,27 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
   if (hexShieldTex) textures.push(hexShieldTex);
 
   // Shared reusable geometries
-  const spireGeo = trackGeo(new THREE.ConeGeometry(0.46, 2.8, 5));
-  const spireCoreGeo = trackGeo(new THREE.ConeGeometry(0.3, 2.95, 5));
-  const poolPlaneGeo = trackGeo(new THREE.PlaneGeometry(5.6, 5.6));
+  const spireGeo = trackGeo(new THREE.ConeGeometry(0.54, 3.6, 5));
+  const spireCoreGeo = trackGeo(new THREE.ConeGeometry(0.36, 3.85, 5));
+  const poolPlaneGeo = trackGeo(new THREE.PlaneGeometry(6.4, 6.4));
   const ringGeo = trackGeo(new THREE.RingGeometry(0.68, 1.0, 28));
-  const innerBeamGeo = trackGeo(new THREE.CylinderGeometry(0.08, 0.12, 1, 8));
+  const innerBeamGeo = trackGeo(new THREE.CylinderGeometry(0.16, 0.22, 1, 10));
   innerBeamGeo.rotateX(Math.PI / 2);
-  const outerBeamGeo = trackGeo(new THREE.CylinderGeometry(0.22, 0.34, 1, 10));
+  const outerBeamGeo = trackGeo(new THREE.CylinderGeometry(0.42, 0.56, 1, 12));
   outerBeamGeo.rotateX(Math.PI / 2);
-  const orbGeo = trackGeo(new THREE.SphereGeometry(0.24, 10, 8));
-  const vortexRingGeo = trackGeo(new THREE.TorusGeometry(1.15, 0.09, 6, 22));
+  const orbGeo = trackGeo(new THREE.SphereGeometry(0.28, 10, 8));
+  const vortexRingGeo = trackGeo(new THREE.TorusGeometry(1.25, 0.11, 6, 22));
   vortexRingGeo.rotateX(Math.PI / 2);
-  const vortexCoreGeo = trackGeo(new THREE.CylinderGeometry(0.65, 1.4, 3.4, 12, 1, true));
-  const domeGeo = trackGeo(new THREE.SphereGeometry(1.58, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.65));
-  const slashGeo = trackGeo(new THREE.RingGeometry(0.7, 1.65, 18, 1, -Math.PI * 0.45, Math.PI * 0.9));
+  const vortexCoreGeo = trackGeo(new THREE.CylinderGeometry(0.7, 1.55, 3.8, 12, 1, true));
+  const domeGeo = trackGeo(new THREE.SphereGeometry(1.62, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.65));
+  const slashGeo = trackGeo(new THREE.RingGeometry(0.65, 1.92, 20, 1, -Math.PI * 0.5, Math.PI));
   slashGeo.rotateX(-Math.PI / 2);
-  const sparkGeo = trackGeo(new THREE.OctahedronGeometry(0.1, 0));
+  const sparkGeo = trackGeo(new THREE.OctahedronGeometry(0.11, 0));
   const explosionSphereGeo = trackGeo(new THREE.SphereGeometry(1, 16, 12));
-  const koPillarCoreGeo = trackGeo(new THREE.CylinderGeometry(0.36, 0.68, 11, 14, 1, true));
-  const koPillarAuraGeo = trackGeo(new THREE.CylinderGeometry(0.85, 1.45, 10, 14, 1, true));
+  const koPillarCoreGeo = trackGeo(new THREE.CylinderGeometry(0.38, 0.72, 11, 14, 1, true));
+  const koPillarAuraGeo = trackGeo(new THREE.CylinderGeometry(0.9, 1.5, 10, 14, 1, true));
+  const dashBodyGeo = trackGeo(new THREE.CylinderGeometry(0.28, 0.36, 1.45, 8));
+  const dashHeadGeo = trackGeo(new THREE.SphereGeometry(0.22, 8, 6));
 
   // --- POOL 1: LAVA RISE (molten pool + jagged dark-crusted volcanic spires + glowing magma cores) ---
   const lavaPool: LavaSlot[] = [];
@@ -554,7 +567,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     sparkPool.push({ active: false, age: 0, duration: 0.36, mesh, mat, vx: 0, vy: 0, vz: 0 });
   }
 
-  // --- POOL 7: GRENADE EXPLOSIONS (white-hot core flash + fiery additive shockwave + ring) ---
+  // --- POOL 7: GRENADE EXPLOSIONS (white-hot core + fiery orange-red fireball + dark smoke + ground blast ring) ---
   const explosionPool: ExplosionSlot[] = [];
   for (let i = 0; i < 6; i++) {
     const root = new THREE.Group();
@@ -562,9 +575,9 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
 
     const flashMat = trackMat(
       new THREE.MeshBasicMaterial({
-        color: 0xfffce0,
+        color: 0xfff8d6,
         transparent: true,
-        opacity: 0.96,
+        opacity: 0.98,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
@@ -574,9 +587,9 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
 
     const sphereMat = trackMat(
       new THREE.MeshBasicMaterial({
-        color: 0xff5a14,
+        color: 0xff3b08,
         transparent: true,
-        opacity: 0.82,
+        opacity: 0.88,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
@@ -584,11 +597,23 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     const sphere = new THREE.Mesh(explosionSphereGeo, sphereMat);
     root.add(sphere);
 
+    const smokeMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0x241916,
+        transparent: true,
+        opacity: 0.58,
+        depthWrite: false,
+      })
+    );
+    const smokeCloud = new THREE.Mesh(explosionSphereGeo, smokeMat);
+    smokeCloud.position.y = 0.65;
+    root.add(smokeCloud);
+
     const ringMat = trackMat(
       new THREE.MeshBasicMaterial({
-        color: 0xffd24d,
+        color: 0xff6b14,
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.94,
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
@@ -603,16 +628,42 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     explosionPool.push({
       active: false,
       age: 0,
-      duration: 0.56,
-      maxRadius: 3.5,
+      duration: 0.62,
+      maxRadius: 3.6,
       root,
       flashCore,
       flashMat,
       sphere,
       sphereMat,
+      smokeCloud,
+      smokeMat,
       ring,
       ringMat,
     });
+  }
+
+  // --- POOL 9: DASH AFTERIMAGE SILHOUETTES (6 slots) ---
+  const dashPool: DashSlot[] = [];
+  for (let i = 0; i < 6; i++) {
+    const root = new THREE.Group();
+    root.visible = false;
+    const mat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0x5effa8,
+        transparent: true,
+        opacity: 0.55,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    const body = new THREE.Mesh(dashBodyGeo, mat);
+    body.position.y = 0.9;
+    root.add(body);
+    const head = new THREE.Mesh(dashHeadGeo, mat);
+    head.position.y = 1.78;
+    root.add(head);
+    group.add(root);
+    dashPool.push({ active: false, age: 0, duration: 0.28, root, mat });
   }
 
   // --- POOL 8: KO SHOCKWAVE (white-hot pillar core + additive aura pillar + twin rings) ---
@@ -812,13 +863,28 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     slot.maxRadius = radius;
     slot.root.visible = true;
     slot.root.position.set(origin.x, origin.y ?? 0.2, origin.z);
-    slot.flashCore.scale.setScalar(0.25);
-    slot.sphere.scale.setScalar(0.35);
-    slot.ring.scale.setScalar(0.4);
-    slot.flashMat.opacity = 0.96;
-    slot.sphereMat.opacity = 0.86;
-    slot.ringMat.opacity = 0.94;
-    spawnHitSparks({ x: origin.x, y: (origin.y ?? 0) + 0.8, z: origin.z }, 0xff8c1a);
+    slot.flashCore.scale.setScalar(0.28);
+    slot.sphere.scale.setScalar(0.4);
+    slot.smokeCloud.scale.setScalar(0.32);
+    slot.ring.scale.setScalar(0.45);
+    slot.flashMat.opacity = 0.98;
+    slot.sphereMat.opacity = 0.9;
+    slot.smokeMat.opacity = 0.62;
+    slot.ringMat.opacity = 0.95;
+    spawnHitSparks({ x: origin.x, y: (origin.y ?? 0) + 0.8, z: origin.z }, 0xff4d0a);
+    spawnHitSparks({ x: origin.x, y: (origin.y ?? 0) + 1.1, z: origin.z }, 0xffcc33);
+  }
+
+  function spawnDashAfterimage(origin: Vec3Like, yaw: number, colorHex = 0x5effa8): void {
+    const slot = dashPool.find((s) => !s.active) ?? dashPool[0];
+    slot.active = true;
+    slot.age = 0;
+    slot.root.visible = true;
+    slot.root.position.set(origin.x, origin.y ?? 0, origin.z);
+    slot.root.rotation.y = yaw;
+    slot.root.scale.set(1, 1, 1);
+    slot.mat.color.setHex(colorHex);
+    slot.mat.opacity = 0.58;
   }
 
   function spawnKoShockwave(origin: Vec3Like, colorHex = 0xff2e4c): void {
@@ -992,12 +1058,30 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
         continue;
       }
       const easeOut = 1 - (1 - p) * (1 - p);
-      s.flashCore.scale.setScalar(0.25 + easeOut * s.maxRadius * 0.45);
-      s.flashMat.opacity = Math.max(0, 1 - p * 2.2);
-      s.sphere.scale.setScalar(0.35 + easeOut * s.maxRadius * 0.78);
-      s.ring.scale.setScalar(0.5 + easeOut * s.maxRadius * 1.25);
-      s.sphereMat.opacity = (1 - p) * 0.84;
-      s.ringMat.opacity = (1 - p) * 0.94;
+      s.flashCore.scale.setScalar(0.28 + easeOut * s.maxRadius * 0.48);
+      s.flashMat.opacity = Math.max(0, 1 - p * 2.3);
+      s.sphere.scale.setScalar(0.4 + easeOut * s.maxRadius * 0.82);
+      s.smokeCloud.scale.setScalar(0.38 + easeOut * s.maxRadius * 0.95);
+      s.smokeCloud.position.y = 0.45 + p * 1.65;
+      s.smokeMat.opacity = Math.max(0, (1 - p) * 0.62);
+      s.ring.scale.setScalar(0.55 + easeOut * s.maxRadius * 1.3);
+      s.sphereMat.opacity = (1 - p) * 0.88;
+      s.ringMat.opacity = (1 - p) * 0.95;
+    }
+
+    // Dash Afterimages
+    for (let i = 0; i < dashPool.length; i++) {
+      const s = dashPool[i];
+      if (!s.active) continue;
+      s.age += safeDt;
+      const p = s.age / s.duration;
+      if (p >= 1) {
+        s.active = false;
+        s.root.visible = false;
+        continue;
+      }
+      s.mat.opacity = (1 - p) * 0.58;
+      s.root.scale.set(1 + p * 0.15, 1, 1 + p * 0.15);
     }
 
     // KO Shockwaves
@@ -1031,6 +1115,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     for (const s of sparkPool) { s.active = false; s.mesh.visible = false; }
     for (const s of explosionPool) { s.active = false; s.root.visible = false; }
     for (const s of koPool) { s.active = false; s.root.visible = false; }
+    for (const s of dashPool) { s.active = false; s.root.visible = false; }
   }
 
   function dispose(): void {
@@ -1057,6 +1142,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     spawnHitSparks,
     spawnExplosion,
     spawnKoShockwave,
+    spawnDashAfterimage,
     update,
     clear,
     dispose,

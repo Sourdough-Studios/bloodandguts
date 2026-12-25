@@ -2,11 +2,13 @@ import { create } from 'zustand';
 import {
   BATTLE_START_CALLOUT,
   POTIONS,
+  SPECIAL_ABILITIES,
   TIERS,
   WEAPONS,
   createDefaultProfiles,
 } from '../game/catalog';
 import {
+  DASH_COOLDOWN,
   advanceTournamentBracket,
   createMatch,
   createTournamentBracket,
@@ -49,9 +51,14 @@ export interface FighterHudSummary {
   hitsRemaining: number;
   maxHits: number;
   alive: boolean;
+  attackCooldown: number;
+  attackMaxCooldown: number;
   specialCooldown: number;
+  specialMaxCooldown: number;
   dashCooldown: number;
+  dashMaxCooldown: number;
   activeCounterPotion: PotionId | null;
+  activeCounterTimer: number;
   potions: Record<PotionId, number>;
   infinitePotions: boolean;
 }
@@ -59,6 +66,8 @@ export interface FighterHudSummary {
 export interface MatchHudSnapshot {
   mode: CombatMode;
   phase: MatchState['phase'];
+  introCountdown: 3 | 2 | 1 | 0;
+  koSlowMoActive: boolean;
   elapsedTime: number;
   aliveCount: number;
   totalCount: number;
@@ -79,6 +88,8 @@ interface PersistedSave {
   allyAcer: boolean;
   muted: boolean;
   viewMode?: ViewMode;
+  reducedMotion?: boolean;
+  highContrast?: boolean;
 }
 
 function loadPersistedSave(): PersistedSave | null {
@@ -116,6 +127,8 @@ function loadPersistedSave(): PersistedSave | null {
       allyAcer: Boolean(parsed.allyAcer),
       muted: Boolean(parsed.muted),
       viewMode,
+      reducedMotion: Boolean(parsed.reducedMotion),
+      highContrast: Boolean(parsed.highContrast),
     };
   } catch {
     return null;
@@ -132,25 +145,34 @@ function savePersistedState(state: PersistedSave): void {
 }
 
 export function buildMatchHudSnapshot(match: MatchState): MatchHudSnapshot {
-  const mapFighter = (f: FighterState): FighterHudSummary => ({
-    id: f.id,
-    isPlayer: f.isPlayer,
-    isAllyAcer: f.isAllyAcer,
-    isBoss: f.isBoss,
-    displayName: f.displayName,
-    weaponId: f.weaponId,
-    armorTier: f.armorTier,
-    specialAbility: f.specialAbility,
-    positionRank: f.positionRank,
-    hitsRemaining: f.hitsRemaining,
-    maxHits: f.maxHits,
-    alive: f.alive,
-    specialCooldown: f.specialCooldown,
-    dashCooldown: f.dashCooldown,
-    activeCounterPotion: f.activeCounterPotion,
-    potions: { ...f.potions },
-    infinitePotions: f.infinitePotions,
-  });
+  const mapFighter = (f: FighterState): FighterHudSummary => {
+    const weaponTierScale = TIERS[f.weaponTier].cooldownScale;
+    const armorTierScale = TIERS[f.armorTier].cooldownScale;
+    return {
+      id: f.id,
+      isPlayer: f.isPlayer,
+      isAllyAcer: f.isAllyAcer,
+      isBoss: f.isBoss,
+      displayName: f.displayName,
+      weaponId: f.weaponId,
+      armorTier: f.armorTier,
+      specialAbility: f.specialAbility,
+      positionRank: f.positionRank,
+      hitsRemaining: f.hitsRemaining,
+      maxHits: f.maxHits,
+      alive: f.alive,
+      attackCooldown: f.attackCooldown,
+      attackMaxCooldown: WEAPONS[f.weaponId].cooldown * weaponTierScale,
+      specialCooldown: f.specialCooldown,
+      specialMaxCooldown: SPECIAL_ABILITIES[f.specialAbility].cooldown * armorTierScale,
+      dashCooldown: f.dashCooldown,
+      dashMaxCooldown: DASH_COOLDOWN,
+      activeCounterPotion: f.activeCounterPotion,
+      activeCounterTimer: f.activeCounterTimer,
+      potions: { ...f.potions },
+      infinitePotions: f.infinitePotions,
+    };
+  };
 
   const player = match.fighters.find((f) => f.isPlayer);
   const allyAcer = match.fighters.find((f) => f.isAllyAcer);
@@ -159,6 +181,8 @@ export function buildMatchHudSnapshot(match: MatchState): MatchHudSnapshot {
   return {
     mode: match.mode,
     phase: match.phase,
+    introCountdown: match.introCountdown,
+    koSlowMoActive: match.phase === 'ko_finish',
     elapsedTime: match.elapsedTime,
     aliveCount: match.fighters.filter((f) => f.alive).length,
     totalCount: match.fighters.length,
@@ -188,6 +212,9 @@ export interface GameState {
   allyAcer: boolean;
   viewMode: ViewMode;
   muted: boolean;
+  paused: boolean;
+  reducedMotion: boolean;
+  highContrast: boolean;
   showTouchControls: boolean;
   showWireframe: boolean;
   showStats: boolean;
@@ -212,6 +239,10 @@ export interface GameState {
   toggleStats: () => void;
   toggleMute: () => void;
   setMuted: (muted: boolean) => void;
+  setPaused: (paused: boolean) => void;
+  togglePaused: () => void;
+  toggleReducedMotion: () => void;
+  toggleHighContrast: () => void;
   setViewMode: (viewMode: ViewMode) => void;
   cycleViewMode: () => void;
   toggleTouchControls: () => void;
@@ -257,6 +288,8 @@ const initialMode: CombatMode = initialPersisted?.selectedMode ?? '1v1';
 const initialAllyAcer = initialPersisted?.allyAcer ?? false;
 const initialMuted = initialPersisted?.muted ?? false;
 const initialViewMode: ViewMode = initialPersisted?.viewMode ?? '3d';
+const initialReducedMotion = initialPersisted?.reducedMotion ?? false;
+const initialHighContrast = initialPersisted?.highContrast ?? false;
 
 const VIEW_MODE_CYCLE: readonly ViewMode[] = ['3d', '2.5d', '2d'];
 
@@ -268,6 +301,8 @@ function persistFromState(s: GameState): void {
     allyAcer: s.allyAcer,
     muted: s.muted,
     viewMode: s.viewMode,
+    reducedMotion: s.reducedMotion,
+    highContrast: s.highContrast,
   });
 }
 
@@ -279,6 +314,9 @@ export const useGameStore = create<GameState>((set, get) => ({
   allyAcer: initialAllyAcer,
   viewMode: initialViewMode,
   muted: initialMuted,
+  paused: false,
+  reducedMotion: initialReducedMotion,
+  highContrast: initialHighContrast,
   showTouchControls: false,
   showWireframe: false,
   showStats: true,
@@ -308,6 +346,16 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
   setMuted: (muted) => {
     set({ muted });
+    persistFromState(get());
+  },
+  setPaused: (paused) => set({ paused }),
+  togglePaused: () => set((s) => ({ paused: !s.paused })),
+  toggleReducedMotion: () => {
+    set((s) => ({ reducedMotion: !s.reducedMotion }));
+    persistFromState(get());
+  },
+  toggleHighContrast: () => {
+    set((s) => ({ highContrast: !s.highContrast }));
     persistFromState(get());
   },
   setViewMode: (viewMode) => {
@@ -544,6 +592,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     set({
       phase: 'battle',
+      paused: false,
       selectedMode: mode,
       tournament,
       activeMatch: match,
@@ -574,6 +623,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   returnToTitle: () => {
     set({
       phase: 'title',
+      paused: false,
       activeMatch: null,
       matchHud: null,
       lastPrize: null,
@@ -597,7 +647,23 @@ export const useGameStore = create<GameState>((set, get) => ({
     let lastPrize = s.lastPrize;
 
     for (const ev of events) {
-      if (ev.type === 'ko') {
+      if (ev.type === 'battle_start') {
+        newBanners.push({
+          id: ++bannerSeq,
+          kind: 'start',
+          text: BATTLE_START_CALLOUT,
+          accentHex: '#ef4444',
+          expiresAt: now + 1100,
+        });
+      } else if (ev.type === 'action_feedback' && ev.fighterId === 'player') {
+        newBanners.push({
+          id: ++bannerSeq,
+          kind: 'info',
+          text: ev.message,
+          accentHex: ev.kind === 'potion_already_active' ? '#38bdf8' : '#f59e0b',
+          expiresAt: now + 1300,
+        });
+      } else if (ev.type === 'ko') {
         newBanners.push({
           id: ++bannerSeq,
           kind: 'ko',
@@ -615,7 +681,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           id: ++bannerSeq,
           kind: 'counter',
           text: ev.message,
-          subtext: `${ev.defenderName} countered with ${POTIONS[ev.potionId].name}!`,
+          subtext: `${ev.defenderName} countered with ${POTIONS[ev.potionId].name}!${ev.rewardText ? ` ${ev.rewardText}` : ''}`,
           accentHex: '#38bdf8',
           expiresAt: now + 2000,
         });
