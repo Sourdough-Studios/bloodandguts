@@ -18,6 +18,7 @@ describe('Blood and Guts App Integration', () => {
       activeMatch: null,
       matchHud: null,
       banners: [],
+      creatorUnlocked: false,
     });
   });
 
@@ -46,13 +47,29 @@ describe('Blood and Guts App Integration', () => {
     expect(screen.getByText(/Blood and Guts, Go!/i)).toBeInTheDocument();
   });
 
-  it('switches to Acer (Creator) profile and supports 3D / 2.5D / 2D view mode toggling', () => {
+  it('gates Acer (Creator) profile behind unlock and supports 3D / 2.5D / 2D view mode toggling', () => {
     render(<App />);
 
+    // Locked by default — clicking Acer (Creator) opens the Creator Access modal without switching
     const acerBtn = screen.getByRole('button', { name: /^Acer \(Creator\)/i });
     fireEvent.click(acerBtn);
+    expect(useGameStore.getState().getActiveProfile().id).toBe('normal');
+
+    const codeInput = screen.getByPlaceholderText(/Enter access code/i);
+    const unlockBtn = screen.getByRole('button', { name: /^Unlock$/i });
+
+    // Wrong code shows error and stays locked
+    fireEvent.change(codeInput, { target: { value: 'WRONG' } });
+    fireEvent.click(unlockBtn);
+    expect(screen.getByRole('alert')).toHaveTextContent(/Invalid access code/i);
+    expect(useGameStore.getState().creatorUnlocked).toBe(false);
+
+    // Valid code unlocks and switches immediately to Acer (Creator)
+    fireEvent.change(codeInput, { target: { value: 'ACER2026' } });
+    fireEvent.click(unlockBtn);
 
     const profile = useGameStore.getState().getActiveProfile();
+    expect(useGameStore.getState().creatorUnlocked).toBe(true);
     expect(profile.id).toBe('acer_creator');
     expect(profile.position).toBe('creator');
     expect(profile.equippedArmor).toBe('golden_crown');

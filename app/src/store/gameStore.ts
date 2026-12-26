@@ -44,6 +44,40 @@ export type { GamePhase, RenderTelemetry, ViewMode } from '../game/types';
 export { calculateWinStreakBonus, getSamuraiMasteryTitle } from '../game/catalog';
 
 const STORAGE_KEY = 'bloodandguts_save_v1';
+const CREATOR_UNLOCK_STORAGE_KEY = 'bloodandguts_creator_unlocked_v1';
+const CREATOR_CODE_HASH = 0x40621064;
+
+export function verifyCreatorAccessCode(input: string): boolean {
+  const norm = input.trim().toUpperCase();
+  let h = 0x811c9dc5;
+  for (let i = 0; i < norm.length; i += 1) {
+    h ^= norm.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0) === CREATOR_CODE_HASH;
+}
+
+function loadCreatorUnlocked(): boolean {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return false;
+    return window.localStorage.getItem(CREATOR_UNLOCK_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function saveCreatorUnlocked(unlocked: boolean): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    if (unlocked) {
+      window.localStorage.setItem(CREATOR_UNLOCK_STORAGE_KEY, '1');
+    } else {
+      window.localStorage.removeItem(CREATOR_UNLOCK_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export interface FighterHudSummary {
   id: string;
@@ -329,6 +363,7 @@ export interface ArmoryPreviewEvent {
 export interface GameState {
   phase: GamePhase;
   activeProfileId: ProfileId;
+  creatorUnlocked: boolean;
   profiles: Record<ProfileId, ProfileState>;
   selectedMode: CombatMode;
   allyAcer: boolean;
@@ -384,6 +419,7 @@ export interface GameState {
 
   // Profile & Mode
   switchProfile: (profileId: ProfileId) => void;
+  unlockCreatorProfile: (code: string) => boolean;
   setMode: (mode: CombatMode) => void;
   setAllyAcer: (enabled: boolean) => void;
   resetProfiles: () => void;
@@ -424,8 +460,11 @@ export interface GameState {
 }
 
 const initialPersisted = loadPersistedSave();
+const initialCreatorUnlocked = loadCreatorUnlocked();
 const initialProfiles = initialPersisted?.profiles ?? createDefaultProfiles();
-const initialProfileId: ProfileId = initialPersisted?.activeProfileId ?? 'normal';
+const rawInitialProfileId: ProfileId = initialPersisted?.activeProfileId ?? 'normal';
+const initialProfileId: ProfileId =
+  rawInitialProfileId === 'acer_creator' && !initialCreatorUnlocked ? 'normal' : rawInitialProfileId;
 const initialMode: CombatMode = initialPersisted?.selectedMode ?? '1v1';
 const initialAllyAcer = initialPersisted?.allyAcer ?? false;
 const initialMuted = initialPersisted?.muted ?? false;
@@ -457,6 +496,7 @@ function persistFromState(s: GameState): void {
 export const useGameStore = create<GameState>((set, get) => ({
   phase: 'title',
   activeProfileId: initialProfileId,
+  creatorUnlocked: initialCreatorUnlocked,
   profiles: initialProfiles,
   selectedMode: initialMode,
   allyAcer: initialAllyAcer,
@@ -545,6 +585,9 @@ export const useGameStore = create<GameState>((set, get) => ({
   setTelemetry: (telemetry) => set({ telemetry }),
 
   switchProfile: (profileId) => {
+    if (profileId === 'acer_creator' && !get().creatorUnlocked) {
+      return;
+    }
     set((s) => ({
       activeProfileId: profileId,
       allyAcer: profileId === 'acer_creator' ? false : s.allyAcer,
@@ -554,6 +597,24 @@ export const useGameStore = create<GameState>((set, get) => ({
       hasUnseenArmoryUnlock: false,
     }));
     persistFromState(get());
+  },
+
+  unlockCreatorProfile: (code) => {
+    if (!verifyCreatorAccessCode(code)) {
+      return false;
+    }
+    saveCreatorUnlocked(true);
+    set({
+      creatorUnlocked: true,
+      activeProfileId: 'acer_creator',
+      allyAcer: false,
+      tournament: null,
+      armoryPreviewArmor: null,
+      armoryPreviewWeapon: null,
+      hasUnseenArmoryUnlock: false,
+    });
+    persistFromState(get());
+    return true;
   },
 
   setMode: (mode) => {

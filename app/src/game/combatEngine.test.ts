@@ -814,6 +814,7 @@ describe('Game Store Shop & Profile Integrity', () => {
     expect(useGameStore.getState().getActiveProfile().hydrobucks).toBe(150);
 
     // Switch to Acer Creator (20 hits, infinite Hydrobucks, Golden Crown + Shurikens + Gold Shot)
+    useGameStore.setState({ creatorUnlocked: true });
     useGameStore.getState().switchProfile('acer_creator');
     const acer = useGameStore.getState().getActiveProfile();
     expect(acer.position).toBe('creator');
@@ -1085,6 +1086,7 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     expect(useGameStore.getState().getActiveProfile().hydrobucks).toBe(10);
 
     // Creator profile always preserves infinite perks
+    useGameStore.setState({ creatorUnlocked: true });
     useGameStore.getState().switchProfile('acer_creator');
     const acer = useGameStore.getState().getActiveProfile();
     expect(acer.position).toBe('creator');
