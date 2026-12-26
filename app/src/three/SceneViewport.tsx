@@ -193,11 +193,13 @@ export function SceneViewport({
     renderer.domElement.style.touchAction = 'none';
     container.appendChild(renderer.domElement);
 
-    // PMREM environment for metallic armor/weapons
+    // PMREM environment for metallic armor/weapons (dispose RoomEnvironment immediately after baking)
     const pmrem = new THREE.PMREMGenerator(renderer);
-    const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    const roomEnv = new RoomEnvironment();
+    const envRT = pmrem.fromScene(roomEnv, 0.04);
     scene.environment = envRT.texture;
     scene.environmentIntensity = 0.65;
+    roomEnv.dispose();
     pmrem.dispose();
 
     // ── Golden-Hour Lighting Rig (Zero per-entity PointLights) ────────────────
@@ -1789,11 +1791,30 @@ export function SceneViewport({
       statsTimer += dt;
       if (statsTimer >= 0.5) {
         const fps = Math.round(frameCount / statsTimer);
+        const drawCalls = renderer.info.render.calls;
+        const triangles = renderer.info.render.triangles;
         useGameStore.getState().setTelemetry({
           fps,
-          drawCalls: renderer.info.render.calls,
-          triangles: renderer.info.render.triangles,
+          drawCalls,
+          triangles,
         });
+        (
+          window as unknown as {
+            __bgRenderInfo?: {
+              fps: number;
+              drawCalls: number;
+              triangles: number;
+              geometries: number;
+              textures: number;
+            };
+          }
+        ).__bgRenderInfo = {
+          fps,
+          drawCalls,
+          triangles,
+          geometries: renderer.info.memory.geometries,
+          textures: renderer.info.memory.textures,
+        };
         frameCount = 0;
         statsTimer = 0;
       }
@@ -1830,6 +1851,7 @@ export function SceneViewport({
       arena.dispose();
       envRT.dispose();
       renderer.dispose();
+      delete (window as unknown as { __bgRenderInfo?: unknown }).__bgRenderInfo;
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
       }
