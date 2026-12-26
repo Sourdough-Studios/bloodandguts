@@ -106,12 +106,13 @@ export default function App() {
     };
   }, []);
 
-  // Drive Adaptive Samurai Soundtrack context across Title, Battle, Shadow King Boss, Flow & Last Hit
+  // Drive Adaptive Samurai Soundtrack context across Title, Battle, Tournament, Shadow King Boss, Flow & Last Hit
   const hudMode = matchHud?.mode;
   const hudOutcome = matchHud?.outcome ?? null;
   const hudFlow = matchHud?.player?.flowCount ?? 0;
   const hudLastHit = Boolean(matchHud?.lastHitTension);
   const hudBossPhase = matchHud?.enemies.find((e) => e.isBoss)?.bossPhase ?? 1;
+  const hudTournamentRound = matchHud?.tournamentRound ?? 1;
 
   useEffect(() => {
     if (phase !== 'battle') {
@@ -139,8 +140,10 @@ export default function App() {
       state: 'battle',
       flowCount: hudFlow,
       lastHitTension: hudLastHit,
+      isTournament: hudMode === 'tournament',
+      tournamentRound: hudMode === 'tournament' ? hudTournamentRound : undefined,
     });
-  }, [phase, hudMode, hudOutcome, hudFlow, hudLastHit, hudBossPhase]);
+  }, [phase, hudMode, hudOutcome, hudFlow, hudLastHit, hudBossPhase, hudTournamentRound]);
 
   const handleEnterBattle = useCallback(() => {
     soundEngine.unlock();

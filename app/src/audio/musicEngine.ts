@@ -19,6 +19,8 @@ export interface MusicContext {
   flowCount?: number;
   lastHitTension?: boolean;
   bossPhase?: 1 | 2;
+  isTournament?: boolean;
+  tournamentRound?: number;
 }
 
 export interface MusicEngineOptions {
@@ -33,6 +35,8 @@ export interface MusicEngine {
   unlock(): void;
   /** Updates the adaptive soundtrack state & intensity layers with smooth crossfading. */
   setContext(context: MusicContext): void;
+  /** Convenience alias for `setContext({ state, ...opts })`. */
+  setTrack(state: MusicState, opts?: Omit<MusicContext, 'state'>): void;
   /** Returns the current music context snapshot. */
   getContext(): MusicContext;
   /** Sets master music volume in [0, 1]. */
@@ -84,6 +88,15 @@ const BATTLE_TAIKO_BASE = [
 const BATTLE_TAIKO_DOUBLE = [
   1.0, 0.45, 0.7, 0.55, 0.85, 0.5, 0.75, 0.45,
   1.0, 0.5, 0.75, 0.6, 0.9, 0.65, 0.95, 0.55,
+];
+// Soaring ceremonial Yo-pentatonic Shakuhachi motif layered during Tournament bouts
+const TOURNAMENT_FLUTE_SEQ = [
+  587.33, 0, 0, 0, 880.0, 0, 783.99, 0,
+  0, 0, 659.25, 0, 587.33, 0, 0, 0,
+];
+const TOURNAMENT_FINAL_FLUTE_SEQ = [
+  880.0, 0, 0, 0, 1174.66, 0, 987.77, 0,
+  880.0, 0, 783.99, 0, 1174.66, 0, 0, 0,
 ];
 
 // Dark In-Sen Boss Ostinato in D (Shadow King)
@@ -199,6 +212,8 @@ export function createMusicEngine(options: MusicEngineOptions = {}): MusicEngine
     flowCount: 0,
     lastHitTension: false,
     bossPhase: 1,
+    isTournament: false,
+    tournamentRound: 1,
   };
   let volume = 0.55;
   let muted = false;
@@ -459,6 +474,21 @@ export function createMusicEngine(options: MusicEngineOptions = {}): MusicEngine
           if (flow >= 5 && idx % 4 === 0) {
             playKoto(audioCtx, dest, time + 0.012, leadNote * 1.5, 0.075);
           }
+        }
+      }
+
+      // Tournament Ceremonial Shakuhachi Motif (soaring Yo-pentatonic phrase, elevated in Round 3 Grand Final!)
+      if (currentContext.isTournament) {
+        const isGrandFinal = (currentContext.tournamentRound ?? 1) >= 3;
+        const fluteSeq = isGrandFinal ? TOURNAMENT_FINAL_FLUTE_SEQ : TOURNAMENT_FLUTE_SEQ;
+        const fluteNote = fluteSeq[idx];
+        if (fluteNote > 0 && (isGrandFinal || Math.floor(step / 16) % 2 === 0)) {
+          playShakuhachi(audioCtx, dest, time, fluteNote, isGrandFinal ? 0.135 : 0.11);
+        }
+        // Grand Final ceremonial temple bell accent on bar 1 downbeat every 2 bars
+        if (isGrandFinal && idx === 0 && Math.floor(step / 16) % 2 === 0) {
+          scheduleTone(audioCtx, dest, 'sine', 440, 438, time, 0.85, 0.085, 0.008);
+          scheduleTone(audioCtx, dest, 'triangle', 880, 876, time, 0.52, 0.04, 0.006);
         }
       }
       return;
@@ -729,6 +759,8 @@ export function createMusicEngine(options: MusicEngineOptions = {}): MusicEngine
       flowCount: next.flowCount ?? 0,
       lastHitTension: Boolean(next.lastHitTension),
       bossPhase: next.bossPhase ?? 1,
+      isTournament: Boolean(next.isTournament),
+      tournamentRound: next.tournamentRound ?? 1,
     };
 
     if (prevState !== currentContext.state && ctx && musicBus) {
@@ -750,6 +782,10 @@ export function createMusicEngine(options: MusicEngineOptions = {}): MusicEngine
     } else if (ctx && !muted && !isPageHidden) {
       startScheduler();
     }
+  };
+
+  const setTrack = (state: MusicState, opts: Omit<MusicContext, 'state'> = {}): void => {
+    setContext({ state, ...opts });
   };
 
   const getContext = (): MusicContext => ({ ...currentContext });
@@ -809,6 +845,7 @@ export function createMusicEngine(options: MusicEngineOptions = {}): MusicEngine
   return {
     unlock,
     setContext,
+    setTrack,
     getContext,
     setVolume,
     getVolume,

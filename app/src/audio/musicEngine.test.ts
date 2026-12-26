@@ -157,6 +157,7 @@ describe('musicEngine', () => {
   it('exports singleton musicEngine with full expected API', () => {
     expect(typeof musicEngine.unlock).toBe('function');
     expect(typeof musicEngine.setContext).toBe('function');
+    expect(typeof musicEngine.setTrack).toBe('function');
     expect(typeof musicEngine.getContext).toBe('function');
     expect(typeof musicEngine.setVolume).toBe('function');
     expect(typeof musicEngine.getVolume).toBe('function');
@@ -193,12 +194,27 @@ describe('musicEngine', () => {
     const afterBattle = mockCtx._nodes.oscillators.length;
     expect(afterBattle).toBeGreaterThan(afterTitle);
 
-    // 3. Shadow King Boss Phase 2 Rage
+    // 3. Tournament ceremonial Shakuhachi battle variation (Round 1 & Round 3 Grand Final)
+    engine.setTrack('battle', { flowCount: 2, isTournament: true, tournamentRound: 1 });
+    expect(engine.getContext().isTournament).toBe(true);
+    mockCtx.currentTime += 0.5;
+    vi.advanceTimersByTime(100);
+    const afterTournamentR1 = mockCtx._nodes.oscillators.length;
+    expect(afterTournamentR1).toBeGreaterThan(afterBattle);
+
+    engine.setTrack('battle', { flowCount: 4, isTournament: true, tournamentRound: 3 });
+    expect(engine.getContext().tournamentRound).toBe(3);
+    mockCtx.currentTime += 0.5;
+    vi.advanceTimersByTime(100);
+    const afterTournamentFinal = mockCtx._nodes.oscillators.length;
+    expect(afterTournamentFinal).toBeGreaterThan(afterTournamentR1);
+
+    // 4. Shadow King Boss Phase 2 Rage
     engine.setContext({ state: 'boss', bossPhase: 2 });
     mockCtx.currentTime += 0.5;
     vi.advanceTimersByTime(100);
     const afterBoss = mockCtx._nodes.oscillators.length;
-    expect(afterBoss).toBeGreaterThan(afterBattle);
+    expect(afterBoss).toBeGreaterThan(afterTournamentFinal);
 
     // Zero raw square waves anywhere
     expect(mockCtx._nodes.oscillators.filter((o) => o.type === 'square').length).toBe(0);

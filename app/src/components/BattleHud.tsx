@@ -50,6 +50,27 @@ export interface BattleHudProps {
 const FOCUS_RING =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-1 focus-visible:ring-offset-[#0c090a]';
 
+const FIRST_BATTLE_TIP_KEY = 'bloodandguts_tips_seen_v1';
+
+function hasSeenFirstBattleTip(): boolean {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return true;
+    return window.localStorage.getItem(FIRST_BATTLE_TIP_KEY) === '1';
+  } catch {
+    return true;
+  }
+}
+
+function markFirstBattleTipSeen(): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(FIRST_BATTLE_TIP_KEY, '1');
+    }
+  } catch {
+    // Ignore storage errors in private mode
+  }
+}
+
 function getPotionIcon(potionId: PotionId, className = 'h-3.5 w-3.5 shrink-0') {
   switch (potionId) {
     case 'flame_resistance_potion':
@@ -218,6 +239,20 @@ export const BattleHud: React.FC<BattleHudProps> = ({
   const returnToTitle = useGameStore((s) => s.returnToTitle);
 
   const [isCoarsePointer, setIsCoarsePointer] = useState(false);
+  const [showFirstTip, setShowFirstTip] = useState<boolean>(() => !hasSeenFirstBattleTip());
+
+  const dismissFirstTip = () => {
+    setShowFirstTip(false);
+    markFirstBattleTipSeen();
+  };
+
+  useEffect(() => {
+    if (!showFirstTip || matchHud?.phase !== 'fighting') return;
+    const timer = window.setTimeout(() => {
+      dismissFirstTip();
+    }, 8000);
+    return () => window.clearTimeout(timer);
+  }, [showFirstTip, matchHud?.phase]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
@@ -595,6 +630,22 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                   showLastHit={aliveEnemiesCount === 1}
                 />
               ))}
+            </div>
+          )}
+
+          {/* First-Battle Micro-Tip Pill (brand-new players only, auto-dismisses after 8s or on tap) */}
+          {showFirstTip && matchHud.phase === 'fighting' && !alert && (
+            <div
+              role="status"
+              onClick={dismissFirstTip}
+              className="pointer-events-auto mx-auto flex max-w-md cursor-pointer items-center gap-1.5 rounded-full border border-amber-400/50 bg-[#161013]/92 px-3 py-1 text-center text-[10px] font-bold text-amber-100 shadow-lg transition-opacity hover:border-amber-300 sm:text-[11px]"
+            >
+              <span>
+                Tap ATK 3× for Finisher · Hold ATK to Break Guard · Time Guard for Perfect Parry!
+              </span>
+              <span className="shrink-0 text-[9px] font-black uppercase text-amber-300/80" aria-hidden="true">
+                ✕
+              </span>
             </div>
           )}
         </div>
