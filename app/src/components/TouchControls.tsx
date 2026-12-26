@@ -188,6 +188,16 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
     const nx = dx / JOYSTICK_RADIUS;
     const ny = dy / JOYSTICK_RADIUS;
     const mag = Math.hypot(nx, ny);
+    const sprinting = mag >= 0.7;
+
+    if (stickKnobRef.current) {
+      stickKnobRef.current.style.boxShadow = sprinting
+        ? '0 0 18px rgba(251, 191, 36, 0.88), inset 0 0 8px rgba(254, 240, 138, 0.6)'
+        : '';
+      stickKnobRef.current.style.borderColor = sprinting ? '#fef08a' : '';
+    }
+    base.style.borderColor = sprinting ? 'rgba(251, 191, 36, 0.88)' : '';
+
     if (mag < DEADZONE) {
       inputRef.current.moveX = 0;
       inputRef.current.moveZ = 0;
@@ -203,6 +213,11 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
     inputRef.current.moveZ = 0;
     if (stickKnobRef.current) {
       stickKnobRef.current.style.transform = 'translate3d(0px, 0px, 0)';
+      stickKnobRef.current.style.boxShadow = '';
+      stickKnobRef.current.style.borderColor = '';
+    }
+    if (stickBaseRef.current) {
+      stickBaseRef.current.style.borderColor = '';
     }
   };
 
@@ -301,7 +316,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                   inputRef.current.potionQueued = pot.id;
                 }}
                 aria-label={`Drink ${pot.name}`}
-                className={`flex min-h-[44px] flex-col items-center justify-center rounded-xl border text-[10px] font-black leading-tight transition-opacity ${
+                className={`flex min-h-[44px] flex-col items-center justify-center rounded-xl border text-[10px] font-black leading-tight transition-[transform,opacity,filter] duration-75 active:scale-[0.92] active:brightness-125 active:ring-2 active:ring-white/80 ${
                   isNarrowViewport ? 'w-[46px] min-w-[44px] px-1 py-1' : 'min-w-[56px] px-1.5 py-1'
                 } ${isDimmedBySpotlight ? 'opacity-35' : 'opacity-100'} ${
                   isActiveShield
@@ -344,11 +359,11 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             }}
             aria-label="Guard and Perfect Parry"
             aria-pressed={guardActiveUi}
-            className={`flex flex-col items-center justify-center rounded-full border text-[10px] font-black uppercase active:scale-95 ${
+            className={`flex flex-col items-center justify-center rounded-full border text-[10px] font-black uppercase transition-[transform,filter] duration-75 active:scale-[0.92] active:brightness-125 active:ring-2 active:ring-white/85 ${
               isShortViewport ? 'h-[48px] w-[48px]' : 'h-[54px] w-[54px]'
             } ${
               guardActiveUi
-                ? 'border-2 border-cyan-300 bg-[#0f2c3d] text-cyan-100 shadow-lg'
+                ? 'border-2 border-cyan-300 bg-[#0f2c3d] text-cyan-100 shadow-lg ring-2 ring-cyan-200/80'
                 : 'border-cyan-400/55 bg-[#121d26]/92 text-cyan-200'
             }`}
           >
@@ -365,7 +380,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               inputRef.current.specialQueued = true;
             }}
             aria-label="Special Ability"
-            className={`flex flex-col items-center justify-center rounded-full border text-[10px] font-black uppercase active:scale-95 ${
+            className={`flex flex-col items-center justify-center rounded-full border text-[10px] font-black uppercase transition-[transform,filter] duration-75 active:scale-[0.92] active:brightness-125 active:ring-2 active:ring-white/85 ${
               isShortViewport ? 'h-[50px] w-[50px]' : 'h-[56px] w-[56px]'
             } ${
               specialReady
@@ -389,7 +404,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               inputRef.current.dashQueued = true;
             }}
             aria-label="Dash"
-            className={`mb-1 flex flex-col items-center justify-center rounded-full border text-[10px] font-black uppercase active:scale-95 ${
+            className={`mb-1 flex flex-col items-center justify-center rounded-full border text-[10px] font-black uppercase transition-[transform,filter] duration-75 active:scale-[0.92] active:brightness-125 active:ring-2 active:ring-white/85 ${
               isShortViewport ? 'h-[48px] w-[48px]' : 'h-[54px] w-[54px]'
             } ${
               dashReady
@@ -421,13 +436,13 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               stopAtkChargeRing();
             }}
             aria-label="Attack (Tap Quick Strike, Hold Heavy Guard-Break)"
-            className={`crimson-cta relative flex flex-col items-center justify-center rounded-full text-white active:scale-95 ${
+            className={`crimson-cta relative flex flex-col items-center justify-center rounded-full text-white transition-[transform,filter] duration-75 active:scale-[0.92] active:brightness-125 ${
               isShortViewport ? 'h-[66px] w-[66px]' : 'h-[74px] w-[74px]'
             } ${
               heavyChargedUi
                 ? 'ring-2 ring-amber-200 shadow-[0_0_20px_rgba(251,191,36,0.75)]'
                 : atkHeldUi
-                  ? 'ring-1 ring-amber-300/80'
+                  ? 'ring-2 ring-white/85'
                   : 'ring-1 ring-amber-300/45'
             }`}
           >
