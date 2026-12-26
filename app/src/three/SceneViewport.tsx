@@ -859,7 +859,7 @@ export function SceneViewport({
       }
 
       if (viewMode === '2.5d') {
-        // Dynamic Smash-style side-on auto-zoom/pan (+X looking -X) with zero bezel clipping
+        // Dramatic low side-on Smash Bros telephoto camera (+X looking -X) with zero bezel clipping
         const focusA = player;
         const focusB = nearestEnemy ?? player;
         const midX = (focusA.x + focusB.x) * 0.5;
@@ -869,24 +869,21 @@ export function SceneViewport({
         const aspect = Math.max(camera.aspect, 0.42);
         const isNarrowPortrait = aspect < 0.9;
 
-        let fov = isNarrowPortrait ? 58 : 36;
+        let fov = isNarrowPortrait ? 56 : 30;
         const vHalfTan = Math.tan(THREE.MathUtils.degToRad(fov * 0.5));
         const hHalfTan = vHalfTan * aspect;
         let distX = (spanZ * 0.5) / hHalfTan;
 
-        // If portrait/wide span needs more room than the Torii ring allows, widen FOV cleanly (up to 82deg)
         if (midX + distX > maxCamX) {
           distX = Math.max(12, maxCamX - midX);
           const neededHHalfTan = (spanZ * 0.5) / distX;
           const neededVHalfTan = neededHHalfTan / aspect;
-          const maxFov = isNarrowPortrait ? 82 : 68;
+          const maxFov = isNarrowPortrait ? 82 : 64;
           fov = Math.min(maxFov, Math.max(fov, THREE.MathUtils.radToDeg(Math.atan(neededVHalfTan) * 2)));
         }
         distX = Math.max(12.0, Math.min(20.4, distX * battleZoom));
         const camX = Math.min(maxCamX, midX + distX);
 
-        // On narrow portrait viewports, bias focus toward player when separation exceeds visible width
-        // so the player is NEVER clipped off the left/right bezel at spawn
         const effectiveVisibleHalfZ =
           distX * Math.tan(THREE.MathUtils.degToRad(fov * 0.5)) * aspect;
         let focusZ = (focusA.z + focusB.z) * 0.5;
@@ -894,28 +891,30 @@ export function SceneViewport({
           focusZ = focusA.z * 0.65 + focusB.z * 0.35;
         }
 
-        const camY = (isNarrowPortrait ? 4.8 : 3.8 + spanZ * 0.06) * Math.sqrt(battleZoom);
+        // Low cinematic side-on elevation (2.4..3.2 on desktop, slightly higher on narrow portrait)
+        const camY = (isNarrowPortrait ? 3.4 : 2.6 + Math.min(0.6, sepZ * 0.025)) * Math.sqrt(battleZoom);
         camTargetPos.set(camX, camY, focusZ);
-        lookTargetPos.set(midX, 1.35, focusZ);
+        lookTargetPos.set(midX, 1.25, focusZ);
         return fov;
       }
 
       if (viewMode === '2d') {
-        // Dynamic zoom-to-fit 2D arcade top-down arena view (frames Shadow King & FFA cleanly)
-        const spanX = maxX - minX + 10;
-        const spanZ = maxZ - minZ + 12;
-        const centerX = (minX + maxX) * 0.35 + player.x * 0.3;
-        const centerZ = (minZ + maxZ) * 0.35 + player.z * 0.3 + (isPortrait ? -1.2 : 0);
+        // TRUE overhead top-down 2D Arcade view (near-90° bird's-eye, crisp telephoto FOV 28)
+        const spanX = maxX - minX + 9;
+        const spanZ = maxZ - minZ + 11;
+        const centerX = (minX + maxX) * 0.38 + player.x * 0.24;
+        const centerZ = (minZ + maxZ) * 0.38 + player.z * 0.24 + (isPortrait ? -0.8 : 0);
         const aspect = Math.max(camera.aspect, 0.42);
-        const vHalfTan = Math.tan(THREE.MathUtils.degToRad(21)); // half of 42deg FOV
+        const fov2d = 28;
+        const vHalfTan = Math.tan(THREE.MathUtils.degToRad(fov2d * 0.5));
         const hHalfTan = vHalfTan * aspect;
         const needYForZ = (spanZ * 0.5) / vHalfTan;
         const needYForX = (spanX * 0.5) / hHalfTan;
-        const baseCamY = Math.max(isPortrait ? 36 : 30, Math.min(50, Math.max(needYForZ, needYForX)));
-        const camY = Math.max(22, Math.min(58, baseCamY * battleZoom));
-        camTargetPos.set(centerX, camY, centerZ + 4.8);
+        const baseCamY = Math.max(isPortrait ? 44 : 38, Math.min(64, Math.max(needYForZ, needYForX)));
+        const camY = Math.max(32, Math.min(72, baseCamY * battleZoom));
+        camTargetPos.set(centerX, camY, centerZ + 0.8);
         lookTargetPos.set(centerX, 0, centerZ);
-        return 42;
+        return fov2d;
       }
 
       // Default: '3d' — Elevated 3rd-person follow cam (bottom HUD never covers feet; wider FOV on portrait)
@@ -1302,31 +1301,30 @@ export function SceneViewport({
         const lookShiftX = isDesktopArmory ? 1.55 : 0;
 
         if (viewMode === '2.5d') {
+          // Dramatic low side-on Smash Bros profile view
+          const sideDist = (isPortraitShowcase ? 9.6 : 8.6) * showcaseZoom;
           camTargetPos.set(
-            Math.sin(showcaseYaw * 0.35) * 1.4 + lookShiftX,
-            isPortraitShowcase ? 1.85 : 2.0,
-            (isPortraitShowcase ? 10.6 : 9.0) * showcaseZoom,
+            sideDist + lookShiftX,
+            1.75,
+            Math.sin(showcaseYaw * 0.35) * 1.1,
           );
-          lookTargetPos.set(lookShiftX, isPortraitShowcase ? -0.35 : 1.35, 0);
-          targetFov = 32;
+          lookTargetPos.set(lookShiftX, isPortraitShowcase ? 1.05 : 1.3, 0);
+          targetFov = 30;
         } else if (viewMode === '2d') {
-          // Medium heroic elevated showcase on Title (never high aerial zoom exposing slab edge)
-          const r = (isPortraitShowcase ? 7.6 : 6.6) * showcaseZoom;
-          camTargetPos.set(
-            Math.sin(showcaseYaw * 0.5) * r * 0.5 + lookShiftX,
-            (isPortraitShowcase ? 4.4 : 4.8) * showcaseZoom,
-            Math.cos(showcaseYaw * 0.5) * r,
-          );
-          lookTargetPos.set(lookShiftX, isPortraitShowcase ? -0.25 : 1.2, 0);
-          targetFov = 42;
+          // TRUE overhead top-down 2D Arcade bird's-eye view (near-90° vertical, FOV 28)
+          const topY = (isPortraitShowcase ? 16.5 : 14.0) * showcaseZoom;
+          camTargetPos.set(lookShiftX, topY, 1.0);
+          lookTargetPos.set(lookShiftX, 0.2, 0);
+          targetFov = 28;
         } else {
-          const r = (isPortraitShowcase ? 7.4 : 6.0) * showcaseZoom;
+          // Heroic 3D 3rd-person turntable showcase (centered in open mobile viewport window)
+          const r = (isPortraitShowcase ? 6.6 : 6.0) * showcaseZoom;
           camTargetPos.set(
             Math.sin(showcaseYaw) * r + lookShiftX,
-            (isPortraitShowcase ? 2.0 : 2.45) * Math.sqrt(showcaseZoom),
+            (isPortraitShowcase ? 2.25 : 2.45) * Math.sqrt(showcaseZoom),
             Math.cos(showcaseYaw) * r,
           );
-          lookTargetPos.set(lookShiftX, isPortraitShowcase ? -0.35 : 1.35, 0);
+          lookTargetPos.set(lookShiftX, isPortraitShowcase ? 1.05 : 1.35, 0);
           targetFov = 44;
         }
 
