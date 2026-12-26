@@ -760,6 +760,11 @@ export function SceneViewport({
     const activeCastIds = new Set<string>();
 
     let showcaseYaw = 0.42;
+    let lastPreviewNonce = useGameStore.getState().armoryPreviewEvent?.nonce ?? 0;
+    let showcaseAnimKind: 'idle' | 'weapon_flourish' | 'armor_equip' | 'special_preview' = 'idle';
+    let showcaseAnimTimer = 0;
+    let showcaseAnimDuration = 0.7;
+    let showcaseSpecialAbility: SpecialAbilityId = 'lava_rise';
     let victoryOrbitAngle = 0.35;
     let bossIntroRoared = false;
     let victoryCelebrated = false;
@@ -1703,10 +1708,130 @@ export function SceneViewport({
           showWireframe,
         );
 
+        // React to Armory equip / buy / Test Swing / Test Special preview triggers
+        const previewEv = store.armoryPreviewEvent;
+        if (previewEv && previewEv.nonce !== lastPreviewNonce) {
+          lastPreviewNonce = previewEv.nonce;
+          const previewTier = previewEv.tierId ?? profile.equippedArmor;
+          const previewWeapon = previewEv.weaponId ?? profile.equippedWeapon;
+          const previewAbility = previewEv.abilityId ?? profile.equippedSpecial;
+          const tierHex = hexStringToNumber(TIERS[previewTier].material.emissiveHex);
+
+          if (previewEv.kind === 'weapon_flourish') {
+            showcaseAnimKind = 'weapon_flourish';
+            showcaseAnimTimer = 0;
+            showcaseAnimDuration = 0.68;
+            soundEngine.playWeaponAttack(previewWeapon, 2, 3);
+            vfxOriginA.x = 0;
+            vfxOriginA.y = 1.25;
+            vfxOriginA.z = 0.9;
+            vfx.spawnMeleeSlash(vfxOriginA, 0, tierHex);
+            arena.addBlastImpulse(0, 0, 4.5, 0.8);
+          } else if (previewEv.kind === 'armor_equip') {
+            showcaseAnimKind = 'armor_equip';
+            showcaseAnimTimer = 0;
+            showcaseAnimDuration = 0.58;
+            soundEngine.playArmorImpact(previewTier, true);
+            vfxOriginA.x = 0;
+            vfxOriginA.y = 1.35;
+            vfxOriginA.z = 0;
+            vfx.spawnAnimeCrossFlash(vfxOriginA, tierHex, 1.35);
+            vfxOriginA.y = 0.15;
+            vfx.spawnPotionBarrier(vfxOriginA, 'gold_resistance_potion');
+            arena.addBlastImpulse(0, 0, 5.2, 0.95);
+          } else if (previewEv.kind === 'special_preview') {
+            showcaseAnimKind = 'special_preview';
+            showcaseAnimTimer = 0;
+            showcaseAnimDuration = 1.05;
+            showcaseSpecialAbility = previewAbility;
+            soundEngine.playSpecialResolve(previewAbility);
+            if (previewAbility === 'lava_rise') {
+              vfxOriginA.x = 0;
+              vfxOriginA.y = 0.1;
+              vfxOriginA.z = 2.0;
+              vfx.spawnLavaRise(vfxOriginA);
+            } else if (previewAbility === 'air_burn') {
+              vfxOriginA.x = 0;
+              vfxOriginA.y = 0.1;
+              vfxOriginA.z = 0.3;
+              vfx.spawnAirBurn(vfxOriginA);
+            } else {
+              vfxOriginB.x = 0;
+              vfxOriginB.y = 1.4;
+              vfxOriginB.z = 0.5;
+              vfxOriginA.x = 0;
+              vfxOriginA.y = 1.2;
+              vfxOriginA.z = 7.5;
+              vfx.spawnGoldShot(vfxOriginB, vfxOriginA);
+            }
+            arena.addBlastImpulse(0, 0, 8.0, 1.6);
+          }
+        }
+
         if (showcaseRig) {
           showcaseRig.root.position.set(0, 0, 0);
           showcaseRig.root.rotation.y = 0;
-          updateSamuraiAnimation(showcaseRig, 'idle', dt);
+
+          if (showcaseAnimKind !== 'idle') {
+            showcaseAnimTimer += dt;
+            const prog = Math.min(1, showcaseAnimTimer / Math.max(showcaseAnimDuration, 0.1));
+            const tierHex = hexStringToNumber(TIERS[profile.equippedWeaponTier].material.emissiveHex);
+
+            if (showcaseAnimKind === 'weapon_flourish') {
+              const w = profile.equippedWeapon;
+              const animState: SamuraiAnimState =
+                w === 'spear' || w === 'trident'
+                  ? 'melee_thrust'
+                  : w === 'axe'
+                    ? 'melee_cleave'
+                    : w === 'bow' || w === 'crossbow' || w === 'grenade_launcher'
+                      ? 'ranged_aim'
+                      : w === 'grenade' || w === 'shurikens'
+                        ? 'ranged_throw'
+                        : 'melee_slash';
+              updateSamuraiAnimation(
+                showcaseRig,
+                { state: animState, progress: prog, comboStep: 2 },
+                dt,
+              );
+              sampleWeaponBladeWorld(showcaseRig, bladeBase, bladeTip);
+              vfx.updateBladeTrail(
+                'showcase',
+                bladeBase,
+                bladeTip,
+                prog < 0.88,
+                tierHex,
+                profile.equippedWeaponTier,
+              );
+            } else if (showcaseAnimKind === 'special_preview') {
+              updateSamuraiAnimation(
+                showcaseRig,
+                {
+                  state: 'special_cast',
+                  progress: prog,
+                  specialAbility: showcaseSpecialAbility,
+                },
+                dt,
+              );
+              sampleWeaponBladeWorld(showcaseRig, bladeBase, bladeTip);
+              vfx.updateBladeTrail('showcase', bladeBase, bladeTip, false);
+            } else {
+              updateSamuraiAnimation(showcaseRig, { state: 'victory', progress: prog }, dt);
+              sampleWeaponBladeWorld(showcaseRig, bladeBase, bladeTip);
+              vfx.updateBladeTrail('showcase', bladeBase, bladeTip, false);
+            }
+
+            if (showcaseAnimTimer >= showcaseAnimDuration) {
+              showcaseAnimKind = 'idle';
+              showcaseAnimTimer = 0;
+              sampleWeaponBladeWorld(showcaseRig, bladeBase, bladeTip);
+              vfx.updateBladeTrail('showcase', bladeBase, bladeTip, false);
+            }
+          } else {
+            updateSamuraiAnimation(showcaseRig, 'idle', dt);
+            sampleWeaponBladeWorld(showcaseRig, bladeBase, bladeTip);
+            vfx.updateBladeTrail('showcase', bladeBase, bladeTip, false);
+          }
         }
 
         if (!showcaseDragging) {

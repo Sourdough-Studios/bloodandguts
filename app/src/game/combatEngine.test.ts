@@ -836,5 +836,15 @@ describe('Game Store Shop & Profile Integrity', () => {
     useGameStore.getState().setMusicVolume(0.55);
     useGameStore.getState().setSfxVolume(0.85);
     useGameStore.getState().setHapticsEnabled(true);
+
+    // Armory live 3D preview triggers on equip & manual triggerArmoryPreview
+    useGameStore.getState().equipWeapon('axe');
+    expect(useGameStore.getState().armoryPreviewEvent?.kind).toBe('weapon_flourish');
+    expect(useGameStore.getState().armoryPreviewEvent?.weaponId).toBe('axe');
+    const prevNonce = useGameStore.getState().armoryPreviewEvent!.nonce;
+    useGameStore.getState().equipSpecial('lava_rise');
+    expect(useGameStore.getState().armoryPreviewEvent?.kind).toBe('special_preview');
+    expect(useGameStore.getState().armoryPreviewEvent?.abilityId).toBe('lava_rise');
+    expect(useGameStore.getState().armoryPreviewEvent!.nonce).toBe(prevNonce + 1);
   });
 });

@@ -57,6 +57,17 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
   const equipArmor = useGameStore((s) => s.equipArmor);
   const equipWeapon = useGameStore((s) => s.equipWeapon);
   const equipSpecial = useGameStore((s) => s.equipSpecial);
+  const triggerArmoryPreview = useGameStore(
+    (s) =>
+      (
+        s as typeof s & {
+          triggerArmoryPreview?: (
+            kind: 'weapon_flourish' | 'armor_equip' | 'special_preview',
+            payload?: { weaponId?: WeaponId; tierId?: TierId; abilityId?: SpecialAbilityId },
+          ) => void;
+        }
+      ).triggerArmoryPreview,
+  );
 
   const profile = profiles[activeProfileId];
 
@@ -167,13 +178,43 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
       aria-modal="true"
       aria-label="Armory and Shop"
     >
-      {/* Desktop / iPad Landscape Split-Screen Live 3D Samurai Preview Badge (left side stays open over WebGL!) */}
-      <div className="pointer-events-none fixed bottom-4 left-4 hidden max-w-[320px] rounded-xl border border-amber-400/35 bg-[#120d0f]/92 px-3.5 py-2 text-xs text-[#f5efe6] lg:block xl:max-w-[380px]">
+      {/* Desktop / iPad Landscape Split-Screen Live 3D Samurai Preview Badge with Test Swing & Test Special */}
+      <div className="pointer-events-auto fixed bottom-4 left-4 hidden max-w-[320px] rounded-2xl border border-amber-400/40 bg-[#120d0f]/94 p-3 text-xs text-[#f5efe6] shadow-2xl lg:block xl:max-w-[380px]">
         <div className="text-[10px] font-black uppercase tracking-[0.16em] text-amber-300">
-          Live 3D Preview
+          Live 3D Dojo Preview
         </div>
-        <div className="mt-0.5 font-extrabold">
-          Equip any Armor or Weapon to preview live on your Samurai!
+        <div className="mt-0.5 text-[11px] font-semibold text-[#c7bdb3]">
+          Equip any gear or test your samurai&apos;s moves live!
+        </div>
+        <div className="mt-2.5 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              playClick();
+              triggerArmoryPreview?.('weapon_flourish', {
+                weaponId: profile.equippedWeapon,
+                tierId: profile.equippedArmor,
+              });
+            }}
+            className={`crimson-cta flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2.5 text-[11px] font-black uppercase tracking-wider text-white ${FOCUS_RING}`}
+          >
+            <Swords className="h-3.5 w-3.5 shrink-0" />
+            <span>Test Swing</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              playClick();
+              triggerArmoryPreview?.('special_preview', {
+                abilityId: profile.equippedSpecial,
+              });
+            }}
+            className={`flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-amber-400/55 bg-[#261a12] px-2.5 text-[11px] font-black uppercase tracking-wider text-amber-200 transition-colors hover:border-amber-300 hover:bg-[#332217] ${FOCUS_RING}`}
+          >
+            <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+            <span>Test Special</span>
+          </button>
         </div>
       </div>
 

@@ -254,6 +254,16 @@ export interface PurchaseResult {
   reason?: string;
 }
 
+export type ArmoryPreviewKind = 'weapon_flourish' | 'armor_equip' | 'special_preview';
+
+export interface ArmoryPreviewEvent {
+  nonce: number;
+  kind: ArmoryPreviewKind;
+  weaponId?: WeaponId;
+  tierId?: TierId;
+  abilityId?: SpecialAbilityId;
+}
+
 export interface GameState {
   phase: GamePhase;
   activeProfileId: ProfileId;
@@ -280,6 +290,7 @@ export interface GameState {
   tournament: TournamentBracketState | null;
   lastPrize: PrizeDrop | null;
   banners: CalloutBanner[];
+  armoryPreviewEvent: ArmoryPreviewEvent | null;
 
   // Helpers / selectors
   getActiveProfile: () => ProfileState;
@@ -320,6 +331,10 @@ export interface GameState {
   equipWeapon: (weaponId: WeaponId) => void;
   equipWeaponTier: (tierId: TierId) => void;
   equipSpecial: (abilityId: SpecialAbilityId) => void;
+  triggerArmoryPreview: (
+    kind: ArmoryPreviewKind,
+    payload?: { weaponId?: WeaponId; tierId?: TierId; abilityId?: SpecialAbilityId },
+  ) => void;
 
   // Match lifecycle
   startBattle: (modeOverride?: CombatMode) => void;
@@ -395,6 +410,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   tournament: null,
   lastPrize: null,
   banners: [],
+  armoryPreviewEvent: null,
 
   getActiveProfile: () => {
     const s = get();
@@ -519,6 +535,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       profiles: { ...s.profiles, [profile.id]: updated },
     });
     persistFromState(get());
+    get().triggerArmoryPreview('armor_equip', { tierId });
     return { ok: true };
   },
 
@@ -551,6 +568,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       profiles: { ...s.profiles, [profile.id]: updated },
     });
     persistFromState(get());
+    get().triggerArmoryPreview('weapon_flourish', { weaponId });
     return { ok: true };
   },
 
@@ -595,6 +613,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     };
     set({ profiles: { ...s.profiles, [profile.id]: updated } });
     persistFromState(get());
+    get().triggerArmoryPreview('armor_equip', { tierId });
   },
 
   equipWeapon: (weaponId) => {
@@ -607,6 +626,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     };
     set({ profiles: { ...s.profiles, [profile.id]: updated } });
     persistFromState(get());
+    get().triggerArmoryPreview('weapon_flourish', { weaponId });
   },
 
   equipWeaponTier: (tierId) => {
@@ -630,6 +650,22 @@ export const useGameStore = create<GameState>((set, get) => ({
     };
     set({ profiles: { ...s.profiles, [profile.id]: updated } });
     persistFromState(get());
+    get().triggerArmoryPreview('special_preview', { abilityId });
+  },
+
+  triggerArmoryPreview: (kind, payload) => {
+    const s = get();
+    const profile = s.profiles[s.activeProfileId];
+    const nextNonce = (s.armoryPreviewEvent?.nonce ?? 0) + 1;
+    set({
+      armoryPreviewEvent: {
+        nonce: nextNonce,
+        kind,
+        weaponId: payload?.weaponId ?? profile.equippedWeapon,
+        tierId: payload?.tierId ?? profile.equippedArmor,
+        abilityId: payload?.abilityId ?? profile.equippedSpecial,
+      },
+    });
   },
 
   startBattle: (modeOverride) => {
