@@ -21,6 +21,8 @@ export type HapticPatternName =
   | 'guardBreak'
   | 'weaponClash'
   | 'clashGrind'
+  | 'projectileDeflect'
+  | 'spiritOrbPickup'
   | 'explosion'
   | 'specialTelegraph'
   | 'specialEruption'
@@ -62,6 +64,10 @@ export interface HapticsEngine {
   weaponClash(): void;
   /** Staccato steel-on-steel Clash Standoff grind rattle. */
   clashGrind(): void;
+  /** Razor-sharp ricochet snap when Perfect Parry deflects a projectile back. */
+  projectileDeflect(): void;
+  /** Uplifting ascending surge when grabbing the center Spirit Orb. */
+  spiritOrbPickup(): void;
   /** Rolling explosion shockwave rumble. */
   explosion(): void;
   /** Escalating Special Ability buildup pulse before detonation. */
@@ -157,6 +163,16 @@ const PATTERNS: Record<HapticPatternName, PatternDef> = {
     web: [12, 18, 12, 18, 16, 18, 22],
     cap: { kind: 'impact', style: 'MEDIUM' },
     cooldownMs: 140,
+  },
+  projectileDeflect: {
+    web: [14, 18, 34],
+    cap: { kind: 'impact', style: 'HEAVY' },
+    cooldownMs: 65,
+  },
+  spiritOrbPickup: {
+    web: [16, 16, 24, 14, 38],
+    cap: { kind: 'notification', type: 'SUCCESS' },
+    cooldownMs: 120,
   },
   explosion: {
     web: [50, 22, 36, 20, 24],
@@ -321,6 +337,8 @@ export function createHapticsEngine(): HapticsEngine {
     guardBreak: () => trigger('guardBreak'),
     weaponClash: () => trigger('weaponClash'),
     clashGrind: () => trigger('clashGrind'),
+    projectileDeflect: () => trigger('projectileDeflect'),
+    spiritOrbPickup: () => trigger('spiritOrbPickup'),
     explosion: () => trigger('explosion'),
     specialTelegraph: () => trigger('specialTelegraph'),
     specialEruption: () => trigger('specialEruption'),

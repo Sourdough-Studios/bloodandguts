@@ -171,6 +171,10 @@ describe('soundEngine', () => {
       engine.playLastHitHeartbeat();
       engine.playHit(false, 2, 5);
       engine.playKoGroundThud();
+      engine.playSpiritOrbSpawn();
+      engine.playSpiritOrbPickup();
+      engine.playPillarImpact();
+      engine.playProjectileDeflect();
       engine.playHit(true);
       engine.playExplosion();
       engine.playSpecialCast('lava_rise');
@@ -232,6 +236,10 @@ describe('soundEngine', () => {
     expect(typeof soundEngine.playBossRage).toBe('function');
     expect(typeof soundEngine.playLastHitHeartbeat).toBe('function');
     expect(typeof soundEngine.playKoGroundThud).toBe('function');
+    expect(typeof soundEngine.playSpiritOrbSpawn).toBe('function');
+    expect(typeof soundEngine.playSpiritOrbPickup).toBe('function');
+    expect(typeof soundEngine.playPillarImpact).toBe('function');
+    expect(typeof soundEngine.playProjectileDeflect).toBe('function');
     expect(typeof soundEngine.playHit).toBe('function');
     expect(typeof soundEngine.playExplosion).toBe('function');
     expect(typeof soundEngine.playSpecialCast).toBe('function');
@@ -442,6 +450,10 @@ describe('soundEngine', () => {
       ['playLastHitHeartbeat', () => engine.playLastHitHeartbeat()],
       ['playHit(false, 2, 5)', () => engine.playHit(false, 2, 5)],
       ['playKoGroundThud', () => engine.playKoGroundThud()],
+      ['playSpiritOrbSpawn', () => engine.playSpiritOrbSpawn()],
+      ['playSpiritOrbPickup', () => engine.playSpiritOrbPickup()],
+      ['playPillarImpact', () => engine.playPillarImpact()],
+      ['playProjectileDeflect', () => engine.playProjectileDeflect()],
       ['playHit(true)', () => engine.playHit(true)],
       ['playExplosion', () => engine.playExplosion()],
       ['playSpecialWarning', () => engine.playSpecialWarning()],

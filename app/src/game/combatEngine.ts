@@ -14,6 +14,7 @@ import {
 } from './catalog';
 import type {
   ActiveSpecialCast,
+  ArenaPillar,
   AttackKind,
   CombatEvent,
   CombatMode,
@@ -56,6 +57,13 @@ export const DASH_DURATION = 0.22;
 export const DASH_COOLDOWN = 1.75;
 export const COUNTER_POTION_WINDOW = 2.2;
 export const FIGHTER_HIT_RADIUS = 1.05;
+export const MELEE_MAGNETISM_RANGE = 3.8;
+export const RANGED_VOLLEY_BREATH_SECONDS = 0.55;
+export const SPIRIT_ORB_PICKUP_RADIUS = 1.65;
+export const ARENA_PILLARS: readonly ArenaPillar[] = [
+  { x: -10.5, z: 0, radius: 1.15 },
+  { x: 10.5, z: 0, radius: 1.15 },
+] as const;
 
 function setFighterAction(
   fighter: FighterState,
@@ -166,10 +174,30 @@ function normalizeAngle(angle: number): number {
 }
 
 function clampToArena(x: number, z: number, radius = ARENA_RADIUS - 1.1): { x: number; z: number } {
-  const distSq = x * x + z * z;
-  if (distSq <= radius * radius) return { x, z };
+  let cx = x;
+  let cz = z;
+  // Push fighters cleanly outside the 2 mid-arena stone cover pillars
+  const fighterClearance = 0.65;
+  for (const pillar of ARENA_PILLARS) {
+    const dx = cx - pillar.x;
+    const dz = cz - pillar.z;
+    const minDist = pillar.radius + fighterClearance;
+    const distSq = dx * dx + dz * dz;
+    if (distSq < minDist * minDist) {
+      const dist = Math.sqrt(distSq);
+      if (dist > 0.001) {
+        cx = pillar.x + (dx / dist) * minDist;
+        cz = pillar.z + (dz / dist) * minDist;
+      } else {
+        cx = pillar.x;
+        cz = pillar.z + minDist;
+      }
+    }
+  }
+  const distSq = cx * cx + cz * cz;
+  if (distSq <= radius * radius) return { x: cx, z: cz };
   const dist = Math.sqrt(distSq);
-  return { x: (x / dist) * radius, z: (z / dist) * radius };
+  return { x: (cx / dist) * radius, z: (cz / dist) * radius };
 }
 
 function createFighter(params: {
@@ -236,6 +264,7 @@ function createFighter(params: {
     swingActiveTimer: 0,
     clashStandoffTimer: 0,
     whiffRecoveryTimer: 0,
+    skidTimer: 0,
     flowCount: 0,
     flowTimer: 0,
     maxFlow: 0,
@@ -588,6 +617,12 @@ export function createMatch(options: CreateMatchOptions): MatchState {
     fighters,
     projectiles: [],
     specialCasts: [],
+    spiritOrb: {
+      active: false,
+      x: 0,
+      z: 0,
+      spawnTimer: mode === '1v1' ? 9999 : 7.5,
+    },
     incomingAlert: null,
     outcome: null,
     winnerNames: [],
@@ -985,6 +1020,9 @@ function applyHitsToFighter(
     const pushed = clampToArena(target.x + (dx / dist) * kb, target.z + (dz / dist) * kb);
     target.x = pushed.x;
     target.z = pushed.z;
+    if (kb >= 1.1) {
+      target.skidTimer = Math.max(target.skidTimer, Math.min(0.45, 0.16 + kb * 0.1));
+    }
   }
 
   if (state) {
@@ -1279,13 +1317,16 @@ function executeAttack(
         : attackKind === 'heavy'
           ? 1.25
           : 1.0;
+  const isRangedVolleyFinisher =
+    weapon.archetype !== 'melee' && weapon.id !== 'trident' && attackKind === 'combo_3';
   attacker.attackCooldown =
     weapon.cooldown *
-    tierScale *
-    allyTempoScale *
-    bossRageScale *
-    comboCdScale *
-    (clashAdvantage ? 0.78 : 1.0);
+      tierScale *
+      allyTempoScale *
+      bossRageScale *
+      comboCdScale *
+      (clashAdvantage ? 0.78 : 1.0) +
+    (isRangedVolleyFinisher ? RANGED_VOLLEY_BREATH_SECONDS : 0);
 
   const animAction: FighterState['action'] =
     attackKind === 'parry_riposte'
@@ -1306,9 +1347,30 @@ function executeAttack(
   setFighterAction(attacker, animAction, animDur);
   attacker.swingActiveTimer = SWING_CLASH_WINDOW;
 
+  // Buttery Melee Target-Magnetism (~3.8u): subtle directional snap & micro-step so melee feels razor-sharp on Desktop, iPad & iPhone!
+  const isMeleeSwing =
+    weapon.archetype === 'melee' ||
+    weapon.id === 'trident' ||
+    attackKind === 'dash_strike' ||
+    attackKind === 'parry_riposte';
+  let magnetStep = 0;
+  if (isMeleeSwing) {
+    const magTarget = findNearestEnemy(attacker, fighters);
+    if (magTarget) {
+      const mdx = magTarget.x - attacker.x;
+      const mdz = magTarget.z - attacker.z;
+      const mdist = Math.hypot(mdx, mdz);
+      if (mdist > 0.01 && mdist <= MELEE_MAGNETISM_RANGE) {
+        attacker.facingAngle = Math.atan2(mdx, mdz);
+        magnetStep = Math.min(0.45, Math.max(0, mdist - 1.55));
+      }
+    }
+  }
+
   // Micro forward-lunge on melee swings (massive +2.4u Iaijutsu lunge on Dash-Strike, extra lunge on Heavy/Finisher)
   const baseLunge = getMeleeLunge(attacker.weaponId);
   const lunge =
+    magnetStep +
     (clashAdvantage ? 1.6 : 0) +
     (attackKind === 'dash_strike'
       ? attacker.weaponId === 'dagger'
@@ -1745,6 +1807,64 @@ function updateAiFighter(
   const dist = Math.hypot(dx, dz) || 0.001;
   ai.facingAngle = Math.atan2(dx, dz);
 
+  // Smart Anti-Spam AI: detect incoming enemy projectiles heading straight at this AI!
+  for (const proj of state.projectiles) {
+    if (proj.teamId === ai.teamId) continue;
+    const pdx = ai.x - proj.x;
+    const pdz = ai.z - proj.z;
+    const pdist = Math.hypot(pdx, pdz);
+    if (pdist > 9.5 || pdist < 0.4) continue;
+    const pspeed = Math.hypot(proj.vx, proj.vz) || 1;
+    const pdirX = proj.vx / pspeed;
+    const pdirZ = proj.vz / pspeed;
+    const approach = (pdx * pdirX + pdz * pdirZ) / pdist;
+    if (approach < 0.55) continue;
+    const perpMiss = Math.abs(pdx * -pdirZ + pdz * pdirX);
+    if (perpMiss > 2.1) continue;
+
+    // 1. Perpendicular Side-Dash to dodge incoming projectiles cleanly!
+    if (ai.dashCooldown <= 0 && (proj.isExplosive || rng() < 0.52)) {
+      const sideSign = rng() < 0.5 ? 1 : -1;
+      const dodgeX = -pdirZ * sideSign;
+      const dodgeZ = pdirX * sideSign;
+      ai.facingAngle = Math.atan2(dodgeX, dodgeZ);
+      ai.vx = dodgeX * DASH_SPEED * 0.85;
+      ai.vz = dodgeZ * DASH_SPEED * 0.85;
+      setFighterAction(ai, 'dash', DASH_DURATION * 0.9);
+      ai.dashCooldown = 2.4;
+      events.push({
+        type: 'dash',
+        fighterId: ai.id,
+        x: ai.x,
+        z: ai.z,
+        angle: ai.facingAngle,
+      });
+      return;
+    }
+
+    // 2. Raise Guard (or Perfect-Parry Deflect for high-tier / boss AI!) against non-explosive spam!
+    if (!proj.isExplosive && ai.guardStamina >= 1 && ai.aiGuardHoldTimer <= 0) {
+      ai.guardActive = true;
+      ai.aiGuardHoldTimer = 0.72;
+      // High-tier / Boss AI can even Perfect-Parry deflect projectiles back!
+      const tierRank = TIERS[ai.armorTier].rank;
+      ai.parryWindowTimer = ai.isBoss || tierRank >= 6 ? PARRY_WINDOW_SECONDS * 0.85 : PARRY_WINDOW_SECONDS * 0.35;
+      ai.action = 'guard';
+      ai.vx = 0;
+      ai.vz = 0;
+      return;
+    }
+    break;
+  }
+
+  // If AI is mid-dash, carry dash velocity cleanly
+  if (ai.action === 'dash') {
+    const nextPos = clampToArena(ai.x + ai.vx * dt, ai.z + ai.vz * dt);
+    ai.x = nextPos.x;
+    ai.z = nextPos.z;
+    return;
+  }
+
   // Smart readable AI Guard: hold guard briefly if already guarding, or raise guard reactively against nearby attackers
   if (ai.aiGuardHoldTimer > 0) {
     ai.aiGuardHoldTimer = Math.max(0, ai.aiGuardHoldTimer - dt);
@@ -1788,9 +1908,33 @@ function updateAiFighter(
 
   const dirX = dx / dist;
   const dirZ = dz / dist;
-  const strafeSign = ai.id.charCodeAt(ai.id.length - 1) % 2 === 0 ? 1 : -1;
+  // Dynamic zig-zag weave when closing on ranged opponents so AI never walks straight into 10 shots!
+  const targetIsRanged = WEAPONS[target.weaponId].archetype !== 'melee';
+  const baseSign = ai.id.charCodeAt(ai.id.length - 1) % 2 === 0 ? 1 : -1;
+  const strafeSign = targetIsRanged
+    ? Math.sin(state.elapsedTime * 1.9 + baseSign) >= 0
+      ? 1
+      : -1
+    : baseSign;
   const strafeX = -dirZ * strafeSign;
   const strafeZ = dirX * strafeSign;
+
+  // Contest the center-ring Spirit Orb when active and nearby!
+  if (state.spiritOrb.active) {
+    const odx = state.spiritOrb.x - ai.x;
+    const odz = state.spiritOrb.z - ai.z;
+    const odist = Math.hypot(odx, odz);
+    if (odist > 0.2 && odist <= 8.5 && dist > 3.2) {
+      ai.vx = (odx / odist) * speed;
+      ai.vz = (odz / odist) * speed;
+      const nextPos = clampToArena(ai.x + ai.vx * dt, ai.z + ai.vz * dt);
+      ai.x = nextPos.x;
+      ai.z = nextPos.z;
+      ai.facingAngle = Math.atan2(odx, odz);
+      if (ai.actionTimer <= 0) ai.action = 'move';
+      return;
+    }
+  }
 
   // Shadow King Phase 2 fake-out dash right before Heavy Trident strikes!
   if (ai.isBoss && ai.bossPhase === 2 && ai.dashCooldown <= 0 && dist > 3.2 && dist < 8.0 && rng() < 0.45 * dt) {
@@ -1817,8 +1961,10 @@ function updateAiFighter(
 
   const daggerOrbit = ai.weaponId === 'dagger' ? 0.82 : 0.48;
   if (dist > preferredDist + 0.8) {
-    moveX = dirX * 0.9 + strafeX * (ai.weaponId === 'dagger' ? 0.5 : 0.25);
-    moveZ = dirZ * 0.9 + strafeZ * (ai.weaponId === 'dagger' ? 0.5 : 0.25);
+    // Aggressive diagonal rush-down weave when closing on a ranged turret player!
+    const weave = targetIsRanged ? 0.62 : ai.weaponId === 'dagger' ? 0.5 : 0.25;
+    moveX = dirX * 0.9 + strafeX * weave;
+    moveZ = dirZ * 0.9 + strafeZ * weave;
   } else if (dist < preferredDist - 1.2 && (weapon.archetype !== 'melee' || ai.weaponId === 'spear')) {
     moveX = -dirX * 0.65 + strafeX * 0.5;
     moveZ = -dirZ * 0.65 + strafeZ * 0.5;
@@ -1921,6 +2067,57 @@ function stepProjectiles(state: MatchState, dt: number, events: CombatEvent[]): 
       });
     }
 
+    // Mid-Arena Cover Pillars physically block projectiles (with stone-spark impact or grenade blast!)
+    let hitPillar = false;
+    for (const pillar of ARENA_PILLARS) {
+      const pdx = proj.x - pillar.x;
+      const pdz = proj.z - pillar.z;
+      const hitRad = pillar.radius + 0.25;
+      if (pdx * pdx + pdz * pdz <= hitRad * hitRad) {
+        hitPillar = true;
+        events.push({
+          type: 'pillar_impact',
+          x: proj.x,
+          z: proj.z,
+          weaponId: proj.weaponId,
+        });
+        break;
+      }
+    }
+    if (hitPillar) {
+      if (proj.isExplosive) {
+        const blastRadius = Math.max(proj.aoeRadius, 1.4);
+        events.push({
+          type: 'explosion',
+          ownerId: proj.ownerId,
+          weaponId: proj.weaponId,
+          x: proj.x,
+          z: proj.z,
+          radius: blastRadius,
+        });
+        for (const fighter of state.fighters) {
+          if (!fighter.alive || fighter.teamId === proj.teamId) continue;
+          const dist = Math.hypot(fighter.x - proj.x, fighter.z - proj.z);
+          if (dist <= blastRadius) {
+            applyHitsToFighter(
+              fighter,
+              proj.hitsDamage,
+              proj.ownerId,
+              proj.weaponId,
+              state.fighters,
+              events,
+              state,
+              proj.x,
+              proj.z,
+              false,
+              Boolean(proj.isPowerShot),
+            );
+          }
+        }
+      }
+      continue;
+    }
+
     let hitSomething = false;
     let directHitTarget: FighterState | null = null;
 
@@ -1933,6 +2130,55 @@ function stepProjectiles(state: MatchState, dt: number, events: CombatEvent[]): 
         directHitTarget = fighter;
         break;
       }
+    }
+
+    // Perfect-Parry Projectile Deflect-Back! (Zero new buttons — uses existing 240ms Guard/Parry window!)
+    if (
+      hitSomething &&
+      directHitTarget &&
+      !proj.isExplosive &&
+      directHitTarget.guardActive &&
+      directHitTarget.parryWindowTimer > 0
+    ) {
+      const origOwnerId = proj.ownerId;
+      const origShooter = state.fighters.find((f) => f.id === origOwnerId && f.alive);
+      const speed = Math.hypot(proj.vx, proj.vz) * 1.35;
+      if (origShooter) {
+        const rdx = origShooter.x - proj.x;
+        const rdz = origShooter.z - proj.z;
+        const rdist = Math.hypot(rdx, rdz) || 1;
+        proj.vx = (rdx / rdist) * speed;
+        proj.vz = (rdz / rdist) * speed;
+      } else {
+        proj.vx = -proj.vx * 1.35;
+        proj.vz = -proj.vz * 1.35;
+      }
+      proj.ownerId = directHitTarget.id;
+      proj.teamId = directHitTarget.teamId;
+      proj.age = 0;
+      proj.maxAge = Math.max(proj.maxAge, 1.2);
+      if (proj.hitTargetIds) proj.hitTargetIds = [];
+
+      directHitTarget.parryWindowTimer = 0;
+      setFighterAction(directHitTarget, 'parry_flash', 0.24);
+      const specCd = SPECIAL_ABILITIES[directHitTarget.specialAbility].cooldown;
+      directHitTarget.specialCooldown = Math.max(0, directHitTarget.specialCooldown - specCd * 0.35);
+      bumpFlow(directHitTarget, 1, events, state);
+      if (directHitTarget.isPlayer) {
+        state.combatStats.parries += 1;
+      }
+      state.hitstopTimer = Math.max(state.hitstopTimer, 0.075);
+      state.hitstopActive = true;
+      events.push({
+        type: 'projectile_deflect',
+        defenderId: directHitTarget.id,
+        attackerId: origOwnerId,
+        weaponId: proj.weaponId,
+        x: directHitTarget.x,
+        z: directHitTarget.z,
+      });
+      remaining.push(proj);
+      continue;
     }
 
     const outOfBounds = Math.hypot(proj.x, proj.z) > state.arenaRadius + 1;
@@ -2231,6 +2477,7 @@ export function stepMatch(
     f.swingActiveTimer = Math.max(0, f.swingActiveTimer - dt);
     f.clashStandoffTimer = Math.max(0, f.clashStandoffTimer - dt);
     f.whiffRecoveryTimer = Math.max(0, f.whiffRecoveryTimer - dt);
+    f.skidTimer = Math.max(0, f.skidTimer - dt);
     f.dashStrikeWindowTimer = Math.max(0, f.dashStrikeWindowTimer - dt);
 
     if (f.comboWindowTimer > 0) {
@@ -2333,17 +2580,19 @@ export function stepMatch(
       player.vz = dashDirZ * DASH_SPEED;
       setFighterAction(player, 'dash', DASH_DURATION);
       player.dashCooldown = DASH_COOLDOWN;
-      // Crossbow Dash-Reload: immediately resets attackCooldown to 0!
-      if (player.weaponId === 'crossbow') {
+      // Dash cancels ranged volley re-stance breath (and Crossbow Dash-Reload) for stylish kite-and-punish movement!
+      if (WEAPONS[player.weaponId].archetype !== 'melee' && player.weaponId !== 'trident') {
         player.attackCooldown = 0;
-        events.push({
-          type: 'weapon_special_proc',
-          fighterId: player.id,
-          weaponId: 'crossbow',
-          kind: 'dash_reload',
-          x: player.x,
-          z: player.z,
-        });
+        if (player.weaponId === 'crossbow') {
+          events.push({
+            type: 'weapon_special_proc',
+            fighterId: player.id,
+            weaponId: 'crossbow',
+            kind: 'dash_reload',
+            x: player.x,
+            z: player.z,
+          });
+        }
       }
       events.push({
         type: 'dash',
@@ -2451,6 +2700,41 @@ export function stepMatch(
 
   stepProjectiles(state, dt, events);
   stepSpecialCasts(state, dt, events);
+
+  // Contested Center-Ring Spirit Orbs (FFA, Tournament, Shadow King): +1 Guard Stamina & +40% Special Charge!
+  if (state.mode !== '1v1') {
+    if (!state.spiritOrb.active) {
+      state.spiritOrb.spawnTimer = Math.max(0, state.spiritOrb.spawnTimer - dt);
+      if (state.spiritOrb.spawnTimer <= 0) {
+        state.spiritOrb.active = true;
+        state.spiritOrb.x = 0;
+        state.spiritOrb.z = 0;
+        events.push({ type: 'spirit_orb_spawn', x: 0, z: 0 });
+      }
+    } else {
+      for (const f of state.fighters) {
+        if (!f.alive) continue;
+        const odist = Math.hypot(f.x - state.spiritOrb.x, f.z - state.spiritOrb.z);
+        if (odist <= SPIRIT_ORB_PICKUP_RADIUS) {
+          state.spiritOrb.active = false;
+          state.spiritOrb.spawnTimer = 11.5;
+          f.guardStamina = Math.min(f.maxGuardStamina, f.guardStamina + 1);
+          const specCd = SPECIAL_ABILITIES[f.specialAbility].cooldown;
+          f.specialCooldown = Math.max(0, f.specialCooldown - specCd * 0.4);
+          bumpFlow(f, 1, events, state);
+          events.push({
+            type: 'spirit_orb_pickup',
+            fighterId: f.id,
+            displayName: f.displayName,
+            x: state.spiritOrb.x,
+            z: state.spiritOrb.z,
+          });
+          break;
+        }
+      }
+    }
+  }
+
   checkMatchEnd(state);
 
   // "LAST HIT!" Comeback Climax: active when player is at 1 HP OR final surviving enemy/Boss is at 1 HP during fighting!

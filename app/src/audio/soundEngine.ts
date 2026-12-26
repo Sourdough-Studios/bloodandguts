@@ -92,6 +92,14 @@ export interface SoundEngine {
   playUnmuteChime(): void;
   /** Low muted wooden double-thud for unaffordable shop items or invalid potion/special actions. */
   playDenied(): void;
+  /** Ethereal shrine bell + harmonic shimmer when a contested Spirit Orb spawns. */
+  playSpiritOrbSpawn(): void;
+  /** Radiant spirit-surge flourish when a samurai grabs the center Spirit Orb. */
+  playSpiritOrbPickup(): void;
+  /** Crisp weathered granite stone-ricochet clack when a projectile hits a cover pillar. */
+  playPillarImpact(): void;
+  /** Razor katana steel-ricochet ping + chime when Perfect Parry deflects a projectile back. */
+  playProjectileDeflect(): void;
   /** Sparkling Hydrobucks coin cascade for shop purchases. */
   playPurchase(): void;
   /** Releases event listeners and closes the AudioContext cleanly. */
@@ -203,6 +211,10 @@ const THROTTLE_WINDOWS_SEC: Record<string, number> = {
   heavy_charge: 0.08,
   flow_up: 0.06,
   boss_intro: 0.4,
+  spirit_spawn: 0.2,
+  spirit_pickup: 0.1,
+  pillar_impact: 0.04,
+  projectile_deflect: 0.045,
   last_hit: 0.75,
   ko_thud: 0.16,
   ui_click: 0.065,
@@ -2668,6 +2680,158 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     }, 'ko_thud');
   };
 
+  const playSpiritOrbSpawn = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      // Ethereal golden-vermilion shrine bell + rising harmonic shimmer
+      [587.33, 880.0, 1174.66].forEach((freq, idx) => {
+        playTone(audioCtx, bus, {
+          type: 'sine',
+          startFreq: freq,
+          endFreq: freq * 1.006,
+          startTime: now + idx * 0.055,
+          duration: 0.62 - idx * 0.06,
+          peakGain: 0.13 / (1 + idx * 0.25),
+          attack: 0.012,
+          detune: idx === 1 ? 5 : -4,
+        });
+      });
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now + 0.02,
+        duration: 0.45,
+        peakGain: 0.1,
+        attack: 0.05,
+        filterType: 'highpass',
+        startFreq: 2200,
+        endFreq: 4400,
+      });
+    }, 'spirit_spawn');
+  };
+
+  const playSpiritOrbPickup = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      // Warm ascending spirit-energy sub swell
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 146.83,
+        endFreq: 293.66,
+        startTime: now,
+        duration: 0.34,
+        peakGain: 0.26,
+        attack: 0.02,
+      });
+      // Radiant Yo-pentatonic absorption chimes (D5 - A5 - D6 - A6)
+      [587.33, 880.0, 1174.66, 1760.0].forEach((freq, idx) => {
+        playTone(audioCtx, bus, {
+          type: idx % 2 === 0 ? 'triangle' : 'sine',
+          startFreq: freq,
+          endFreq: freq * 1.012,
+          startTime: now + idx * 0.032,
+          duration: 0.42 - idx * 0.04,
+          peakGain: 0.15 / (1 + idx * 0.22),
+          attack: 0.004,
+        });
+      });
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now + 0.02,
+        duration: 0.28,
+        peakGain: 0.12,
+        attack: 0.01,
+        filterType: 'bandpass',
+        startFreq: 2600,
+        endFreq: 5200,
+        q: 1.8,
+      });
+    }, 'spirit_pickup');
+  };
+
+  const playPillarImpact = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      const j = pitchJitter(0.07);
+      // Dry granite stone clack
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now,
+        duration: 0.055,
+        peakGain: 0.26,
+        attack: 0.001,
+        filterType: 'bandpass',
+        startFreq: 1650 * j,
+        endFreq: 480 * j,
+        q: 1.6,
+      });
+      // Heavy stone mass thud
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 210 * j,
+        endFreq: 78 * j,
+        startTime: now,
+        duration: 0.09,
+        peakGain: 0.24,
+        attack: 0.002,
+      });
+      // Tiny chipped-stone / arrow-tip ricochet ping
+      playTone(audioCtx, bus, {
+        type: 'triangle',
+        startFreq: 2180 * j,
+        endFreq: 1320 * j,
+        startTime: now + 0.004,
+        duration: 0.065,
+        peakGain: 0.09,
+        attack: 0.002,
+      });
+    }, 'pillar_impact');
+  };
+
+  const playProjectileDeflect = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      const j = pitchJitter(0.04);
+      // Razor katana steel-ricochet upward zing!
+      playTone(audioCtx, bus, {
+        type: 'triangle',
+        startFreq: 2550 * j,
+        endFreq: 3980 * j,
+        startTime: now,
+        duration: 0.16,
+        peakGain: 0.17,
+        attack: 0.002,
+      });
+      // Sparkling parry-deflect bell chime (A6 + E7)
+      [1760.0, 2637.02].forEach((freq, idx) => {
+        playTone(audioCtx, bus, {
+          type: 'sine',
+          startFreq: freq * j,
+          endFreq: freq * 1.01 * j,
+          startTime: now + idx * 0.014,
+          duration: 0.36 - idx * 0.05,
+          peakGain: idx === 0 ? 0.14 : 0.09,
+          attack: 0.003,
+        });
+      });
+      // Crisp spark snap + snappy rebound sub-pulse
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now,
+        duration: 0.05,
+        peakGain: 0.24,
+        attack: 0.001,
+        filterType: 'highpass',
+        startFreq: 3200 * j,
+        endFreq: 5800 * j,
+      });
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 162 * j,
+        endFreq: 56 * j,
+        startTime: now,
+        duration: 0.14,
+        peakGain: 0.3,
+        attack: 0.003,
+      });
+    }, 'projectile_deflect');
+  };
+
   const playVictory = (): void => {
     withAudio((audioCtx, bus, now) => {
       // Respect the 0.8s KO hit-stop/slow-mo impact beat before launching the Victory fanfare
@@ -2932,6 +3096,10 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     playPotionCounter,
     playKO,
     playKoGroundThud,
+    playSpiritOrbSpawn,
+    playSpiritOrbPickup,
+    playPillarImpact,
+    playProjectileDeflect,
     playVictory,
     playDefeat,
     playUiClick,

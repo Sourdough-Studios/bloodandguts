@@ -48,6 +48,8 @@ describe('hapticsEngine', () => {
       engine.guardBreak();
       engine.weaponClash();
       engine.clashGrind();
+      engine.projectileDeflect();
+      engine.spiritOrbPickup();
       engine.explosion();
       engine.specialTelegraph();
       engine.specialEruption();
@@ -73,6 +75,8 @@ describe('hapticsEngine', () => {
     engine.perfectParry();
     engine.guardBreak();
     engine.weaponClash();
+    engine.projectileDeflect();
+    engine.spiritOrbPickup();
     engine.dash();
     engine.explosion();
     engine.specialTelegraph();
@@ -82,7 +86,7 @@ describe('hapticsEngine', () => {
     engine.guardBlock();
     engine.uiTap();
 
-    expect(vibrateSpy).toHaveBeenCalledTimes(13);
+    expect(vibrateSpy).toHaveBeenCalledTimes(15);
 
     // Weapon-aware comboStrike patterns (dagger flurry vs axe heavy)
     nowSpy.mockReturnValue(2_000);
@@ -95,14 +99,14 @@ describe('hapticsEngine', () => {
 
     // Rapid duplicate within cooldown window is throttled
     engine.comboStrike(2, 'axe');
-    expect(vibrateSpy).toHaveBeenCalledTimes(15);
+    expect(vibrateSpy).toHaveBeenCalledTimes(17);
 
     // Disabled state blocks all triggers
     engine.setEnabled(false);
     expect(engine.isEnabled()).toBe(false);
     nowSpy.mockReturnValue(10_000);
     engine.ko();
-    expect(vibrateSpy).toHaveBeenCalledTimes(15);
+    expect(vibrateSpy).toHaveBeenCalledTimes(17);
   });
 
   it('routes to Capacitor Haptics plugin when available in native iOS/iPadOS shell', () => {
@@ -153,6 +157,8 @@ describe('hapticsEngine', () => {
     expect(typeof hapticsEngine.comboStrike).toBe('function');
     expect(typeof hapticsEngine.parryRiposte).toBe('function');
     expect(typeof hapticsEngine.clashGrind).toBe('function');
+    expect(typeof hapticsEngine.projectileDeflect).toBe('function');
+    expect(typeof hapticsEngine.spiritOrbPickup).toBe('function');
     expect(typeof hapticsEngine.lastHitHeartbeat).toBe('function');
     expect(typeof hapticsEngine.koGroundThud).toBe('function');
     expect(typeof hapticsEngine.explosion).toBe('function');

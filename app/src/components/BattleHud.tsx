@@ -341,9 +341,7 @@ export const BattleHud: React.FC<BattleHudProps> = ({
       playerLastHit ||
       (aliveEnemiesCount === 1 && matchHud.enemies.some((e) => e.alive && e.hitsRemaining === 1)),
   );
-  const spiritOrbActive = Boolean(
-    (matchHud as typeof matchHud & { spiritOrbActive?: boolean }).spiritOrbActive,
-  );
+  const spiritOrbActive = Boolean(matchHud.spiritOrb?.active);
 
   const counterAlreadyArmed = Boolean(
     alert && (alert.counterArmed || player.activeCounterPotion === alert.requiredPotion),

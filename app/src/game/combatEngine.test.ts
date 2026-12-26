@@ -16,6 +16,8 @@ import {
   getWeaponDisplayName,
 } from './catalog';
 import {
+  ARENA_PILLARS,
+  RANGED_VOLLEY_BREATH_SECONDS,
   advanceTournamentBracket,
   calculateStyleRank,
   createMatch,
@@ -1111,5 +1113,178 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     useGameStore.setState({ hasUnseenArmoryUnlock: true });
     useGameStore.getState().switchProfile('peter_admin');
     expect(useGameStore.getState().hasUnseenArmoryUnlock).toBe(false);
+  });
+
+  it('enforces Phase C strategic depth: Cover Pillars, Projectile Deflect-Back, Anti-Spam AI, 3-Shot Ranged Volley + Dash-Cancel, Spirit Orbs, and Turf-Skid', () => {
+    const profiles = createDefaultProfiles();
+    const match = createMatch({ mode: 'ffa', profile: profiles.normal, rng: makeSeededRng(88) });
+    match.phase = 'fighting';
+    match.introTimer = 0;
+
+    const player = match.fighters.find((f) => f.isPlayer)!;
+    const enemy = match.fighters.find((f) => !f.isPlayer)!;
+    // Keep other FFA bots far away for clean isolated checks
+    for (const f of match.fighters) {
+      if (f.id !== player.id && f.id !== enemy.id) {
+        f.alive = false;
+      }
+    }
+
+    // 1. Mid-Arena Cover Pillars at (±10.5, 0) block projectiles & emit pillar_impact
+    expect(ARENA_PILLARS).toHaveLength(2);
+    expect(ARENA_PILLARS[0]).toEqual({ x: -10.5, z: 0, radius: 1.15 });
+    expect(ARENA_PILLARS[1]).toEqual({ x: 10.5, z: 0, radius: 1.15 });
+    match.projectiles = [
+      {
+        id: 'test_pillar_arrow',
+        ownerId: player.id,
+        teamId: player.teamId,
+        weaponId: 'bow',
+        weaponTier: 'emerald',
+        x: -10.5,
+        y: 1.35,
+        z: 1.6,
+        vx: 0,
+        vy: 0,
+        vz: -24,
+        age: 0,
+        maxAge: 1,
+        aoeRadius: 0,
+        isExplosive: false,
+        hitsDamage: 1,
+      },
+    ];
+    const pillarEvs = stepMatch(match, IDLE_INPUT, 0.04, makeSeededRng(88));
+    expect(pillarEvs.some((e) => e.type === 'pillar_impact' && e.weaponId === 'bow')).toBe(true);
+    expect(match.projectiles).toHaveLength(0);
+
+    // 2. Perfect-Parry Projectile Deflect-Back flips ownership & velocity 1.35x + refunds Special!
+    match.hitstopTimer = 0;
+    player.x = 0;
+    player.z = 5;
+    player.wasGuarding = false;
+    player.guardStamina = 3;
+    player.specialCooldown = 8.0;
+    enemy.x = 0;
+    enemy.z = -5;
+    enemy.attackCooldown = 99;
+    enemy.specialCooldown = 99;
+    match.projectiles = [
+      {
+        id: 'incoming_bolt',
+        ownerId: enemy.id,
+        teamId: enemy.teamId,
+        weaponId: 'crossbow',
+        weaponTier: 'gold',
+        x: 0,
+        y: 1.35,
+        z: 4.3,
+        vx: 0,
+        vy: 0,
+        vz: 24,
+        age: 0,
+        maxAge: 1,
+        aoeRadius: 0,
+        isExplosive: false,
+        hitsDamage: 1,
+      },
+    ];
+    const deflectEvs = stepMatch(match, { ...IDLE_INPUT, guard: true }, 0.016, makeSeededRng(88));
+    expect(deflectEvs.some((e) => e.type === 'projectile_deflect' && e.defenderId === player.id)).toBe(true);
+    expect(match.projectiles).toHaveLength(1);
+    expect(match.projectiles[0].ownerId).toBe(player.id);
+    expect(match.projectiles[0].vz).toBeLessThan(-24); // Reversed & boosted 1.35x!
+    expect(player.specialCooldown).toBeLessThan(5.5);
+
+    // 3. Smart Anti-Spam AI reacts to incoming projectile (side-dash or Guard!)
+    match.hitstopTimer = 0;
+    enemy.x = 0;
+    enemy.z = -8;
+    enemy.action = 'idle';
+    enemy.actionTimer = 0;
+    enemy.dashCooldown = 0;
+    enemy.guardActive = false;
+    enemy.aiGuardHoldTimer = 0;
+    match.projectiles = [
+      {
+        id: 'player_arrow',
+        ownerId: player.id,
+        teamId: player.teamId,
+        weaponId: 'bow',
+        weaponTier: 'emerald',
+        x: 0,
+        y: 1.35,
+        z: -3,
+        vx: 0,
+        vy: 0,
+        vz: -24,
+        age: 0,
+        maxAge: 1,
+        aoeRadius: 0,
+        isExplosive: false,
+        hitsDamage: 1,
+      },
+    ];
+    const aiReactEvs = stepMatch(match, IDLE_INPUT, 0.016, () => 0.2);
+    expect(aiReactEvs.some((e) => e.type === 'dash' && e.fighterId === enemy.id) || enemy.guardActive).toBe(true);
+
+    // 4. 3-Shot Ranged Volley Rhythm (+0.55s breath on 3rd shot, Dash cancels cleanly!)
+    match.hitstopTimer = 0;
+    match.projectiles = [];
+    player.weaponId = 'bow';
+    player.guardActive = false;
+    player.action = 'idle';
+    player.actionTimer = 0;
+    player.comboStep = 1;
+    player.comboWindowTimer = 0.8;
+    player.attackCooldown = 0;
+    stepMatch(match, { ...IDLE_INPUT, attack: true, aimAngle: Math.PI }, 0.016, makeSeededRng(88));
+    expect(player.attackCooldown).toBeGreaterThanOrEqual(
+      WEAPONS.bow.cooldown + RANGED_VOLLEY_BREATH_SECONDS - 0.05,
+    );
+    // Dash cancels the ranged re-stance breath immediately!
+    player.dashCooldown = 0;
+    stepMatch(match, { ...IDLE_INPUT, dash: true }, 0.016, makeSeededRng(88));
+    expect(player.attackCooldown).toBe(0);
+
+    // 5. Contested Center-Ring Spirit Orb spawns & grants +1 Guard Stamina + 40% Special Charge!
+    match.hitstopTimer = 0;
+    match.spiritOrb = { active: false, x: 0, z: 0, spawnTimer: 0.01 };
+    player.x = 4;
+    player.z = 4;
+    enemy.x = -8;
+    enemy.z = -8;
+    const spawnEvs = stepMatch(match, IDLE_INPUT, 0.02, makeSeededRng(88));
+    expect(spawnEvs.some((e) => e.type === 'spirit_orb_spawn')).toBe(true);
+    expect(match.spiritOrb.active).toBe(true);
+
+    player.x = 0;
+    player.z = 0;
+    player.guardStamina = 1;
+    player.specialCooldown = 8.0;
+    const pickupEvs = stepMatch(match, IDLE_INPUT, 0.02, makeSeededRng(88));
+    expect(pickupEvs.some((e) => e.type === 'spirit_orb_pickup' && e.fighterId === player.id)).toBe(true);
+    expect(match.spiritOrb.active).toBe(false);
+    expect(player.guardStamina).toBeGreaterThanOrEqual(2);
+    expect(player.specialCooldown).toBeLessThan(5.0);
+
+    // 6. Turf-Skid Knockback sets skidTimer > 0 on heavy knockback
+    match.hitstopTimer = 0;
+    player.weaponId = 'axe';
+    player.action = 'idle';
+    player.actionTimer = 0;
+    player.attackCooldown = 0;
+    player.x = 0;
+    player.z = 0;
+    enemy.x = 0;
+    enemy.z = -2.0;
+    enemy.invulnTimer = 0;
+    enemy.guardActive = false;
+    enemy.aiGuardHoldTimer = 0;
+    enemy.action = 'idle';
+    enemy.actionTimer = 0;
+    enemy.skidTimer = 0;
+    stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(88));
+    expect(enemy.skidTimer).toBeGreaterThan(0.15);
   });
 });

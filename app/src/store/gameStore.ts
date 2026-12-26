@@ -31,6 +31,7 @@ import type {
   ProfileState,
   RenderTelemetry,
   SpecialAbilityId,
+  SpiritOrbState,
   TierId,
   TournamentBracketState,
   ViewMode,
@@ -95,6 +96,7 @@ export interface MatchHudSnapshot {
   player: FighterHudSummary | null;
   allyAcer: FighterHudSummary | null;
   enemies: FighterHudSummary[];
+  spiritOrb: SpiritOrbState;
   incomingAlert: IncomingSpecialAlert | null;
   outcome: 'victory' | 'defeat' | null;
   winnerNames: string[];
@@ -273,6 +275,7 @@ export function buildMatchHudSnapshot(match: MatchState): MatchHudSnapshot {
     player: player ? mapFighter(player) : null,
     allyAcer: allyAcer ? mapFighter(allyAcer) : null,
     enemies,
+    spiritOrb: { ...match.spiritOrb },
     incomingAlert: match.incomingAlert ? { ...match.incomingAlert } : null,
     outcome: match.outcome,
     winnerNames: [...match.winnerNames],
@@ -876,6 +879,33 @@ export const useGameStore = create<GameState>((set, get) => ({
           subtext: `${ev.defenderName}'s guard shattered!`,
           accentHex: '#f97316',
           expiresAt: now + 1500,
+        });
+      } else if (ev.type === 'projectile_deflect') {
+        newBanners.push({
+          id: ++bannerSeq,
+          kind: 'counter',
+          text: 'DEFLECT!',
+          subtext: '+35% SPECIAL · RETURN TO SENDER!',
+          accentHex: '#ffd700',
+          expiresAt: now + 1350,
+        });
+      } else if (ev.type === 'spirit_orb_spawn') {
+        newBanners.push({
+          id: ++bannerSeq,
+          kind: 'info',
+          text: 'SPIRIT ORB APPEARED!',
+          subtext: 'Contest the center ring for +40% Special & +1 Guard!',
+          accentHex: '#f59e0b',
+          expiresAt: now + 1800,
+        });
+      } else if (ev.type === 'spirit_orb_pickup') {
+        newBanners.push({
+          id: ++bannerSeq,
+          kind: 'counter',
+          text: `${ev.displayName.toUpperCase()} CLAIMED ORB!`,
+          subtext: '+40% SPECIAL · +1 GUARD!',
+          accentHex: '#fbbf24',
+          expiresAt: now + 1600,
         });
       } else if (ev.type === 'weapon_clash') {
         newBanners.push({

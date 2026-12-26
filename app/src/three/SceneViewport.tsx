@@ -903,6 +903,7 @@ export function SceneViewport({
       }
     };
     let footstepTimer = 0;
+    let skidDustTimer = 0;
     let fuseTickTimer = 0;
     let emberTrailTimer = 0;
     let koThudTimer = -1;
@@ -1160,6 +1161,71 @@ export function SceneViewport({
           soundEngine.playLastHitHeartbeat();
           hapticsEngine.lastHitHeartbeat();
           lastHitPulseTimer = 0;
+        } else if (ev.type === 'projectile_deflect') {
+          soundEngine.playProjectileDeflect();
+          if (ev.defenderId === 'player' || ev.attackerId === 'player') {
+            hapticsEngine.projectileDeflect();
+            cameraPunch = 0.85;
+            triggerImpactFlash('rgba(250, 204, 21, 0.52)', 0.88);
+            onInterplayCalloutRef.current?.({
+              id: ++calloutSeq,
+              kind: 'deflect',
+              text: 'DEFLECT!',
+              subtext:
+                ev.defenderId === 'player'
+                  ? 'RICOCHET BACK · +35% SPECIAL!'
+                  : 'SHOT DEFLECTED BACK!',
+            });
+          }
+          vfxOriginA.x = ev.x;
+          vfxOriginA.y = 1.3;
+          vfxOriginA.z = ev.z;
+          vfx.spawnPerfectParry(vfxOriginA);
+          spawnPopup(ev.x, 2.05, ev.z, 'DEFLECT!', '#fde047', '#f59e0b', 1.22, 0.85);
+          postImpactFlash = Math.max(postImpactFlash, 0.85);
+          shakeTrauma = Math.min(1, shakeTrauma + 0.42);
+        } else if (ev.type === 'pillar_impact') {
+          soundEngine.playPillarImpact();
+          vfxOriginA.x = ev.x;
+          vfxOriginA.y = 1.25;
+          vfxOriginA.z = ev.z;
+          vfx.spawnPillarImpact(vfxOriginA);
+          shakeTrauma = Math.min(1, shakeTrauma + 0.14);
+        } else if (ev.type === 'spirit_orb_spawn') {
+          soundEngine.playSpiritOrbSpawn();
+          onInterplayCalloutRef.current?.({
+            id: ++calloutSeq,
+            kind: 'spirit_orb',
+            text: 'SPIRIT ORB APPEARED!',
+            subtext: 'CONTEST THE CENTER RING!',
+          });
+        } else if (ev.type === 'spirit_orb_pickup') {
+          soundEngine.playSpiritOrbPickup();
+          if (ev.fighterId === 'player') {
+            hapticsEngine.spiritOrbPickup();
+            triggerImpactFlash('rgba(251, 191, 36, 0.45)', 0.72);
+            onInterplayCalloutRef.current?.({
+              id: ++calloutSeq,
+              kind: 'spirit_orb',
+              text: '+40% SPECIAL · +1 GUARD!',
+              subtext: 'SPIRIT ORB CLAIMED!',
+            });
+          }
+          vfxOriginA.x = ev.x;
+          vfxOriginA.y = 1.1;
+          vfxOriginA.z = ev.z;
+          vfx.spawnSpiritOrbPickup(vfxOriginA);
+          arena.addBlastImpulse(ev.x, ev.z, 6.0, 1.25);
+          spawnPopup(
+            ev.x,
+            2.15,
+            ev.z,
+            ev.fighterId === 'player' ? '+40% SPECIAL!' : `${ev.displayName.toUpperCase()} ORB!`,
+            '#fde047',
+            '#ea580c',
+            1.18,
+            0.9,
+          );
         } else if (ev.type === 'flow_up') {
           if (ev.fighterId === 'player') {
             soundEngine.playFlowUp(ev.flowCount);
@@ -1255,7 +1321,7 @@ export function SceneViewport({
           vfx.spawnBloodSplatter({ x: ev.x, y: 1.25, z: ev.z }, true);
           arena.addBlastImpulse(ev.x, ev.z, 9.0, 1.85);
           postImpactFlash = Math.max(postImpactFlash, 1.0);
-          koThudTimer = 0.48;
+          koThudTimer = 0.55;
           koThudX = ev.x;
           koThudZ = ev.z;
           shakeTrauma = Math.min(1, shakeTrauma + 0.72);
@@ -1753,14 +1819,17 @@ export function SceneViewport({
               soundEngine.playKoGroundThud();
               hapticsEngine.koGroundThud();
               vfxOriginA.x = koThudX;
-              vfxOriginA.y = 0.05;
+              vfxOriginA.y = 0.06;
               vfxOriginA.z = koThudZ;
-              vfx.spawnDustPuffs(vfxOriginA, 8);
-              arena.addBlastImpulse(koThudX, koThudZ, 5.0, 1.0);
+              vfx.spawnDustPuffs(vfxOriginA, 12);
+              arena.addBlastImpulse(koThudX, koThudZ, 5.5, 1.15);
             }
           }
 
           // Sync 3D Samurai rigs & ground indicators
+          skidDustTimer += dt;
+          const emitSkidDustNow = !store.reducedMotion && skidDustTimer >= 0.055;
+          if (emitSkidDustNow) skidDustTimer = 0;
           for (let i = 0; i < activeMatch.fighters.length; i++) {
             const f = activeMatch.fighters[i];
             const rig = fighterRigs.get(f.id);
@@ -1824,6 +1893,12 @@ export function SceneViewport({
               vfx.updateBladeTrail(f.id, bladeBase, bladeTip, bladeActive, trailHex, f.weaponTier);
               if (f.alive && !store.reducedMotion) {
                 vfx.emitWeaponAura(bladeTip, f.weaponTier, dt);
+              }
+              if (f.alive && f.skidTimer > 0 && emitSkidDustNow) {
+                vfxOriginA.x = f.x;
+                vfxOriginA.y = 0.08;
+                vfxOriginA.z = f.z;
+                vfx.spawnDustPuffs(vfxOriginA, 3);
               }
 
               const showOverhead =
@@ -1940,6 +2015,14 @@ export function SceneViewport({
               telegraphRings.delete(id);
             }
           }
+
+          // Sync 3D Spirit Orb in center ring
+          vfx.updateSpiritOrb(
+            Boolean(activeMatch.spiritOrb?.active),
+            activeMatch.spiritOrb?.x ?? 0,
+            activeMatch.spiritOrb?.z ?? 0,
+            elapsed,
+          );
 
           vfx.update(dt);
         }
@@ -2142,6 +2225,7 @@ export function SceneViewport({
           targetFov = 44;
         }
 
+        vfx.updateSpiritOrb(false, 0, 0, elapsed);
         vfx.update(dt);
       }
 

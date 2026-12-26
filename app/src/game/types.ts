@@ -226,6 +226,7 @@ export interface FighterState {
   swingActiveTimer: number;
   clashStandoffTimer: number;
   whiffRecoveryTimer: number;
+  skidTimer: number;
   flowCount: number;
   flowTimer: number;
   maxFlow: number;
@@ -346,6 +347,19 @@ export interface PlayerInput {
   drinkPotion: PotionId | null;
 }
 
+export interface ArenaPillar {
+  x: number;
+  z: number;
+  radius: number;
+}
+
+export interface SpiritOrbState {
+  active: boolean;
+  x: number;
+  z: number;
+  spawnTimer: number;
+}
+
 export interface MatchCombatStats {
   parries: number;
   guardBreaks: number;
@@ -444,6 +458,32 @@ export type CombatEvent =
   | {
       type: 'last_hit_tension';
       fighterId: string;
+      x: number;
+      z: number;
+    }
+  | {
+      type: 'projectile_deflect';
+      defenderId: string;
+      attackerId: string;
+      weaponId: WeaponId;
+      x: number;
+      z: number;
+    }
+  | {
+      type: 'pillar_impact';
+      x: number;
+      z: number;
+      weaponId: WeaponId;
+    }
+  | {
+      type: 'spirit_orb_spawn';
+      x: number;
+      z: number;
+    }
+  | {
+      type: 'spirit_orb_pickup';
+      fighterId: string;
+      displayName: string;
       x: number;
       z: number;
     }
@@ -574,6 +614,7 @@ export interface MatchState {
   fighters: FighterState[];
   projectiles: ProjectileState[];
   specialCasts: ActiveSpecialCast[];
+  spiritOrb: SpiritOrbState;
   incomingAlert: IncomingSpecialAlert | null;
   outcome: 'victory' | 'defeat' | null;
   winnerNames: string[];

@@ -839,6 +839,93 @@ function buildPlantedKatana(
   return k;
 }
 
+/**
+ * Weathered mid-arena stone shrine cover pillar (r ≈ 1.15, h ≈ 3.25) matching ARENA_PILLARS collision.
+ * Uses existing arena materials so batchStaticHierarchy merges it with 0 extra draw calls!
+ */
+function buildShrineCoverPillar(
+  geometries: THREE.BufferGeometry[],
+  stoneMat: THREE.Material,
+  crimsonMat: THREE.Material,
+  goldMat: THREE.Material,
+  ropeMat: THREE.Material,
+  paperMat: THREE.Material,
+  ofudaRedMat: THREE.Material,
+  rand: () => number
+): THREE.Group {
+  const pillar = new THREE.Group();
+  const track = <T extends THREE.BufferGeometry>(g: T): T => {
+    geometries.push(g);
+    return g;
+  };
+
+  // Stepped octagonal granite plinth (base radius ~1.15 matching physics cylinder)
+  const plinth = new THREE.Mesh(track(new THREE.CylinderGeometry(1.08, 1.2, 0.42, 8)), stoneMat);
+  plinth.position.y = 0.21;
+  pillar.add(plinth);
+
+  // Sculpted weathered octagonal granite shaft
+  const shaft = new THREE.Mesh(track(new THREE.CylinderGeometry(0.84, 0.96, 2.02, 8)), stoneMat);
+  shaft.position.y = 1.42;
+  pillar.add(shaft);
+
+  // Vermilion lacquer shrine band + gilded trim
+  const band = new THREE.Mesh(track(new THREE.CylinderGeometry(0.95, 0.96, 0.16, 8)), crimsonMat);
+  band.position.y = 1.62;
+  pillar.add(band);
+
+  // Sacred Shimenawa rope wrapped around the pillar waist + fluttering Ofuda paper talismans
+  const rope = new THREE.Mesh(track(new THREE.TorusGeometry(0.92, 0.075, 6, 16)), ropeMat);
+  rope.rotation.x = Math.PI / 2;
+  rope.position.y = 1.9;
+  pillar.add(rope);
+
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    const talisman = new THREE.Mesh(
+      track(new THREE.BoxGeometry(0.14, 0.42, 0.025)),
+      i % 2 === 0 ? paperMat : ofudaRedMat
+    );
+    talisman.position.set(Math.cos(a) * 0.98, 1.66, Math.sin(a) * 0.98);
+    talisman.rotation.y = -a + Math.PI / 2;
+    talisman.rotation.x = 0.14;
+    talisman.rotation.z = (rand() - 0.5) * 0.22;
+    pillar.add(talisman);
+  }
+
+  // Upper stone collar
+  const collar = new THREE.Mesh(track(new THREE.CylinderGeometry(0.98, 0.86, 0.22, 8)), stoneMat);
+  collar.position.y = 2.52;
+  pillar.add(collar);
+
+  // Overhanging carved pagoda stone cap roof
+  const roof = new THREE.Mesh(track(new THREE.ConeGeometry(1.24, 0.56, 8)), stoneMat);
+  roof.position.y = 2.88;
+  pillar.add(roof);
+
+  // Gilded finial ring + carved stone orb (total height ~3.28)
+  const finialRing = new THREE.Mesh(track(new THREE.CylinderGeometry(0.22, 0.26, 0.08, 8)), goldMat);
+  finialRing.position.y = 3.1;
+  pillar.add(finialRing);
+
+  const finialOrb = new THREE.Mesh(track(new THREE.SphereGeometry(0.16, 8, 6)), stoneMat);
+  finialOrb.position.y = 3.24;
+  pillar.add(finialOrb);
+
+  // Subtle organic aged weathering lean (±1.4°)
+  pillar.rotation.z = (rand() - 0.5) * 0.045;
+  pillar.rotation.x = (rand() - 0.5) * 0.04;
+
+  pillar.traverse((o) => {
+    if (o instanceof THREE.Mesh) {
+      o.castShadow = true;
+      o.receiveShadow = true;
+    }
+  });
+
+  return pillar;
+}
+
 function buildWarBanner(
   geometries: THREE.BufferGeometry[],
   bambooMat: THREE.Material,
@@ -1201,6 +1288,23 @@ export function createGrasslandsArena(): GrasslandsArena {
 
   const staticPropsRoot = new THREE.Group();
   const tempPropGeos: THREE.BufferGeometry[] = [];
+
+  // 2 Weathered Mid-Arena Stone Shrine Cover Pillars at (-10.5, 0) and (+10.5, 0) (r ≈ 1.15, h ≈ 3.25)
+  for (const px of [-10.5, 10.5]) {
+    const coverPillar = buildShrineCoverPillar(
+      tempPropGeos,
+      stoneMat,
+      crimsonLacquerMat,
+      goldTrimMat,
+      ropeMat,
+      paperMat,
+      ofudaRedMat,
+      rand
+    );
+    coverPillar.position.set(px, 0, 0);
+    coverPillar.rotation.y = px < 0 ? Math.PI * 0.12 : -Math.PI * 0.12;
+    staticPropsRoot.add(coverPillar);
+  }
 
   // 4 Weathered Asymmetric Torii Gates
   const toriiRadius = ARENA_COMBAT_RADIUS + 3.8;
