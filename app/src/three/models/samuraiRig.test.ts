@@ -34,6 +34,14 @@ function countPointLights(obj: THREE.Object3D): number {
   return count;
 }
 
+function countMeshes(obj: THREE.Object3D): number {
+  let count = 0;
+  obj.traverse((child) => {
+    if (child instanceof THREE.Mesh) count++;
+  });
+  return count;
+}
+
 describe('materialFactory — 12 Armor & Weapon Tiers', () => {
   it('keeps createMaterialLibrary() backwards-compatible and disposable', () => {
     const lib = createMaterialLibrary();
@@ -135,6 +143,8 @@ describe('samuraiRig — Articulated Samurai Warrior & Animations', () => {
     expect(rig.contactShadow).toBeInstanceOf(THREE.Mesh);
     expect(rig.contactShadow.castShadow).toBe(false);
     expect(countPointLights(rig.root)).toBe(0);
+    // Per-pivot batching keeps samurai rig draw calls lean (body + weapon <= 45 meshes)
+    expect(countMeshes(rig.root)).toBeLessThanOrEqual(45);
 
     rig.setWeapon('trident');
     expect(rig.weaponId).toBe('trident');
@@ -213,6 +223,8 @@ describe('grasslandsArena — Sunlit Flat Grasslands Battlefield', () => {
     expect(arena.wildflowers).toBeInstanceOf(THREE.InstancedMesh);
     expect(arena.wildflowers.count).toBe(WILDFLOWER_COUNT);
     expect(countPointLights(arena.group)).toBe(0);
+    // Static arena batching keeps total grasslands meshes ultra-lean (<= 24 meshes!)
+    expect(countMeshes(arena.group)).toBeLessThanOrEqual(24);
 
     // Atmosphere toggle for Shadow King boss mode
     expect(() => arena.setAtmosphere('shadow_king')).not.toThrow();

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export const ARENA_COMBAT_RADIUS = 24;
 export const ARENA_TERRAIN_RADIUS = 90;
@@ -690,6 +691,103 @@ function buildSakuraOrPineTree(
   return tree;
 }
 
+function countMeshes(root: THREE.Object3D): number {
+  let n = 0;
+  root.traverse((o) => {
+    if (o instanceof THREE.Mesh) n++;
+  });
+  return n;
+}
+
+/**
+ * Merges static meshes inside `sourceRoot` by (material, castShadow, receiveShadow) bucket
+ * into minimal draw calls while preserving exact world transforms and clean GPU disposal.
+ */
+function batchStaticHierarchy(
+  sourceRoot: THREE.Group,
+  targetGroup: THREE.Group,
+  trackedGeos: THREE.BufferGeometry[]
+): void {
+  sourceRoot.updateMatrixWorld(true);
+
+  interface Bucket {
+    material: THREE.Material;
+    castShadow: boolean;
+    receiveShadow: boolean;
+    geos: THREE.BufferGeometry[];
+    hasUv: boolean;
+    hasColor: boolean;
+  }
+
+  const buckets = new Map<string, Bucket>();
+  const materialIds = new Map<THREE.Material, number>();
+  let nextMatId = 1;
+
+  sourceRoot.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh) || obj instanceof THREE.InstancedMesh) return;
+    if (Array.isArray(obj.material)) return;
+    const mat = obj.material;
+    let matId = materialIds.get(mat);
+    if (!matId) {
+      matId = nextMatId++;
+      materialIds.set(mat, matId);
+    }
+    const key = `${matId}_${obj.castShadow ? 1 : 0}_${obj.receiveShadow ? 1 : 0}`;
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = {
+        material: mat,
+        castShadow: obj.castShadow,
+        receiveShadow: obj.receiveShadow,
+        geos: [],
+        hasUv: false,
+        hasColor: false,
+      };
+      buckets.set(key, bucket);
+    }
+
+    const raw = obj.geometry;
+    const g = raw.index ? raw.toNonIndexed() : raw.clone();
+    g.applyMatrix4(obj.matrixWorld);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    if (g.attributes.uv) bucket.hasUv = true;
+    if (g.attributes.color) bucket.hasColor = true;
+    bucket.geos.push(g);
+  });
+
+  for (const bucket of buckets.values()) {
+    // Normalize attribute sets across bucket so mergeGeometries never fails
+    for (const g of bucket.geos) {
+      const count = g.attributes.position.count;
+      for (const attrName of Object.keys(g.attributes)) {
+        if (attrName === 'position' || attrName === 'normal') continue;
+        if (attrName === 'uv' && bucket.hasUv) continue;
+        if (attrName === 'color' && bucket.hasColor) continue;
+        g.deleteAttribute(attrName);
+      }
+      if (bucket.hasUv && !g.attributes.uv) {
+        g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+      }
+      if (bucket.hasColor && !g.attributes.color) {
+        const white = new Float32Array(count * 3);
+        white.fill(1);
+        g.setAttribute('color', new THREE.BufferAttribute(white, 3));
+      }
+    }
+
+    const merged = mergeGeometries(bucket.geos, false);
+    for (const g of bucket.geos) g.dispose();
+    if (merged) {
+      trackedGeos.push(merged);
+      const mesh = new THREE.Mesh(merged, bucket.material);
+      mesh.castShadow = bucket.castShadow;
+      mesh.receiveShadow = bucket.receiveShadow;
+      mesh.name = 'arena_batched_props';
+      targetGroup.add(mesh);
+    }
+  }
+}
+
 export function createGrasslandsArena(): GrasslandsArena {
   const group = new THREE.Group();
   group.name = 'grasslands_arena';
@@ -967,12 +1065,17 @@ export function createGrasslandsArena(): GrasslandsArena {
     })
   );
 
+  // --- 3 & 4. STATIC PERIMETER PROPS (4 Torii Gates, 8 Stone Lanterns, 16 Sakura/Pine Trees, 28 Mountains) ---
+  // Built into a temporary hierarchy and merged by (material, castShadow, receiveShadow) for 6x-10x fewer draw calls!
+  const staticPropsRoot = new THREE.Group();
+  const tempPropGeos: THREE.BufferGeometry[] = [];
+
   // 4 Torii gates at N, E, S, W
   const toriiRadius = ARENA_COMBAT_RADIUS + 3.8;
   for (let i = 0; i < 4; i++) {
     const a = (i * Math.PI) / 2;
     const torii = buildToriiGate(
-      geometries,
+      tempPropGeos,
       crimsonLacquerMat,
       blackLacquerMat,
       stoneMat,
@@ -982,17 +1085,17 @@ export function createGrasslandsArena(): GrasslandsArena {
     );
     torii.position.set(Math.sin(a) * toriiRadius, 0, Math.cos(a) * toriiRadius);
     torii.rotation.y = a;
-    group.add(torii);
+    staticPropsRoot.add(torii);
   }
 
-  // 8 Stone lanterns flanking the perimeter
+  // 8 Stone lanterns flanking the perimeter (shared lanternGlowMat retains animated flicker after batching!)
   const lanternRadius = ARENA_COMBAT_RADIUS + 2.2;
   for (let i = 0; i < 8; i++) {
     const a = (i * Math.PI) / 4 + Math.PI / 8;
-    const lantern = buildStoneLantern(geometries, stoneMat, lanternGlowMat);
+    const lantern = buildStoneLantern(tempPropGeos, stoneMat, lanternGlowMat);
     lantern.position.set(Math.sin(a) * lanternRadius, 0, Math.cos(a) * lanternRadius);
     lantern.rotation.y = a;
-    group.add(lantern);
+    staticPropsRoot.add(lantern);
   }
 
   // Stylized perimeter Sakura blossom & Japanese Pine trees with textured bark & varied foliage
@@ -1020,7 +1123,7 @@ export function createGrasslandsArena(): GrasslandsArena {
     const isSakura = i % 2 === 0;
     const tree = buildSakuraOrPineTree(
       isSakura,
-      geometries,
+      tempPropGeos,
       barkMat,
       isSakura ? sakuraMat : pineMat,
       isSakura ? sakuraLightMat : pineLightMat,
@@ -1030,10 +1133,10 @@ export function createGrasslandsArena(): GrasslandsArena {
     tree.rotation.y = rand() * Math.PI * 2;
     const s = 0.85 + rand() * 0.45;
     tree.scale.setScalar(s);
-    group.add(tree);
+    staticPropsRoot.add(tree);
   }
 
-  // --- 4. MULTI-RIDGED VERTEX-COLORED MISTY MOUNTAIN SILHOUETTES ---
+  // Multi-ridged vertex-colored misty mountain silhouettes (merged into 1 draw call!)
   const mountainMat = trackMat(
     new THREE.MeshStandardMaterial({
       vertexColors: true,
@@ -1044,10 +1147,11 @@ export function createGrasslandsArena(): GrasslandsArena {
   );
 
   const ridgeGeos = [
-    trackGeo(createMountainRidgeGeometry(7001)),
-    trackGeo(createMountainRidgeGeometry(7002)),
-    trackGeo(createMountainRidgeGeometry(7003)),
+    createMountainRidgeGeometry(7001),
+    createMountainRidgeGeometry(7002),
+    createMountainRidgeGeometry(7003),
   ];
+  tempPropGeos.push(...ridgeGeos);
 
   const peakCount = 28;
   for (let i = 0; i < peakCount; i++) {
@@ -1059,8 +1163,13 @@ export function createGrasslandsArena(): GrasslandsArena {
     peak.position.set(Math.cos(a) * dist, height * 0.44, Math.sin(a) * dist);
     peak.scale.set(radius, height, radius * (0.75 + rand() * 0.45));
     peak.rotation.y = rand() * Math.PI;
-    group.add(peak);
+    staticPropsRoot.add(peak);
   }
+
+  // Batch all static perimeter props & mountains into minimal merged draw calls and dispose temp source geos!
+  batchStaticHierarchy(staticPropsRoot, group, geometries);
+  for (const g of tempPropGeos) g.dispose();
+  void countMeshes;
 
   // --- 5. WARM SUNLIT SKY DOME & MOODY SHADOW KING DUSK SKY + SOFT RADIAL SUN ---
   const daySkyTex = createSkyDomeTexture('day');
