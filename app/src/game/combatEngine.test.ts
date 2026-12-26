@@ -1,5 +1,6 @@
 import { describe, expect, it, beforeEach } from 'vitest';
 import {
+  ARENA_RADIUS,
   BATTLE_START_CALLOUT,
   POTIONS,
   POSITIONS_OF_POWER,
@@ -25,7 +26,7 @@ import {
   triggerSpecialAbility,
 } from './combatEngine';
 import { hydrateProfile, useGameStore } from '../store/gameStore';
-import type { CombatEvent, PlayerInput } from './types';
+import type { CombatEvent, CombatMode, PlayerInput, PotionId, TierId, WeaponId } from './types';
 
 const IDLE_INPUT: PlayerInput = {
   moveX: 0,
@@ -934,5 +935,155 @@ describe('Game Store Shop & Profile Integrity', () => {
     useGameStore.getState().closeArmory();
     expect(useGameStore.getState().armoryPreviewArmor).toBeNull();
     expect(useGameStore.getState().armoryPreviewWeapon).toBeNull();
+  });
+});
+
+describe('Chaos & Edge-Case Stress Hardening', () => {
+  it('simulates 100 consecutive ticks across all 4 modes, allyAcer true/false, and all 10 weapons with zero NaN or out-of-bounds drift', () => {
+    const modes: readonly CombatMode[] = ['1v1', 'ffa', 'tournament', 'shadow_king'];
+    const baseProfiles = createDefaultProfiles();
+    const potions: readonly PotionId[] = [
+      'flame_resistance_potion',
+      'water_bottle',
+      'gold_resistance_potion',
+    ];
+
+    for (let mIdx = 0; mIdx < modes.length; mIdx += 1) {
+      const mode = modes[mIdx];
+      for (const allyAcer of [false, true]) {
+        const weaponId = WEAPON_ORDER[(mIdx * 2 + (allyAcer ? 1 : 0)) % WEAPON_ORDER.length];
+        const profile = {
+          ...baseProfiles.normal,
+          equippedWeapon: weaponId,
+        };
+        const rng = makeSeededRng(100 + mIdx * 17 + (allyAcer ? 7 : 0));
+        const match = createMatch({ mode, profile, allyAcer, rng });
+
+        for (let tick = 0; tick < 100; tick += 1) {
+          const input: PlayerInput = {
+            moveX: Math.sin(tick * 0.31) * 1.4,
+            moveZ: Math.cos(tick * 0.27) * 1.4,
+            attack: tick % 5 === 0,
+            heavyAttack: tick % 19 === 0,
+            guard: tick % 11 === 0 || tick % 11 === 1,
+            dash: tick % 13 === 0,
+            useSpecial: tick % 23 === 0,
+            drinkPotion: tick % 29 === 0 ? potions[tick % potions.length] : null,
+          };
+          stepMatch(match, input, 0.04, rng);
+
+          for (const f of match.fighters) {
+            expect(Number.isFinite(f.x)).toBe(true);
+            expect(Number.isFinite(f.z)).toBe(true);
+            expect(Number.isFinite(f.vx)).toBe(true);
+            expect(Number.isFinite(f.vz)).toBe(true);
+            expect(Number.isFinite(f.facingAngle)).toBe(true);
+            expect(Number.isFinite(f.hitsRemaining)).toBe(true);
+            expect(Number.isFinite(f.guardStamina)).toBe(true);
+            expect(Number.isFinite(f.actionProgress)).toBe(true);
+            expect(f.hitsRemaining).toBeGreaterThanOrEqual(0);
+            expect(f.hitsRemaining).toBeLessThanOrEqual(f.maxHits);
+            expect(Math.hypot(f.x, f.z)).toBeLessThanOrEqual(ARENA_RADIUS + 0.01);
+          }
+
+          for (const p of match.projectiles) {
+            expect(Number.isFinite(p.x)).toBe(true);
+            expect(Number.isFinite(p.y)).toBe(true);
+            expect(Number.isFinite(p.z)).toBe(true);
+          }
+        }
+      }
+    }
+
+    // Exercise every remaining weapon in 1v1 chaos bursts so all 10/10 weapons are stress-tested
+    for (let wIdx = 0; wIdx < WEAPON_ORDER.length; wIdx += 1) {
+      const weaponId = WEAPON_ORDER[wIdx];
+      const rng = makeSeededRng(500 + wIdx);
+      const match = createMatch({
+        mode: '1v1',
+        profile: { ...baseProfiles.normal, equippedWeapon: weaponId },
+        rng,
+      });
+      match.phase = 'fighting';
+      match.introTimer = 0;
+      for (let tick = 0; tick < 35; tick += 1) {
+        stepMatch(
+          match,
+          {
+            moveX: Math.cos(tick * 0.4),
+            moveZ: Math.sin(tick * 0.4),
+            attack: tick % 3 === 0,
+            heavyAttack: tick % 9 === 0,
+            guard: tick % 7 === 0,
+            dash: tick % 8 === 0,
+            useSpecial: tick % 15 === 0,
+            drinkPotion: null,
+          },
+          0.04,
+          rng,
+        );
+        for (const f of match.fighters) {
+          expect(Number.isFinite(f.x)).toBe(true);
+          expect(Number.isFinite(f.z)).toBe(true);
+          expect(Math.hypot(f.x, f.z)).toBeLessThanOrEqual(ARENA_RADIUS + 0.01);
+        }
+      }
+    }
+  });
+
+  it('gracefully handles corrupted localStorage, NaN/negative hydration fields, rapid profile switching, and invalid shop/equip calls', () => {
+    const defaults = createDefaultProfiles();
+
+    // 1. Corrupted localStorage JSON never throws
+    window.localStorage.setItem('bloodandguts_save_v1', '{not valid json!!!');
+    expect(() => useGameStore.getState().resetProfiles()).not.toThrow();
+
+    // 2. Malformed / NaN / negative hydration values sanitize cleanly
+    const sanitized = hydrateProfile(defaults.normal, {
+      winStreak: Number.NaN,
+      bestWinStreak: -5,
+      tournamentWins: -3,
+      shadowKingWins: Number.NaN,
+      shadowKingDefeats: -1,
+    });
+    expect(sanitized.winStreak).toBe(0);
+    expect(sanitized.bestWinStreak).toBe(0);
+    expect(sanitized.tournamentWins).toBe(0);
+    expect(sanitized.shadowKingWins).toBe(0);
+
+    // 3. Rapid profile switching & edge-case shop/equip actions never corrupt state
+    const store = useGameStore.getState();
+    store.switchProfile('normal');
+    store.switchProfile('peter_admin');
+    store.switchProfile('acer_creator');
+    store.switchProfile('normal');
+    expect(useGameStore.getState().activeProfileId).toBe('normal');
+
+    // Invalid IDs return ok: false without throwing
+    expect(useGameStore.getState().buyArmor('nonexistent' as TierId).ok).toBe(false);
+    expect(useGameStore.getState().buyWeapon('nonexistent' as WeaponId).ok).toBe(false);
+    expect(useGameStore.getState().buyPotion('nonexistent' as PotionId).ok).toBe(false);
+
+    // Equipping locked gear is a safe no-op
+    useGameStore.getState().equipArmor('obsidian');
+    useGameStore.getState().equipWeapon('trident');
+    expect(useGameStore.getState().getActiveProfile().equippedArmor).toBe('emerald');
+    expect(useGameStore.getState().getActiveProfile().equippedWeapon).toBe('sword');
+
+    // Drain Hydrobucks to 0 via potion buys (150 HB -> 7 potions at 20 HB = 140, 10 HB left) -> next buy fails cleanly, never goes negative
+    for (let i = 0; i < 8; i += 1) {
+      useGameStore.getState().buyPotion('water_bottle');
+    }
+    expect(useGameStore.getState().getActiveProfile().hydrobucks).toBe(10);
+    expect(useGameStore.getState().buyPotion('water_bottle').ok).toBe(false);
+    expect(useGameStore.getState().getActiveProfile().hydrobucks).toBe(10);
+
+    // Creator profile always preserves infinite perks
+    useGameStore.getState().switchProfile('acer_creator');
+    const acer = useGameStore.getState().getActiveProfile();
+    expect(acer.position).toBe('creator');
+    expect(acer.infiniteHydrobucks).toBe(true);
+    expect(acer.infinitePotions).toBe(true);
+    expect(useGameStore.getState().buyPotion('water_bottle').ok).toBe(true);
   });
 });
