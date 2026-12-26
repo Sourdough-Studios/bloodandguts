@@ -1763,19 +1763,32 @@ export function SceneViewport({
         hideAllEdgeIndicators();
 
         const profile = store.getActiveProfile();
+        const showcaseArmor =
+          phase === 'armory' && store.armoryPreviewArmor
+            ? store.armoryPreviewArmor
+            : profile.equippedArmor;
+        const showcaseWeapon =
+          phase === 'armory' && store.armoryPreviewWeapon
+            ? store.armoryPreviewWeapon
+            : profile.equippedWeapon;
+        const showcaseWeaponTier =
+          phase === 'armory' && store.armoryPreviewArmor
+            ? store.armoryPreviewArmor
+            : profile.equippedWeaponTier;
+
         ensureShowcaseRig(
-          profile.equippedArmor,
-          profile.equippedWeapon,
+          showcaseArmor,
+          showcaseWeapon,
           profile.position,
           showWireframe,
         );
 
-        // React to Armory equip / buy / Test Swing / Test Special preview triggers
+        // React to Armory equip / buy / preview / Test Swing / Test Special triggers
         const previewEv = store.armoryPreviewEvent;
         if (previewEv && previewEv.nonce !== lastPreviewNonce) {
           lastPreviewNonce = previewEv.nonce;
-          const previewTier = previewEv.tierId ?? profile.equippedArmor;
-          const previewWeapon = previewEv.weaponId ?? profile.equippedWeapon;
+          const previewTier = previewEv.tierId ?? showcaseArmor;
+          const previewWeapon = previewEv.weaponId ?? showcaseWeapon;
           const previewAbility = previewEv.abilityId ?? profile.equippedSpecial;
           const tierHex = hexStringToNumber(TIERS[previewTier].material.emissiveHex);
 
@@ -1837,10 +1850,10 @@ export function SceneViewport({
           if (showcaseAnimKind !== 'idle') {
             showcaseAnimTimer += dt;
             const prog = Math.min(1, showcaseAnimTimer / Math.max(showcaseAnimDuration, 0.1));
-            const tierHex = hexStringToNumber(TIERS[profile.equippedWeaponTier].material.emissiveHex);
+            const tierHex = hexStringToNumber(TIERS[showcaseWeaponTier].material.emissiveHex);
 
             if (showcaseAnimKind === 'weapon_flourish') {
-              const w = profile.equippedWeapon;
+              const w = showcaseWeapon;
               const animState: SamuraiAnimState =
                 w === 'spear' || w === 'trident'
                   ? 'melee_thrust'
@@ -1863,7 +1876,7 @@ export function SceneViewport({
                 bladeTip,
                 prog < 0.88,
                 tierHex,
-                profile.equippedWeaponTier,
+                showcaseWeaponTier,
               );
             } else if (showcaseAnimKind === 'special_preview') {
               updateSamuraiAnimation(

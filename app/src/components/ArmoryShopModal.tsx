@@ -4,8 +4,10 @@ import {
   Coins,
   Crown,
   Droplets,
+  Eye,
   Flame,
   Lock,
+  RotateCcw,
   Shield,
   Sparkles,
   Swords,
@@ -17,7 +19,9 @@ import {
   POTION_LIST,
   SPECIAL_ABILITIES,
   SPECIAL_ABILITY_LIST,
+  TIERS,
   TIER_LIST,
+  WEAPONS,
   WEAPON_LIST,
 } from '../game/catalog';
 import type { PotionId, SpecialAbilityId, TierId, WeaponId } from '../game/types';
@@ -57,6 +61,22 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
   const equipArmor = useGameStore((s) => s.equipArmor);
   const equipWeapon = useGameStore((s) => s.equipWeapon);
   const equipSpecial = useGameStore((s) => s.equipSpecial);
+  const armoryPreviewArmor = useGameStore(
+    (s) => (s as typeof s & { armoryPreviewArmor?: TierId | null }).armoryPreviewArmor ?? null,
+  );
+  const armoryPreviewWeapon = useGameStore(
+    (s) => (s as typeof s & { armoryPreviewWeapon?: WeaponId | null }).armoryPreviewWeapon ?? null,
+  );
+  const setArmoryPreviewArmor = useGameStore(
+    (s) =>
+      (s as typeof s & { setArmoryPreviewArmor?: (tierId: TierId | null) => void })
+        .setArmoryPreviewArmor,
+  );
+  const setArmoryPreviewWeapon = useGameStore(
+    (s) =>
+      (s as typeof s & { setArmoryPreviewWeapon?: (weaponId: WeaponId | null) => void })
+        .setArmoryPreviewWeapon,
+  );
   const triggerArmoryPreview = useGameStore(
     (s) =>
       (
@@ -68,6 +88,11 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
         }
       ).triggerArmoryPreview,
   );
+
+  const isPreviewingAny = Boolean(armoryPreviewArmor || armoryPreviewWeapon);
+  const previewLabelParts: string[] = [];
+  if (armoryPreviewArmor) previewLabelParts.push(`${TIERS[armoryPreviewArmor].name} Armor`);
+  if (armoryPreviewWeapon) previewLabelParts.push(WEAPONS[armoryPreviewWeapon].displayName);
 
   const profile = profiles[activeProfileId];
 
@@ -178,22 +203,47 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
       aria-modal="true"
       aria-label="Armory and Shop"
     >
-      {/* Desktop / iPad Landscape Split-Screen Live 3D Samurai Preview Badge with Test Swing & Test Special */}
+      {/* Desktop / iPad Landscape Split-Screen Live 3D Samurai Preview Badge with Test Swing, Test Special & Try-Before-You-Buy Status */}
       <div className="pointer-events-auto fixed bottom-4 left-4 hidden max-w-[320px] rounded-2xl border border-amber-400/40 bg-[#120d0f]/94 p-3 text-xs text-[#f5efe6] shadow-2xl lg:block xl:max-w-[380px]">
-        <div className="text-[10px] font-black uppercase tracking-[0.16em] text-amber-300">
-          Live 3D Dojo Preview
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-[10px] font-black uppercase tracking-[0.16em] text-amber-300">
+            Live 3D Dojo Preview
+          </div>
+          {isPreviewingAny && (
+            <button
+              type="button"
+              onClick={() => {
+                playClick();
+                setArmoryPreviewArmor?.(null);
+                setArmoryPreviewWeapon?.(null);
+              }}
+              aria-label="Reset 3D Preview to equipped gear"
+              className={`inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-lg border border-sky-400/50 bg-sky-950/80 px-2.5 text-[10px] font-black uppercase tracking-wider text-sky-200 hover:border-sky-300 ${FOCUS_RING}`}
+            >
+              <RotateCcw className="h-3 w-3" />
+              <span>Reset</span>
+            </button>
+          )}
         </div>
-        <div className="mt-0.5 text-[11px] font-semibold text-[#c7bdb3]">
-          Equip any gear or test your samurai&apos;s moves live!
-        </div>
+
+        {isPreviewingAny ? (
+          <div className="mt-1 rounded-lg border border-sky-400/45 bg-sky-950/60 px-2 py-1 text-[11px] font-extrabold text-sky-200">
+            Previewing: {previewLabelParts.join(' · ')}
+          </div>
+        ) : (
+          <div className="mt-0.5 text-[11px] font-semibold text-[#c7bdb3]">
+            Click Preview on any Tier or Weapon to try it live!
+          </div>
+        )}
+
         <div className="mt-2.5 grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={() => {
               playClick();
               triggerArmoryPreview?.('weapon_flourish', {
-                weaponId: profile.equippedWeapon,
-                tierId: profile.equippedArmor,
+                weaponId: armoryPreviewWeapon ?? profile.equippedWeapon,
+                tierId: armoryPreviewArmor ?? profile.equippedArmor,
               });
             }}
             className={`crimson-cta flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2.5 text-[11px] font-black uppercase tracking-wider text-white ${FOCUS_RING}`}
@@ -340,6 +390,7 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                 {TIER_LIST.map((tier) => {
                   const unlocked = profile.unlockedArmors.includes(tier.id);
                   const equipped = profile.equippedArmor === tier.id;
+                  const isPreviewing = armoryPreviewArmor === tier.id;
                   const canAfford = profile.infiniteHydrobucks || profile.hydrobucks >= tier.price;
                   const deficit = Math.max(0, tier.price - profile.hydrobucks);
 
@@ -347,9 +398,11 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                     <div
                       key={tier.id}
                       className={`flex flex-col justify-between rounded-xl border p-3 transition-colors ${
-                        equipped
-                          ? 'border-amber-400 bg-[#251a14]'
-                          : 'border-white/10 bg-[#161114]'
+                        isPreviewing
+                          ? 'border-sky-400 bg-[#121e28]'
+                          : equipped
+                            ? 'border-amber-400 bg-[#251a14]'
+                            : 'border-white/10 bg-[#161114]'
                       }`}
                     >
                       <div>
@@ -391,7 +444,25 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                         </p>
                       </div>
 
-                      <div className="mt-3">
+                      <div className="mt-3 flex flex-col gap-1.5">
+                        {!equipped && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              playClick();
+                              setArmoryPreviewArmor?.(isPreviewing ? null : tier.id);
+                            }}
+                            aria-pressed={isPreviewing}
+                            className={`hidden min-h-[44px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border text-[11px] font-extrabold uppercase tracking-wider transition-colors lg:flex ${FOCUS_RING} ${
+                              isPreviewing
+                                ? 'border-sky-300 bg-sky-950/90 text-sky-200'
+                                : 'border-sky-400/40 bg-[#131b22] text-sky-200 hover:border-sky-300'
+                            }`}
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            <span>{isPreviewing ? 'Previewing' : 'Preview 3D'}</span>
+                          </button>
+                        )}
                         {equipped ? (
                           <div className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-amber-400/60 bg-amber-500/15 text-xs font-black uppercase text-amber-300">
                             <Check className="h-4 w-4" />
@@ -471,6 +542,7 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                 {WEAPON_LIST.map((weapon) => {
                   const unlocked = profile.unlockedWeapons.includes(weapon.id);
                   const equipped = profile.equippedWeapon === weapon.id;
+                  const isPreviewing = armoryPreviewWeapon === weapon.id;
                   const canAfford = profile.infiniteHydrobucks || profile.hydrobucks >= weapon.price;
                   const deficit = Math.max(0, weapon.price - profile.hydrobucks);
 
@@ -478,9 +550,11 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                     <div
                       key={weapon.id}
                       className={`flex flex-col justify-between rounded-xl border p-3.5 ${
-                        equipped
-                          ? 'border-amber-400 bg-[#251a14]'
-                          : 'border-white/10 bg-[#161114]'
+                        isPreviewing
+                          ? 'border-sky-400 bg-[#121e28]'
+                          : equipped
+                            ? 'border-amber-400 bg-[#251a14]'
+                            : 'border-white/10 bg-[#161114]'
                       }`}
                     >
                       <div>
@@ -539,7 +613,25 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                         </div>
                       </div>
 
-                      <div className="mt-3">
+                      <div className="mt-3 flex flex-col gap-1.5">
+                        {!equipped && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              playClick();
+                              setArmoryPreviewWeapon?.(isPreviewing ? null : weapon.id);
+                            }}
+                            aria-pressed={isPreviewing}
+                            className={`hidden min-h-[44px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border text-[11px] font-extrabold uppercase tracking-wider transition-colors lg:flex ${FOCUS_RING} ${
+                              isPreviewing
+                                ? 'border-sky-300 bg-sky-950/90 text-sky-200'
+                                : 'border-sky-400/40 bg-[#131b22] text-sky-200 hover:border-sky-300'
+                            }`}
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            <span>{isPreviewing ? 'Previewing' : 'Preview 3D'}</span>
+                          </button>
+                        )}
                         {equipped ? (
                           <div className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-amber-400/60 bg-amber-500/15 text-xs font-black uppercase text-amber-300">
                             <Check className="h-4 w-4" />

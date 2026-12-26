@@ -326,6 +326,8 @@ export interface GameState {
   lastPrize: PrizeDrop | null;
   banners: CalloutBanner[];
   armoryPreviewEvent: ArmoryPreviewEvent | null;
+  armoryPreviewArmor: TierId | null;
+  armoryPreviewWeapon: WeaponId | null;
 
   // Helpers / selectors
   getActiveProfile: () => ProfileState;
@@ -370,6 +372,9 @@ export interface GameState {
     kind: ArmoryPreviewKind,
     payload?: { weaponId?: WeaponId; tierId?: TierId; abilityId?: SpecialAbilityId },
   ) => void;
+  setArmoryPreviewArmor: (tierId: TierId | null) => void;
+  setArmoryPreviewWeapon: (weaponId: WeaponId | null) => void;
+  clearArmoryPreview: () => void;
 
   // Match lifecycle
   startBattle: (modeOverride?: CombatMode) => void;
@@ -446,6 +451,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   lastPrize: null,
   banners: [],
   armoryPreviewEvent: null,
+  armoryPreviewArmor: null,
+  armoryPreviewWeapon: null,
 
   getActiveProfile: () => {
     const s = get();
@@ -454,7 +461,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   setPhase: (phase) => set({ phase }),
   openArmory: () => set({ phase: 'armory' }),
-  closeArmory: () => set({ phase: 'title' }),
+  closeArmory: () => set({ phase: 'title', armoryPreviewArmor: null, armoryPreviewWeapon: null }),
   toggleWireframe: () => set((s) => ({ showWireframe: !s.showWireframe })),
   toggleStats: () => set((s) => ({ showStats: !s.showStats })),
   toggleMute: () => {
@@ -511,6 +518,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       activeProfileId: profileId,
       allyAcer: profileId === 'acer_creator' ? false : s.allyAcer,
       tournament: null,
+      armoryPreviewArmor: null,
+      armoryPreviewWeapon: null,
     }));
     persistFromState(get());
   },
@@ -646,7 +655,10 @@ export const useGameStore = create<GameState>((set, get) => ({
         ? tierId
         : profile.equippedWeaponTier,
     };
-    set({ profiles: { ...s.profiles, [profile.id]: updated } });
+    set({
+      profiles: { ...s.profiles, [profile.id]: updated },
+      armoryPreviewArmor: null,
+    });
     persistFromState(get());
     get().triggerArmoryPreview('armor_equip', { tierId });
   },
@@ -659,7 +671,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       ...profile,
       equippedWeapon: weaponId,
     };
-    set({ profiles: { ...s.profiles, [profile.id]: updated } });
+    set({
+      profiles: { ...s.profiles, [profile.id]: updated },
+      armoryPreviewWeapon: null,
+    });
     persistFromState(get());
     get().triggerArmoryPreview('weapon_flourish', { weaponId });
   },
@@ -696,12 +711,28 @@ export const useGameStore = create<GameState>((set, get) => ({
       armoryPreviewEvent: {
         nonce: nextNonce,
         kind,
-        weaponId: payload?.weaponId ?? profile.equippedWeapon,
-        tierId: payload?.tierId ?? profile.equippedArmor,
+        weaponId: payload?.weaponId ?? s.armoryPreviewWeapon ?? profile.equippedWeapon,
+        tierId: payload?.tierId ?? s.armoryPreviewArmor ?? profile.equippedArmor,
         abilityId: payload?.abilityId ?? profile.equippedSpecial,
       },
     });
   },
+
+  setArmoryPreviewArmor: (tierId) => {
+    set({ armoryPreviewArmor: tierId });
+    if (tierId) {
+      get().triggerArmoryPreview('armor_equip', { tierId });
+    }
+  },
+
+  setArmoryPreviewWeapon: (weaponId) => {
+    set({ armoryPreviewWeapon: weaponId });
+    if (weaponId) {
+      get().triggerArmoryPreview('weapon_flourish', { weaponId });
+    }
+  },
+
+  clearArmoryPreview: () => set({ armoryPreviewArmor: null, armoryPreviewWeapon: null }),
 
   startBattle: (modeOverride) => {
     const s = get();
@@ -746,6 +777,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     set({
       phase: 'battle',
       paused: false,
+      armoryPreviewArmor: null,
+      armoryPreviewWeapon: null,
       selectedMode: mode,
       tournament,
       activeMatch: match,
@@ -777,6 +810,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     set({
       phase: 'title',
       paused: false,
+      armoryPreviewArmor: null,
+      armoryPreviewWeapon: null,
       activeMatch: null,
       matchHud: null,
       lastPrize: null,

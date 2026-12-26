@@ -907,4 +907,32 @@ describe('Game Store Shop & Profile Integrity', () => {
     expect(useGameStore.getState().getActiveProfile().winStreak).toBe(0);
     expect(useGameStore.getState().getActiveProfile().bestWinStreak).toBe(2);
   });
+
+  it('supports ephemeral Try-Before-You-Buy Armory previews for locked items without unlocking/equipping them and clears on closeArmory', () => {
+    useGameStore.getState().resetProfiles();
+    useGameStore.getState().openArmory();
+
+    // Preview locked Golden Crown armor + locked Trident weapon on Normal profile
+    useGameStore.getState().setArmoryPreviewArmor('golden_crown');
+    useGameStore.getState().setArmoryPreviewWeapon('trident');
+
+    const s = useGameStore.getState();
+    const profile = s.getActiveProfile();
+    expect(s.armoryPreviewArmor).toBe('golden_crown');
+    expect(s.armoryPreviewWeapon).toBe('trident');
+    expect(s.armoryPreviewEvent?.kind).toBe('weapon_flourish');
+    expect(s.armoryPreviewEvent?.weaponId).toBe('trident');
+    expect(s.armoryPreviewEvent?.tierId).toBe('golden_crown');
+
+    // Verify locked items were NOT unlocked or equipped
+    expect(profile.equippedArmor).toBe('emerald');
+    expect(profile.equippedWeapon).toBe('sword');
+    expect(profile.unlockedArmors).not.toContain('golden_crown');
+    expect(profile.unlockedWeapons).not.toContain('trident');
+
+    // Verify closeArmory clears both ephemeral preview fields cleanly
+    useGameStore.getState().closeArmory();
+    expect(useGameStore.getState().armoryPreviewArmor).toBeNull();
+    expect(useGameStore.getState().armoryPreviewWeapon).toBeNull();
+  });
 });
