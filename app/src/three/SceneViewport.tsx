@@ -133,10 +133,14 @@ const MOOD_PALETTES: Record<ArenaAtmosphere, MoodLightingPalette> = {
   shadow_king: buildMoodPalette('shadow_king'),
 };
 
+function isBossMode(mode: string): boolean {
+  return mode === 'shadow_king' || mode === 'shadow_warlord' || mode === 'shadow_storm';
+}
+
 function modeToAtmosphere(mode: string): ArenaAtmosphere {
   if (mode === 'ffa') return 'sunset';
   if (mode === 'tournament') return 'twilight';
-  if (mode === 'shadow_king' || mode === 'shadow_warlord') return 'shadow_king';
+  if (isBossMode(mode)) return 'shadow_king';
   return 'day';
 }
 
@@ -1501,12 +1505,8 @@ export function SceneViewport({
       const player = match.fighters.find((f) => f.isPlayer) ?? match.fighters[0];
       if (!player) return 45;
 
-      // Shadow King / Shadow Warlord dramatic low-angle intro sweep -> glides seamlessly back to player as countdown hits 0
-      if (
-        (match.mode === 'shadow_king' || match.mode === 'shadow_warlord') &&
-        match.phase === 'intro' &&
-        !reducedMotion
-      ) {
+      // Boss dramatic low-angle intro sweep -> glides seamlessly back to player as countdown hits 0
+      if (isBossMode(match.mode) && match.phase === 'intro' && !reducedMotion) {
         const boss = match.fighters.find((f) => f.isBoss);
         if (boss && match.introTimer > 0.55) {
           const isPortraitIntro = camera.aspect < 0.78;
@@ -1805,19 +1805,13 @@ export function SceneViewport({
           victoryOrbitAngle = 0.35;
           arena.setPillarLayout(
             activeMatch.pillars,
-            activeMatch.mode === 'shadow_king' || activeMatch.mode === 'shadow_warlord'
-              ? 'obsidian'
-              : 'stone',
+            isBossMode(activeMatch.mode) ? 'obsidian' : 'stone',
           );
           rebuildBattleRigs(activeMatch, showWireframe);
         }
 
         // Boss arrival roar + crimson sheet-lightning once at match intro start
-        if (
-          (activeMatch.mode === 'shadow_king' || activeMatch.mode === 'shadow_warlord') &&
-          activeMatch.phase === 'intro' &&
-          !bossIntroRoared
-        ) {
+        if (isBossMode(activeMatch.mode) && activeMatch.phase === 'intro' && !bossIntroRoared) {
           bossIntroRoared = true;
           soundEngine.playBossIntroRoar();
           weather.triggerLightningFlash(0xff2a1f);
@@ -2541,7 +2535,7 @@ export function SceneViewport({
         !(
           phase === 'battle' &&
           activeMatch &&
-          (((activeMatch.mode === 'shadow_king' || activeMatch.mode === 'shadow_warlord') &&
+          ((isBossMode(activeMatch.mode) &&
             activeMatch.phase === 'intro' &&
             activeMatch.introTimer > 0.55) ||
             (activeMatch.phase === 'ended' && activeMatch.outcome === 'victory'))

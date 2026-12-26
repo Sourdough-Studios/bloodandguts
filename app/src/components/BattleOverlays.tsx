@@ -190,6 +190,7 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
   );
   const isShadowKingVictory = Boolean(isVictory && matchHud?.mode === 'shadow_king');
   const isShadowWarlordVictory = Boolean(isVictory && matchHud?.mode === 'shadow_warlord');
+  const isShadowStormVictory = Boolean(isVictory && matchHud?.mode === 'shadow_storm');
   const hasEquippablePrize = Boolean(
     isVictory &&
       lastPrize &&
@@ -209,6 +210,9 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
     }
     if (matchHud.mode === 'shadow_warlord') {
       return `${pLabel}  VS  SHADOW WARLORD`;
+    }
+    if (matchHud.mode === 'shadow_storm') {
+      return `${pLabel}  VS  SHADOW STORM`;
     }
     const foe = matchHud.enemies[0];
     if (!foe) return null;
@@ -306,7 +310,9 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
               {arcadeMatchupLine && (
                 <div
                   className={`font-stat mx-auto mt-0.5 max-w-[88vw] truncate text-[10px] font-extrabold uppercase tracking-[0.12em] sm:text-xs sm:tracking-[0.16em] ${
-                    matchHud?.mode === 'shadow_king' || matchHud?.mode === 'shadow_warlord'
+                    matchHud?.mode === 'shadow_king' ||
+                    matchHud?.mode === 'shadow_warlord' ||
+                    matchHud?.mode === 'shadow_storm'
                       ? 'text-[#f28a80]'
                       : 'text-[#f7de9c]'
                   }`}
@@ -432,14 +438,17 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                 className={`mx-auto mb-2 flex h-14 w-14 -rotate-3 items-center justify-center border-2 shadow-lg ${
                   isTournamentChampion
                     ? 'border-[#f7de88] bg-[#b8860b] text-[#14100e]'
-                    : isShadowKingVictory || isShadowWarlordVictory
+                    : isShadowKingVictory || isShadowWarlordVictory || isShadowStormVictory
                       ? 'hanko-stamp'
                       : isVictory
                         ? 'border-[#e8be5a] bg-[#2a1f10] text-[#e8be5a]'
                         : 'border-[#cf2a1e] bg-[#2b0f0e] text-[#e0382b]'
                 }`}
               >
-                {isTournamentChampion || isShadowKingVictory || isShadowWarlordVictory ? (
+                {isTournamentChampion ||
+                isShadowKingVictory ||
+                isShadowWarlordVictory ||
+                isShadowStormVictory ? (
                   <Crown className="h-7 w-7" />
                 ) : isVictory ? (
                   <Trophy className="h-7 w-7" />
@@ -448,22 +457,30 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                 )}
               </div>
 
-              {(isTournamentChampion || isShadowKingVictory || isShadowWarlordVictory) && (
+              {(isTournamentChampion ||
+                isShadowKingVictory ||
+                isShadowWarlordVictory ||
+                isShadowStormVictory) && (
                 <div className="hanko-stamp mb-1 inline-flex -rotate-2 items-center gap-1.5 px-3 py-0.5 text-[10px] font-black uppercase tracking-[0.16em]">
                   <Trophy className="h-3 w-3" />
                   <span>
                     {isTournamentChampion
                       ? 'Grand Final Crest'
-                      : isShadowWarlordVictory
-                        ? 'Shadow Warlord Boss Slain'
-                        : 'Shadow King Boss Slain'}
+                      : isShadowStormVictory
+                        ? 'Shadow Storm Boss Slain'
+                        : isShadowWarlordVictory
+                          ? 'Shadow Warlord Boss Slain'
+                          : 'Shadow King Boss Slain'}
                   </span>
                 </div>
               )}
 
               <h2
                 className={`font-brush uppercase tracking-[0.1em] sm:tracking-[0.14em] ${
-                  isTournamentChampion || isShadowKingVictory || isShadowWarlordVictory
+                  isTournamentChampion ||
+                  isShadowKingVictory ||
+                  isShadowWarlordVictory ||
+                  isShadowStormVictory
                     ? 'text-2xl text-[#f7de9c] sm:text-3xl'
                     : isVictory
                       ? 'text-3xl text-[#e8be5a]'
@@ -472,13 +489,15 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
               >
                 {isTournamentChampion
                   ? 'Tournament Champion!'
-                  : isShadowWarlordVictory
-                    ? 'Shadow Warlord Vanquished!'
-                    : isShadowKingVictory
-                      ? 'Shadow King Vanquished!'
-                      : isVictory
-                        ? 'Victory!'
-                        : 'Defeat'}
+                  : isShadowStormVictory
+                    ? 'Shadow Storm Vanquished!'
+                    : isShadowWarlordVictory
+                      ? 'Shadow Warlord Vanquished!'
+                      : isShadowKingVictory
+                        ? 'Shadow King Vanquished!'
+                        : isVictory
+                          ? 'Victory!'
+                          : 'Defeat'}
               </h2>
 
               {matchHud.wonWithAcer && (
@@ -556,6 +575,13 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                     <span className="inline-flex items-center gap-1.5 whitespace-nowrap border-2 border-[#38bdf8] bg-[#0b2a3d] px-2.5 py-1 text-xs font-black uppercase text-[#bae6fd] shadow">
                       <Zap className="h-3.5 w-3.5 shrink-0 text-[#38bdf8]" aria-hidden="true" />
                       Lightning Power Unlocked!
+                    </span>
+                  )}
+
+                  {lastPrize.unlockedFireballs && (
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap border-2 border-[#f97316] bg-[#3b1508] px-2.5 py-1 text-xs font-black uppercase text-[#fed7aa] shadow">
+                      <Flame className="h-3.5 w-3.5 shrink-0 text-[#fb923c]" aria-hidden="true" />
+                      Fireball Power Unlocked!
                     </span>
                   )}
 

@@ -1920,4 +1920,80 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     expect(boltEvs.some((e) => e.type === 'armor_lightning' && e.attackerId === pAfter.id)).toBe(true);
     expect(afterMatch.projectiles.some((p) => p.isArmorLightning && p.piercing)).toBe(true);
   });
+
+  it('implements Boss III Shadow Storm (Shadow King armor, Crossbow, Piercing Lightning + Phase 2 3-Bolt Fan, 10,000 HB + Win Fireballs)', () => {
+    const profiles = createDefaultProfiles();
+    expect(profiles.normal.fireballUnlocked).toBe(false);
+    expect(profiles.acer_creator.fireballUnlocked).toBe(true);
+
+    // 1. Spawn Shadow Storm in shadow_king armor with Crossbow + lightningUnlocked + 2 obsidian pillars
+    const match = createMatch({ mode: 'shadow_storm', profile: profiles.normal, rng: makeSeededRng(707) });
+    match.phase = 'fighting';
+    match.introTimer = 0;
+    expect(match.pillars).toEqual([
+      { x: -11.5, z: -2, radius: 1.15 },
+      { x: 11.5, z: -2, radius: 1.15 },
+    ]);
+
+    const player = match.fighters.find((f) => f.isPlayer)!;
+    const storm = match.fighters.find((f) => f.isBoss)!;
+    expect(storm.id).toBe('boss_shadow_storm');
+    expect(storm.displayName).toBe('Crossbow');
+    expect(storm.armorTier).toBe('shadow_king');
+    expect(storm.weaponId).toBe('crossbow');
+    expect(storm.lightningUnlocked).toBe(true);
+    expect(storm.maxHits).toBe(15);
+
+    // 2. Boss III shoots piercing lightning bolt
+    player.x = 0;
+    player.z = 8;
+    storm.x = 0;
+    storm.z = -4;
+    storm.attackCooldown = 0;
+    storm.specialCooldown = 99;
+    storm.bossRingCooldown = 99;
+    const boltEvs = stepMatch(match, IDLE_INPUT, 0.016, () => 0.1);
+    expect(boltEvs.some((e) => e.type === 'armor_lightning' && e.attackerId === storm.id)).toBe(true);
+    expect(match.projectiles.filter((p) => p.isArmorLightning && p.piercing)).toHaveLength(1);
+
+    // 3. Phase 2 shoots 3-Bolt Lightning Storm Fan!
+    match.projectiles = [];
+    storm.bossPhase = 2;
+    storm.attackCooldown = 0;
+    const fanEvs = stepMatch(match, IDLE_INPUT, 0.016, () => 0.1);
+    expect(fanEvs.some((e) => e.type === 'armor_lightning')).toBe(true);
+    expect(match.projectiles.filter((p) => p.isArmorLightning && p.piercing)).toHaveLength(3);
+
+    // 4. Victory awards 10,000 HB + unlockedFireballs: true & persists fireballUnlocked on profile
+    const prize = generateVictoryPrize('shadow_storm', profiles.normal, undefined, makeSeededRng(707));
+    expect(prize.hydrobucks).toBe(10000);
+    expect(prize.unlockedFireballs).toBe(true);
+    expect(prize.headline).toBe('Shadow Storm Defeated!');
+
+    useGameStore.getState().resetProfiles();
+    const hbBefore = useGameStore.getState().getActiveProfile().hydrobucks;
+    useGameStore.getState().handleCombatEvents(
+      [{ type: 'match_end', outcome: 'victory', winnerNames: ['Sword'], withAcer: false }],
+      match,
+    );
+    expect(useGameStore.getState().getActiveProfile().fireballUnlocked).toBe(true);
+    expect(useGameStore.getState().getActiveProfile().hydrobucks).toBeGreaterThanOrEqual(hbBefore + 10000);
+
+    // 5. With fireballUnlocked: true, player fires explosive 3D Fireballs on Heavy / Combo-3 / Riposte!
+    const fbMatch = createMatch({
+      mode: '1v1',
+      profile: useGameStore.getState().getActiveProfile(),
+      rng: makeSeededRng(708),
+    });
+    fbMatch.phase = 'fighting';
+    fbMatch.introTimer = 0;
+    const pFb = fbMatch.fighters.find((f) => f.isPlayer)!;
+    expect(pFb.fireballUnlocked).toBe(true);
+    pFb.comboStep = 1;
+    pFb.comboWindowTimer = 0.8;
+    pFb.attackCooldown = 0;
+    const fbEvs = stepMatch(fbMatch, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(708));
+    expect(fbEvs.some((e) => e.type === 'boss_fireball' && e.attackerId === pFb.id)).toBe(true);
+    expect(fbMatch.projectiles.some((p) => p.isFireball && p.aoeRadius === 2.5)).toBe(true);
+  });
 });

@@ -184,6 +184,10 @@ export function hydrateProfile(
       typeof saved?.lightningUnlocked === 'boolean'
         ? saved.lightningUnlocked
         : Boolean(defaults.lightningUnlocked),
+    fireballUnlocked:
+      typeof saved?.fireballUnlocked === 'boolean'
+        ? saved.fireballUnlocked
+        : Boolean(defaults.fireballUnlocked),
     winStreak: typeof saved?.winStreak === 'number' && Number.isFinite(saved.winStreak)
       ? Math.max(0, Math.floor(saved.winStreak))
       : 0,
@@ -1216,7 +1220,8 @@ export const useGameStore = create<GameState>((set, get) => ({
             prize.unlockedArmors.length > 0 ||
             prize.unlockedWeapons.length > 0 ||
             prize.unlockedWeaponTiers.length > 0 ||
-            prize.unlockedLightning
+            prize.unlockedLightning ||
+            prize.unlockedFireballs
           ) {
             hasUnseenArmoryUnlock = true;
           }
@@ -1246,6 +1251,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             unlockedWeapons: nextWeapons,
             unlockedWeaponTiers: nextWeaponTiers,
             lightningUnlocked: Boolean(profile.lightningUnlocked || prize.unlockedLightning),
+            fireballUnlocked: Boolean(profile.fireballUnlocked || prize.unlockedFireballs),
             potions: nextPotions,
             wins: profile.wins + 1,
             winStreak: nextWinStreak,

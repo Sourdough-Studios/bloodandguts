@@ -627,6 +627,13 @@ export const COMBAT_MODES: Record<CombatMode, CombatModeSpec> = {
     description: 'Boss II in Shadow King armor with Sword, Bow & Fireballs — win Lightning!',
     rewardHint: '+500 Hydrobucks + Win Lightning Power ⚡',
   },
+  shadow_storm: {
+    id: 'shadow_storm',
+    name: 'Shadow Storm Challenge',
+    shortName: 'Shadow Storm',
+    description: 'Boss III in Shadow King armor with Crossbow & Lightning — win 10,000 HB + Fireballs!',
+    rewardHint: '+10,000 Hydrobucks + Win Fireballs 🔥',
+  },
 };
 
 export const COMBAT_MODE_LIST: readonly CombatModeSpec[] = [
@@ -635,6 +642,7 @@ export const COMBAT_MODE_LIST: readonly CombatModeSpec[] = [
   COMBAT_MODES.tournament,
   COMBAT_MODES.shadow_king,
   COMBAT_MODES.shadow_warlord,
+  COMBAT_MODES.shadow_storm,
 ];
 
 export function createDefaultProfiles(): Record<ProfileId, ProfileState> {
@@ -655,6 +663,7 @@ export function createDefaultProfiles(): Record<ProfileId, ProfileState> {
       unlockedWeapons: [...STARTER_WEAPONS],
       unlockedWeaponTiers: ['emerald'],
       lightningUnlocked: false,
+      fireballUnlocked: false,
       potions: {
         flame_resistance_potion: 2,
         water_bottle: 2,
@@ -684,6 +693,7 @@ export function createDefaultProfiles(): Record<ProfileId, ProfileState> {
       unlockedWeapons: [...STARTER_WEAPONS],
       unlockedWeaponTiers: ['emerald'],
       lightningUnlocked: false,
+      fireballUnlocked: false,
       potions: {
         flame_resistance_potion: 3,
         water_bottle: 3,
@@ -713,6 +723,7 @@ export function createDefaultProfiles(): Record<ProfileId, ProfileState> {
       unlockedWeapons: [...WEAPON_ORDER],
       unlockedWeaponTiers: [...TIER_ORDER],
       lightningUnlocked: true,
+      fireballUnlocked: true,
       potions: {
         flame_resistance_potion: 99,
         water_bottle: 99,
