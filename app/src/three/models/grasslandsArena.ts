@@ -7,7 +7,7 @@ export const GRASS_TUFT_COUNT = 820;
 export const WILDFLOWER_COUNT = 160;
 export const MOTE_COUNT = 120;
 
-export type ArenaAtmosphere = 'day' | 'shadow_king';
+export type ArenaAtmosphere = 'day' | 'sunset' | 'twilight' | 'shadow_king';
 
 export interface GrasslandsArena {
   group: THREE.Group;
@@ -215,6 +215,22 @@ function createSkyDomeTexture(
     grad.addColorStop(0.58, '#c93828');
     grad.addColorStop(0.75, '#3b1e24');
     grad.addColorStop(1.0, '#1c0f14');
+  } else if (mode === 'sunset') {
+    // Warm golden-hour amber-coral sky for Free for All
+    grad.addColorStop(0.0, '#3c2b70');
+    grad.addColorStop(0.28, '#9c4362');
+    grad.addColorStop(0.48, '#e87a48');
+    grad.addColorStop(0.58, '#ffd07b');
+    grad.addColorStop(0.75, '#7a5338');
+    grad.addColorStop(1.0, '#3e2d22');
+  } else if (mode === 'twilight') {
+    // Deep indigo-violet tournament twilight sky with silver-blue horizon mist
+    grad.addColorStop(0.0, '#0c1230');
+    grad.addColorStop(0.3, '#1d295c');
+    grad.addColorStop(0.5, '#4a3b7a');
+    grad.addColorStop(0.58, '#87649c');
+    grad.addColorStop(0.75, '#2b314d');
+    grad.addColorStop(1.0, '#14182b');
   } else {
     grad.addColorStop(0.0, '#1f64b5');
     grad.addColorStop(0.32, '#4ea3e0');
@@ -1171,9 +1187,13 @@ export function createGrasslandsArena(): GrasslandsArena {
   for (const g of tempPropGeos) g.dispose();
   void countMeshes;
 
-  // --- 5. WARM SUNLIT SKY DOME & MOODY SHADOW KING DUSK SKY + SOFT RADIAL SUN ---
+  // --- 5. ALL 4 PRE-GENERATED MODE SKY DOMES (day / sunset / twilight / shadow_king — zero runtime allocations) ---
   const daySkyTex = createSkyDomeTexture('day');
   if (daySkyTex) textures.push(daySkyTex);
+  const sunsetSkyTex = createSkyDomeTexture('sunset');
+  if (sunsetSkyTex) textures.push(sunsetSkyTex);
+  const twilightSkyTex = createSkyDomeTexture('twilight');
+  if (twilightSkyTex) textures.push(twilightSkyTex);
   const duskSkyTex = createSkyDomeTexture('shadow_king');
   if (duskSkyTex) textures.push(duskSkyTex);
 
@@ -1250,6 +1270,7 @@ export function createGrasslandsArena(): GrasslandsArena {
   const blastAge = new Float32Array(BLAST_SLOTS);
   const blastDuration = new Float32Array(BLAST_SLOTS);
   let blastCursor = 0;
+  let lanternBaseIntensity = 1.78;
   let lastElapsed = 0;
 
   function addBlastImpulse(x: number, z: number, radius = 6.5, strength = 1.0): void {
@@ -1318,7 +1339,7 @@ export function createGrasslandsArena(): GrasslandsArena {
       cloudShadowTex.offset.y = (elapsedSeconds * 0.007) % 1;
     }
     lanternGlowMat.emissiveIntensity =
-      1.78 + Math.sin(elapsedSeconds * 4.3) * 0.2 + Math.sin(elapsedSeconds * 11.7) * 0.08;
+      lanternBaseIntensity + Math.sin(elapsedSeconds * 4.3) * 0.2 + Math.sin(elapsedSeconds * 11.7) * 0.08;
 
     // Wildflower wind sway + radial blast wave bend (zero allocations)
     for (let i = 0; i < WILDFLOWER_COUNT; i++) {
@@ -1408,19 +1429,49 @@ export function createGrasslandsArena(): GrasslandsArena {
       skyMat.color.setHex(duskSkyTex ? 0xffffff : 0x5c1828);
       skyMat.needsUpdate = true;
       sunMat.color.setHex(0xff3b4a);
+      sunDisc.position.set(62, 46, -75);
+      sunDisc.lookAt(0, 0, 0);
       groundMat.color.setHex(0x8c7884);
       moteMat.color.setHex(0xff5a6e);
       cloudShadowMat.color.setHex(0x2b0a14);
       cloudShadowMat.opacity = 0.22;
+      lanternBaseIntensity = 2.65;
+    } else if (mode === 'sunset') {
+      skyMat.map = sunsetSkyTex;
+      skyMat.color.setHex(sunsetSkyTex ? 0xffffff : 0xe87a48);
+      skyMat.needsUpdate = true;
+      sunMat.color.setHex(0xffb85c);
+      sunDisc.position.set(68, 34, -78);
+      sunDisc.lookAt(0, 0, 0);
+      groundMat.color.setHex(0xffead4);
+      moteMat.color.setHex(0xffcfa8);
+      cloudShadowMat.color.setHex(0x4a2430);
+      cloudShadowMat.opacity = 0.16;
+      lanternBaseIntensity = 2.15;
+    } else if (mode === 'twilight') {
+      skyMat.map = twilightSkyTex;
+      skyMat.color.setHex(twilightSkyTex ? 0xffffff : 0x263268);
+      skyMat.needsUpdate = true;
+      sunMat.color.setHex(0xe8f2ff);
+      sunDisc.position.set(54, 62, -72);
+      sunDisc.lookAt(0, 0, 0);
+      groundMat.color.setHex(0xc2cce0);
+      moteMat.color.setHex(0xdbe8ff);
+      cloudShadowMat.color.setHex(0x141a38);
+      cloudShadowMat.opacity = 0.19;
+      lanternBaseIntensity = 2.85;
     } else {
       skyMat.map = daySkyTex;
       skyMat.color.setHex(daySkyTex ? 0xffffff : 0x87ceeb);
       skyMat.needsUpdate = true;
       sunMat.color.setHex(0xfff5c0);
+      sunDisc.position.set(62, 54, -75);
+      sunDisc.lookAt(0, 0, 0);
       groundMat.color.setHex(0xffffff);
       moteMat.color.setHex(0xffb8d0);
       cloudShadowMat.color.setHex(0x1c354a);
       cloudShadowMat.opacity = 0.13;
+      lanternBaseIntensity = 1.78;
     }
   }
 

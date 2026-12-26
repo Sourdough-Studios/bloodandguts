@@ -226,7 +226,10 @@ describe('grasslandsArena — Sunlit Flat Grasslands Battlefield', () => {
     // Static arena batching keeps total grasslands meshes ultra-lean (<= 24 meshes!)
     expect(countMeshes(arena.group)).toBeLessThanOrEqual(24);
 
-    // Atmosphere toggle for Shadow King boss mode
+    // All 4 dynamic mode atmospheres (1v1 day, FFA sunset, Tournament twilight, Shadow King eclipse)
+    expect(() => arena.setAtmosphere('day')).not.toThrow();
+    expect(() => arena.setAtmosphere('sunset')).not.toThrow();
+    expect(() => arena.setAtmosphere('twilight')).not.toThrow();
     expect(() => arena.setAtmosphere('shadow_king')).not.toThrow();
     expect(() => arena.setAtmosphere('day')).not.toThrow();
 

@@ -19,7 +19,7 @@ import type {
   WeaponId,
 } from '../game/types';
 import { useGameStore } from '../store/gameStore';
-import { createGrasslandsArena } from './models/grasslandsArena';
+import { createGrasslandsArena, type ArenaAtmosphere } from './models/grasslandsArena';
 import {
   createSamuraiRig,
   sampleWeaponBladeWorld,
@@ -62,17 +62,71 @@ const MAX_EDGE_INDICATORS = 8;
 const MAX_FLOATING_POPUPS = 12;
 const RIVAL_TRIM_PALETTE = [0xdc2626, 0x2563eb, 0xd97706, 0x9333ea, 0xe11d48, 0x0891b2];
 
-const SKY_DAY = new THREE.Color(0x9ec8e8);
-const FOG_DAY = new THREE.Color(0xd8e6d5);
-const SUN_DAY = new THREE.Color(0xfff0d4);
-const HEMI_SKY_DAY = new THREE.Color(0xc2e2ff);
-const HEMI_GROUND_DAY = new THREE.Color(0x3e6b2d);
+interface MoodLightingPalette {
+  sky: THREE.Color;
+  fog: THREE.Color;
+  sun: THREE.Color;
+  sunIntensity: number;
+  hemiSky: THREE.Color;
+  hemiGround: THREE.Color;
+  hemiIntensity: number;
+  rim: THREE.Color;
+  rimIntensity: number;
+}
 
-const SKY_BOSS = new THREE.Color(0x2a1426);
-const FOG_BOSS = new THREE.Color(0x3c1824);
-const SUN_BOSS = new THREE.Color(0xff9c7a);
-const HEMI_SKY_BOSS = new THREE.Color(0xb85b7a);
-const HEMI_GROUND_BOSS = new THREE.Color(0x28181f);
+const MOOD_PALETTES: Record<ArenaAtmosphere, MoodLightingPalette> = {
+  day: {
+    sky: new THREE.Color(0x9ec8e8),
+    fog: new THREE.Color(0xd8e6d5),
+    sun: new THREE.Color(0xfff0d4),
+    sunIntensity: 2.65,
+    hemiSky: new THREE.Color(0xc2e2ff),
+    hemiGround: new THREE.Color(0x3e6b2d),
+    hemiIntensity: 0.95,
+    rim: new THREE.Color(0x88b4e8),
+    rimIntensity: 0.85,
+  },
+  sunset: {
+    sky: new THREE.Color(0xf09b68),
+    fog: new THREE.Color(0xeac096),
+    sun: new THREE.Color(0xffc682),
+    sunIntensity: 2.75,
+    hemiSky: new THREE.Color(0xffd2a6),
+    hemiGround: new THREE.Color(0x5a4228),
+    hemiIntensity: 0.92,
+    rim: new THREE.Color(0xff9260),
+    rimIntensity: 1.05,
+  },
+  twilight: {
+    sky: new THREE.Color(0x20274a),
+    fog: new THREE.Color(0x313e6b),
+    sun: new THREE.Color(0xcfe0ff),
+    sunIntensity: 2.35,
+    hemiSky: new THREE.Color(0x829ce0),
+    hemiGround: new THREE.Color(0x223242),
+    hemiIntensity: 1.05,
+    rim: new THREE.Color(0x94beff),
+    rimIntensity: 1.2,
+  },
+  shadow_king: {
+    sky: new THREE.Color(0x2a1426),
+    fog: new THREE.Color(0x3c1824),
+    sun: new THREE.Color(0xff9c7a),
+    sunIntensity: 2.55,
+    hemiSky: new THREE.Color(0xb85b7a),
+    hemiGround: new THREE.Color(0x28181f),
+    hemiIntensity: 0.95,
+    rim: new THREE.Color(0xff607a),
+    rimIntensity: 1.1,
+  },
+};
+
+function modeToAtmosphere(mode: string): ArenaAtmosphere {
+  if (mode === 'ffa') return 'sunset';
+  if (mode === 'tournament') return 'twilight';
+  if (mode === 'shadow_king') return 'shadow_king';
+  return 'day';
+}
 
 function hexStringToNumber(hex: string): number {
   return parseInt(hex.replace('#', ''), 16) || 0xffffff;
@@ -167,8 +221,8 @@ export function SceneViewport({
 
     // ── Scene, Camera, Renderer ───────────────────────────────────────────────
     const scene = new THREE.Scene();
-    const bgColor = SKY_DAY.clone();
-    const fogColor = FOG_DAY.clone();
+    const bgColor = MOOD_PALETTES.day.sky.clone();
+    const fogColor = MOOD_PALETTES.day.fog.clone();
     scene.background = bgColor;
     const fog = new THREE.FogExp2(fogColor.getHex(), 0.0085);
     scene.fog = fog;
@@ -203,10 +257,17 @@ export function SceneViewport({
     pmrem.dispose();
 
     // ── Golden-Hour Lighting Rig (Zero per-entity PointLights) ────────────────
-    const hemiLight = new THREE.HemisphereLight(HEMI_SKY_DAY.getHex(), HEMI_GROUND_DAY.getHex(), 0.95);
+    const hemiLight = new THREE.HemisphereLight(
+      MOOD_PALETTES.day.hemiSky.getHex(),
+      MOOD_PALETTES.day.hemiGround.getHex(),
+      MOOD_PALETTES.day.hemiIntensity,
+    );
     scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight(SUN_DAY.getHex(), 2.65);
+    const sunLight = new THREE.DirectionalLight(
+      MOOD_PALETTES.day.sun.getHex(),
+      MOOD_PALETTES.day.sunIntensity,
+    );
     sunLight.position.set(18, 28, 16);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.set(2048, 2048);
@@ -440,7 +501,7 @@ export function SceneViewport({
     let activeMatchNonce = -1;
     let lastWireframe = useGameStore.getState().showWireframe;
     let lastCameraResetNonce = useGameStore.getState().cameraResetNonce;
-    let lastAtmosphere: 'day' | 'shadow_king' = 'day';
+    let lastAtmosphere: ArenaAtmosphere = 'day';
 
     const rebuildBattleRigs = (match: MatchState, wireframe: boolean) => {
       clearBattleEntities();
@@ -770,7 +831,6 @@ export function SceneViewport({
     let victoryCelebrated = false;
     let shakeTrauma = 0;
     let cameraPunch = 0;
-    let bossAtmosphereBlend = 0;
     let lastHitPulseTimer = 0;
     let footstepTimer = 0;
     let fuseTickTimer = 0;
@@ -1304,23 +1364,25 @@ export function SceneViewport({
         battleZoom = 1.0;
       }
 
-      // Smooth Shadow King crimson-dusk atmosphere transition
-      const desiredAtmosphere: 'day' | 'shadow_king' =
-        phase === 'battle' && activeMatch?.mode === 'shadow_king' ? 'shadow_king' : 'day';
+      // Smooth 4-Mode Dynamic Grasslands Atmosphere (1v1 Day / FFA Sunset / Tournament Twilight / Shadow King Eclipse)
+      const activeModeForMood = phase === 'battle' && activeMatch ? activeMatch.mode : store.selectedMode;
+      const desiredAtmosphere = modeToAtmosphere(activeModeForMood);
       if (desiredAtmosphere !== lastAtmosphere) {
         lastAtmosphere = desiredAtmosphere;
         arena.setAtmosphere(desiredAtmosphere);
       }
-      const wantBossMood = desiredAtmosphere === 'shadow_king' ? 1 : 0;
-      if (Math.abs(bossAtmosphereBlend - wantBossMood) > 0.002) {
-        bossAtmosphereBlend += (wantBossMood - bossAtmosphereBlend) * (1 - Math.exp(-3.5 * dt));
-        bgColor.copy(SKY_DAY).lerp(SKY_BOSS, bossAtmosphereBlend);
-        fogColor.copy(FOG_DAY).lerp(FOG_BOSS, bossAtmosphereBlend);
-        fog.color.copy(fogColor);
-        sunLight.color.copy(SUN_DAY).lerp(SUN_BOSS, bossAtmosphereBlend);
-        hemiLight.color.copy(HEMI_SKY_DAY).lerp(HEMI_SKY_BOSS, bossAtmosphereBlend);
-        hemiLight.groundColor.copy(HEMI_GROUND_DAY).lerp(HEMI_GROUND_BOSS, bossAtmosphereBlend);
-      }
+      const moodTarget = MOOD_PALETTES[desiredAtmosphere];
+      const moodAlpha = 1 - Math.exp(-4.2 * dt);
+      bgColor.lerp(moodTarget.sky, moodAlpha);
+      fogColor.lerp(moodTarget.fog, moodAlpha);
+      fog.color.copy(fogColor);
+      sunLight.color.lerp(moodTarget.sun, moodAlpha);
+      sunLight.intensity += (moodTarget.sunIntensity - sunLight.intensity) * moodAlpha;
+      hemiLight.color.lerp(moodTarget.hemiSky, moodAlpha);
+      hemiLight.groundColor.lerp(moodTarget.hemiGround, moodAlpha);
+      hemiLight.intensity += (moodTarget.hemiIntensity - hemiLight.intensity) * moodAlpha;
+      rimLight.color.lerp(moodTarget.rim, moodAlpha);
+      rimLight.intensity += (moodTarget.rimIntensity - rimLight.intensity) * moodAlpha;
 
       // Update grasslands swaying grass & motes
       arena.update(elapsed, dt);
