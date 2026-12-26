@@ -21,6 +21,7 @@ export interface MusicContext {
   bossPhase?: 1 | 2;
   isTournament?: boolean;
   tournamentRound?: 1 | 2 | 3 | number;
+  paused?: boolean;
 }
 
 export type MusicIntensity = Omit<MusicContext, 'state'>;
@@ -49,6 +50,10 @@ export interface MusicEngine {
   setMuted(muted: boolean): void;
   /** Returns whether music output is currently muted. */
   isMuted(): boolean;
+  /** Smoothly ducks music gain to ~35% (e.g. while Pause menu is open) and glides back to 100% on resume. */
+  setDucked(ducked: boolean): void;
+  /** Returns whether music output is currently ducked. */
+  isDucked(): boolean;
   /** Stops scheduler, detaches listeners, and closes the AudioContext cleanly. */
   dispose(): void;
 }
@@ -57,6 +62,8 @@ type AudioContextCtor = new () => AudioContext;
 
 const MIN_EXP = 0.0001;
 const MUSIC_HEADROOM = 0.42; // Balanced cleanly underneath combat SFX
+const DUCKED_GAIN_MULTIPLIER = 0.35; // Smooth ~35% ducking while Pause menu is open
+const DUCK_TIME_CONSTANT_SEC = 0.06; // 3 * tau ≈ 180ms smooth click-free glide
 const LOOKAHEAD_SEC = 0.18;
 
 // Japanese pentatonic scales (Hz)
@@ -224,6 +231,7 @@ export function createMusicEngine(options: MusicEngineOptions = {}): MusicEngine
   };
   let volume = 0.55;
   let muted = false;
+  let ducked = false;
   let hasUserGesture = !autoAttachUnlockListeners;
   let listenersAttached = false;
   let visibilityAttached = false;
@@ -236,7 +244,8 @@ export function createMusicEngine(options: MusicEngineOptions = {}): MusicEngine
 
   const targetMasterGain = (): number => {
     if (muted || isPageHidden || currentContext.state === 'silent') return 0;
-    return MUSIC_HEADROOM * volume;
+    const duckScale = ducked ? DUCKED_GAIN_MULTIPLIER : 1.0;
+    return MUSIC_HEADROOM * volume * duckScale;
   };
 
   const updateMasterGain = (timeConstant = 0.08): void => {
@@ -824,7 +833,11 @@ export function createMusicEngine(options: MusicEngineOptions = {}): MusicEngine
       bossPhase: next.bossPhase ?? 1,
       isTournament: Boolean(next.isTournament),
       tournamentRound: next.tournamentRound ?? 1,
+      paused: next.paused ?? ducked,
     };
+    if (next.paused !== undefined) {
+      ducked = Boolean(next.paused);
+    }
 
     if (prevState !== currentContext.state && ctx && musicBus) {
       // Smooth gain crossfade dip across theme transitions
@@ -872,6 +885,16 @@ export function createMusicEngine(options: MusicEngineOptions = {}): MusicEngine
 
   const isMuted = (): boolean => muted;
 
+  const setDucked = (nextDucked: boolean): void => {
+    const normalized = Boolean(nextDucked);
+    if (ducked === normalized) return;
+    ducked = normalized;
+    currentContext.paused = ducked;
+    updateMasterGain(DUCK_TIME_CONSTANT_SEC);
+  };
+
+  const isDucked = (): boolean => ducked;
+
   const dispose = (): void => {
     if (disposed) return;
     disposed = true;
@@ -914,6 +937,8 @@ export function createMusicEngine(options: MusicEngineOptions = {}): MusicEngine
     getVolume,
     setMuted,
     isMuted,
+    setDucked,
+    isDucked,
     dispose,
   };
 }

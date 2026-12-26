@@ -163,6 +163,8 @@ describe('musicEngine', () => {
     expect(typeof musicEngine.getVolume).toBe('function');
     expect(typeof musicEngine.setMuted).toBe('function');
     expect(typeof musicEngine.isMuted).toBe('function');
+    expect(typeof musicEngine.setDucked).toBe('function');
+    expect(typeof musicEngine.isDucked).toBe('function');
     expect(typeof musicEngine.dispose).toBe('function');
   });
 
@@ -282,6 +284,36 @@ describe('musicEngine', () => {
     mockCtx.currentTime += 0.5;
     vi.advanceTimersByTime(200);
     expect(mockCtx._nodes.oscillators.length).toBe(oscBefore);
+
+    engine.dispose();
+  });
+
+  it('smoothly ducks music gain to ~35% on Pause and glides back to 100% on Resume', () => {
+    const mockCtx = createMockMusicAudioContext('running');
+    (globalThis as Record<string, unknown>).AudioContext = vi.fn(() => mockCtx);
+
+    const engine = createMusicEngine({ autoAttachUnlockListeners: false });
+    engine.unlock();
+    engine.setVolume(1.0);
+
+    expect(engine.isDucked()).toBe(false);
+    const masterGain = mockCtx._nodes.gains[0];
+
+    engine.setDucked(true);
+    expect(engine.isDucked()).toBe(true);
+    expect(masterGain.gain.setTargetAtTime).toHaveBeenLastCalledWith(
+      expect.closeTo(0.42 * 0.35, 4),
+      mockCtx.currentTime,
+      0.06
+    );
+
+    engine.setDucked(false);
+    expect(engine.isDucked()).toBe(false);
+    expect(masterGain.gain.setTargetAtTime).toHaveBeenLastCalledWith(
+      expect.closeTo(0.42, 4),
+      mockCtx.currentTime,
+      0.06
+    );
 
     engine.dispose();
   });

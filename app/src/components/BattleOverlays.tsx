@@ -126,6 +126,42 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
     matchHud?.mode === 'tournament' &&
     tournament !== null &&
     !tournament.completed;
+
+  // Bind Enter/Space for instant Next Round / Rematch and Escape for Title once the Victory/Defeat modal is visible
+  useEffect(() => {
+    if (!showEndModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        if (!muted) soundEngine.playUiClick();
+        if (canAdvanceTournament) {
+          if (onNextRound) onNextRound();
+          else nextTournamentRound();
+        } else {
+          if (onRematch) onRematch();
+          else rematch();
+        }
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        if (!muted) soundEngine.playUiClick();
+        if (onReturnToTitle) onReturnToTitle();
+        else returnToTitle();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    showEndModal,
+    canAdvanceTournament,
+    muted,
+    onNextRound,
+    nextTournamentRound,
+    onRematch,
+    rematch,
+    onReturnToTitle,
+    returnToTitle,
+  ]);
   const isTournamentChampion = Boolean(
     isVictory &&
       matchHud?.mode === 'tournament' &&
@@ -605,6 +641,9 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                 >
                   <span>Next Tournament Round</span>
                   <ChevronRight className="h-4 w-4" />
+                  <span className="hidden rounded bg-black/25 px-1.5 py-0.5 text-[10px] font-bold tracking-normal text-amber-100/90 sm:inline">
+                    [Enter]
+                  </span>
                 </button>
               ) : (
                 <button
@@ -618,6 +657,9 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                 >
                   <RotateCcw className="h-4 w-4" />
                   <span>Rematch</span>
+                  <span className="hidden rounded bg-black/25 px-1.5 py-0.5 text-[10px] font-bold tracking-normal text-amber-100/90 sm:inline">
+                    [Enter]
+                  </span>
                 </button>
               )}
 

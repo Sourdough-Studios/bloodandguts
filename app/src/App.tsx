@@ -86,6 +86,10 @@ export default function App() {
   }, [musicVolume]);
 
   useEffect(() => {
+    musicEngine.setDucked(phase === 'battle' && paused);
+  }, [phase, paused]);
+
+  useEffect(() => {
     soundEngine.setVolume(sfxVolume);
   }, [sfxVolume]);
 

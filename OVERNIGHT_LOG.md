@@ -2,7 +2,7 @@
 
 > **Live Public URL:** https://bloodandguts.sourdough-studios.workers.dev  
 > **GitHub Repository:** https://github.com/Sourdough-Studios/bloodandguts (`origin/main`)  
-> **Quality Floor:** `npm run typecheck` **0 errors** · `npm test -- --run` **49/49 passing (7 test files)** · `npm run build` **0 errors** · **0 console/page errors** across all 6 tested viewports (`1280x800`, `1024x768`, `768x1024`, `390x664`, `375x600`, `844x390`).  
+> **Quality Floor:** `npm run typecheck` **0 errors** · `npm test -- --run` **51/51 passing (7 test files)** · `npm run build` **0 errors** · **0 console/page errors** across all 6 tested viewports (`1280x800`, `1024x768`, `768x1024`, `390x664`, `375x600`, `844x390`).  
 > **AAA Veteran Judge Progression:** `9.52 / 10` (Initial Ship) → `9.75 / 10` (Phases 1–6) → `9.82 / 10` (Cycle 5) → `9.88 / 10` (Cycle 10) → **`9.92 / 10` (Cycle 14)**.
 
 ---
@@ -51,8 +51,9 @@ Following the 20-Blind-Playtester Audit, real-device iPhone/iPad Safari fixes (z
 | **Cycle 13** | 5 Weapon-Specific Heroic Idle Stances (Sword *Chudan-no-kamae*, Spear/Trident pike, Axe power stance, Bow/Crossbow archer, Shurikens/Grenade shinobi crouch) + accentuated `heavy_windup` coil + Sekiro-style weapon-tip parry glint (`0` extra draw calls) | `@model-art-critic` **9.95 / 10** (`#278`) | `1f0847b` |
 | **Cycle 14** | Springy touch-control press compression & specular ring flash (`ATK`/`BLK`/`DASH`/`SPEC`/potions) + directional joystick sprint glow rim (>70% deflection) + `OVERNIGHT_LOG.md` morning briefing + Cycle 14 6-viewport Veteran re-certification | `@fun-ux-critic` **9.95 / 10** (`#284`), **`@aaa-veteran-judge` 9.92 / 10** (`#286`) | `e7cec3b` |
 | **Cycle 15** | Tournament Champion & Shadow King Hall-of-Fame Trophy Tally (gold Trophy & crimson Skull counters + Best Streak tooltip on Desktop Warrior Profile & Mobile Mode/Profile drawer; iPhone `375x600`/`390x664` zero-scroll bottom dock untouched) | `@fun-ux-critic` **9.95 / 10** (`#291`) | `5b4aa6b` |
-| **Cycle 16** | 10-Weapon Tactical Loop Discovery in Armory (1-line **Signature Technique** callout on every weapon card across Desktop, iPad & iPhone) + delicate Japanese *Furin* wind-chime shimmer in Title/Armory Dojo soundtrack | `@audio-craft-critic` **9.95 / 10** (`#297`), `@fun-ux-critic` **9.95 / 10** (`#299`) | *(pushed w/ Cycle 16)* |
-| **Cycle 17** | Deterministic Chaos & Edge-Case Stress Test Suite (100-tick multi-mode/10-weapon NaN/bounds fuzzing, corrupted `localStorage` fallback, rapid profile/shop edge cases) + AAA Samurai App Icon, Favicon & `manifest.webmanifest` wiring for Web & iOS Home Screen | In QA Gate | *(deploying w/ Cycle 17)* |
+| **Cycle 16** | 10-Weapon Tactical Loop Discovery in Armory (1-line **Signature Technique** callout on every weapon card across Desktop, iPad & iPhone) + delicate Japanese *Furin* wind-chime shimmer in Title/Armory Dojo soundtrack | `@audio-craft-critic` **9.95 / 10** (`#297`), `@fun-ux-critic` **9.95 / 10** (`#299`) | `1657841` |
+| **Cycle 17** | Deterministic Chaos & Edge-Case Stress Test Suite (100-tick multi-mode/10-weapon NaN/bounds fuzzing, corrupted `localStorage` fallback, rapid profile/shop edge cases, `51/51` tests) + AAA `1024×1024` opaque RGB Samurai App Icon, Favicon & `manifest.webmanifest` for Web & iOS Home Screen | `@model-art-critic` **10 / 10** (`#306`), QA HTTP 200 pass (`#307`) | *(pushed w/ Cycle 17)* |
+| **Cycle 18** | Smooth Pause Menu Music Ducking (`setDucked` 35% gain over 180ms) + Instant `[Enter]`/`[Space]` Rematch & Next-Round keyboard flow (`Escape` to Title) on Victory/Defeat modal | `@audio-craft-critic` & `@fun-ux-critic` `>= 9.95 / 10` Gate | *(deploying w/ Cycle 18)* |
 
 ---
 
