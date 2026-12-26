@@ -27,6 +27,8 @@ export interface CombatVfxManager {
   spawnHeavyWindup: (origin: Vec3Like, colorHex?: number) => void;
   spawnDustPuffs: (origin: Vec3Like, count?: number, colorHex?: number) => void;
   spawnRageTransition: (origin: Vec3Like) => void;
+  /** Champion Victory celebration fountain: golden star burst + radiant ring + swirling sakura petals (0 extra draw calls) */
+  spawnVictoryCelebration: (origin: Vec3Like) => void;
   /** 40ms anime 4-point impact cross-flash + strike-plane shock-ring */
   spawnAnimeCrossFlash: (origin: Vec3Like, colorHex?: number, scale?: number) => void;
   /** 16-segment blade-mounted dynamic ribbon trail with 12-tier elemental signatures */
@@ -1653,6 +1655,51 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     }
   }
 
+  function spawnVictoryCelebration(origin: Vec3Like): void {
+    // 0 new draw calls: reuses existing burstPool, crossFlashPool & dual-blend 512-slot GPU particle pool!
+    spawnBurstRing(origin, 0.14, 0xffd700, 0xfff8c7, 0.65, 5.4, 0.95);
+    spawnAnimeCrossFlash({ x: origin.x, y: (origin.y ?? 0) + 1.85, z: origin.z }, 0xffd700, 1.9);
+
+    // 34 golden star/confetti fountain streaks
+    for (let i = 0; i < 34; i++) {
+      const a = (i / 34) * Math.PI * 2 + (nextRand() - 0.5) * 0.2;
+      const spd = 2.2 + nextRand() * 4.4;
+      const col = i % 3 === 0 ? 0xffffff : i % 3 === 1 ? 0xffd700 : 0xffe885;
+      emitAdditive(
+        origin.x + Math.cos(a) * 0.35,
+        (origin.y ?? 0) + 1.0 + nextRand() * 0.7,
+        origin.z + Math.sin(a) * 0.35,
+        Math.cos(a) * spd,
+        5.0 + nextRand() * 5.2,
+        Math.sin(a) * spd,
+        0.85 + nextRand() * 0.55,
+        1.05 + nextRand() * 0.65,
+        -7.2,
+        0.97,
+        col
+      );
+    }
+
+    // 20 swirling sakura blossom petals floating around the champion
+    for (let i = 0; i < 20; i++) {
+      const a = (i / 20) * Math.PI * 2;
+      const r = 0.85 + nextRand() * 1.4;
+      emitAlpha(
+        origin.x + Math.cos(a) * r,
+        (origin.y ?? 0) + 0.5 + nextRand() * 1.6,
+        origin.z + Math.sin(a) * r,
+        -Math.sin(a) * (1.8 + nextRand() * 1.4) + Math.cos(a) * 0.8,
+        2.2 + nextRand() * 2.0,
+        Math.cos(a) * (1.8 + nextRand() * 1.4) + Math.sin(a) * 0.8,
+        1.1 + nextRand() * 0.65,
+        0.75 + nextRand() * 0.45,
+        -1.6,
+        0.96,
+        i % 2 === 0 ? 0xffb8d0 : 0xffdce8
+      );
+    }
+  }
+
   function update(dt: number): void {
     const safeDt = Math.max(0.0001, Math.min(dt, 0.1));
 
@@ -2037,6 +2084,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     spawnHeavyWindup,
     spawnDustPuffs,
     spawnRageTransition,
+    spawnVictoryCelebration,
     spawnAnimeCrossFlash,
     updateBladeTrail,
     spawnGroundDecal,

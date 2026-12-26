@@ -166,6 +166,7 @@ describe('soundEngine', () => {
       engine.playGuardBlock();
       engine.playGuardBreak();
       engine.playFlowUp(3);
+      engine.playBossIntroRoar();
       engine.playBossRage();
       engine.playLastHitHeartbeat();
       engine.playHit(false, 2, 5);
@@ -227,6 +228,7 @@ describe('soundEngine', () => {
     expect(typeof soundEngine.playGuardBlock).toBe('function');
     expect(typeof soundEngine.playGuardBreak).toBe('function');
     expect(typeof soundEngine.playFlowUp).toBe('function');
+    expect(typeof soundEngine.playBossIntroRoar).toBe('function');
     expect(typeof soundEngine.playBossRage).toBe('function');
     expect(typeof soundEngine.playLastHitHeartbeat).toBe('function');
     expect(typeof soundEngine.playKoGroundThud).toBe('function');
@@ -435,6 +437,7 @@ describe('soundEngine', () => {
       ['playGuardBreak', () => engine.playGuardBreak()],
       ['playFlowUp(2)', () => engine.playFlowUp(2)],
       ['playFlowUp(5)', () => engine.playFlowUp(5)],
+      ['playBossIntroRoar', () => engine.playBossIntroRoar()],
       ['playBossRage', () => engine.playBossRage()],
       ['playLastHitHeartbeat', () => engine.playLastHitHeartbeat()],
       ['playHit(false, 2, 5)', () => engine.playHit(false, 2, 5)],

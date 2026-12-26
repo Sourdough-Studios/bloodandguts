@@ -758,6 +758,9 @@ export function SceneViewport({
     const activeCastIds = new Set<string>();
 
     let showcaseYaw = 0.42;
+    let victoryOrbitAngle = 0.35;
+    let bossIntroRoared = false;
+    let victoryCelebrated = false;
     let shakeTrauma = 0;
     let cameraPunch = 0;
     let bossAtmosphereBlend = 0;
@@ -1072,9 +1075,42 @@ export function SceneViewport({
       }
     };
 
-    const computeBattleCameraTargets = (match: MatchState, viewMode: ViewMode) => {
+    const computeBattleCameraTargets = (
+      match: MatchState,
+      viewMode: ViewMode,
+      reducedMotion: boolean,
+    ) => {
       const player = match.fighters.find((f) => f.isPlayer) ?? match.fighters[0];
       if (!player) return 45;
+
+      // Shadow King dramatic low-angle intro sweep -> glides seamlessly back to player as countdown hits 0
+      if (match.mode === 'shadow_king' && match.phase === 'intro' && !reducedMotion) {
+        const boss = match.fighters.find((f) => f.isBoss);
+        if (boss && match.introTimer > 0.55) {
+          const isPortraitIntro = camera.aspect < 0.78;
+          const introDistZ = isPortraitIntro ? 8.6 : 7.8;
+          camTargetPos.set(
+            boss.x + Math.sin(elapsed * 0.75) * (isPortraitIntro ? 1.4 : 1.9),
+            isPortraitIntro ? 2.85 : 2.75,
+            boss.z + introDistZ,
+          );
+          lookTargetPos.set(boss.x, isPortraitIntro ? 2.2 : 1.95, boss.z);
+          return isPortraitIntro ? 44 : 38;
+        }
+      }
+
+      // Victory Hero Slow-Orbit Camera around the victorious player samurai
+      if (match.phase === 'ended' && match.outcome === 'victory') {
+        const orbitR = 5.2;
+        const angle = reducedMotion ? 0.35 : victoryOrbitAngle;
+        camTargetPos.set(
+          player.x + Math.sin(angle) * orbitR,
+          2.15,
+          player.z + Math.cos(angle) * orbitR,
+        );
+        lookTargetPos.set(player.x, 1.35, player.z);
+        return 40;
+      }
 
       const isPortrait = camera.aspect < 0.78;
 
@@ -1290,7 +1326,32 @@ export function SceneViewport({
 
         if (matchNonce !== activeMatchNonce) {
           activeMatchNonce = matchNonce;
+          bossIntroRoared = false;
+          victoryCelebrated = false;
+          victoryOrbitAngle = 0.35;
           rebuildBattleRigs(activeMatch, showWireframe);
+        }
+
+        // Shadow King arrival roar once at match intro start
+        if (activeMatch.mode === 'shadow_king' && activeMatch.phase === 'intro' && !bossIntroRoared) {
+          bossIntroRoared = true;
+          soundEngine.playBossIntroRoar();
+        }
+
+        // Victory celebration golden confetti/petal burst + slow hero orbit
+        if (activeMatch.phase === 'ended' && activeMatch.outcome === 'victory') {
+          victoryOrbitAngle += dt * 0.45;
+          if (!victoryCelebrated) {
+            victoryCelebrated = true;
+            const victoriousPlayer = activeMatch.fighters.find((f) => f.isPlayer);
+            if (victoriousPlayer) {
+              vfxOriginA.x = victoriousPlayer.x;
+              vfxOriginA.y = 0.1;
+              vfxOriginA.z = victoriousPlayer.z;
+              vfx.spawnVictoryCelebration(vfxOriginA);
+              arena.addBlastImpulse(victoriousPlayer.x, victoriousPlayer.z, 7.0, 1.1);
+            }
+          }
         }
 
         const isPaused = pausedRef.current || store.paused;
@@ -1621,7 +1682,7 @@ export function SceneViewport({
           vfx.update(dt);
         }
 
-        targetFov = computeBattleCameraTargets(activeMatch, viewMode);
+        targetFov = computeBattleCameraTargets(activeMatch, viewMode, store.reducedMotion);
       } else {
         // Title / Armory Showcase Phase (Always medium heroic framing — zero high aerial slab exposure)
         if (fighterRigs.size > 0) {

@@ -126,6 +126,13 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
     matchHud?.mode === 'tournament' &&
     tournament !== null &&
     !tournament.completed;
+  const isTournamentChampion = Boolean(
+    isVictory &&
+      matchHud?.mode === 'tournament' &&
+      tournament?.completed &&
+      tournament.championName,
+  );
+  const isShadowKingVictory = Boolean(isVictory && matchHud?.mode === 'shadow_king');
 
   const introCountdownNum =
     matchHud?.phase === 'intro' && matchHud.introCountdown > 0
@@ -190,25 +197,29 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
         }}
       />
 
-      {/* Single Deduplicated Top-Center Callout Channel ("BLOOD AND GUTS, GO!", "3-2-1", "PERFECT PARRY!", "<WEAPON> KO!") */}
+      {/* Single Deduplicated Callout Channel — Start banner clears Boss Bar & Shadow King's head cleanly */}
       {(activeBanner || introCountdownNum !== null) && !showEndModal && (
         <div
-          className="pointer-events-none fixed inset-x-0 top-[18%] z-30 flex flex-col items-center px-4 text-center"
+          className={`pointer-events-none fixed inset-x-0 z-30 flex flex-col items-center px-4 text-center ${
+            activeBanner?.kind === 'start'
+              ? 'top-[25%] sm:top-auto sm:bottom-[16%]'
+              : 'top-[18%]'
+          }`}
           role="status"
           aria-live="assertive"
         >
           {activeBanner?.kind === 'start' && (
-            <div className="rounded-2xl border-2 border-amber-400 bg-[#1a090c]/95 px-6 py-4 shadow-2xl sm:px-10 sm:py-5">
-              <div className="text-2xl font-black uppercase tracking-[0.16em] text-amber-300 sm:text-4xl">
+            <div className="rounded-2xl border-2 border-amber-400 bg-[#1a090c]/94 px-4 py-2 shadow-2xl sm:px-8 sm:py-3.5">
+              <div className="text-lg font-black uppercase tracking-[0.14em] text-amber-300 sm:text-3xl sm:tracking-[0.16em]">
                 {activeBanner.text}
               </div>
               {introCountdownNum !== null ? (
-                <div className="mt-1 text-sm font-black uppercase tracking-[0.22em] text-white sm:text-base">
+                <div className="mt-0.5 text-xs font-black uppercase tracking-[0.2em] text-white sm:mt-1 sm:text-sm">
                   FIGHT IN {introCountdownNum}...
                 </div>
               ) : (
                 activeBanner.subtext && (
-                  <div className="mt-1 text-xs font-extrabold uppercase tracking-[0.2em] text-red-200 sm:text-sm">
+                  <div className="mt-0.5 text-[11px] font-extrabold uppercase tracking-[0.18em] text-red-200 sm:mt-1 sm:text-xs">
                     {activeBanner.subtext}
                   </div>
                 )
@@ -290,24 +301,53 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
               paddingBottom: 'max(2rem, calc(var(--sab) + 1.5rem))',
             }}
           >
-            {/* Outcome Header */}
+            {/* Outcome Header — Special Crest for Tournament Champion & Shadow King Victory */}
             <div className="text-center">
               <div
-                className={`mx-auto mb-2 flex h-14 w-14 items-center justify-center rounded-2xl border ${
-                  isVictory
-                    ? 'border-amber-300/60 bg-gradient-to-b from-amber-500/30 to-amber-900/40 text-amber-300'
-                    : 'border-red-500/60 bg-gradient-to-b from-red-600/30 to-red-950/60 text-red-400'
+                className={`mx-auto mb-2 flex h-14 w-14 items-center justify-center rounded-2xl border-2 shadow-lg ${
+                  isTournamentChampion
+                    ? 'border-amber-300 bg-gradient-to-b from-amber-400/40 to-amber-900/60 text-amber-200'
+                    : isShadowKingVictory
+                      ? 'border-amber-400 bg-gradient-to-b from-red-600/45 to-amber-900/55 text-amber-300'
+                      : isVictory
+                        ? 'border-amber-300/60 bg-gradient-to-b from-amber-500/30 to-amber-900/40 text-amber-300'
+                        : 'border-red-500/60 bg-gradient-to-b from-red-600/30 to-red-950/60 text-red-400'
                 }`}
               >
-                {isVictory ? <Trophy className="h-7 w-7" /> : <Skull className="h-7 w-7" />}
+                {isTournamentChampion || isShadowKingVictory ? (
+                  <Crown className="h-7 w-7" />
+                ) : isVictory ? (
+                  <Trophy className="h-7 w-7" />
+                ) : (
+                  <Skull className="h-7 w-7" />
+                )}
               </div>
 
+              {(isTournamentChampion || isShadowKingVictory) && (
+                <div className="mb-1 inline-flex items-center gap-1.5 rounded-full border border-amber-300/70 bg-gradient-to-r from-amber-900/90 via-red-900/90 to-amber-900/90 px-3 py-0.5 text-[10px] font-black uppercase tracking-[0.16em] text-amber-200">
+                  <Trophy className="h-3 w-3 text-amber-300" />
+                  <span>
+                    {isTournamentChampion ? 'Grand Final Crest' : 'Shadow King Boss Slain'}
+                  </span>
+                </div>
+              )}
+
               <h2
-                className={`text-3xl font-black uppercase tracking-[0.18em] ${
-                  isVictory ? 'text-amber-300' : 'text-red-400'
+                className={`font-black uppercase tracking-[0.14em] sm:tracking-[0.18em] ${
+                  isTournamentChampion || isShadowKingVictory
+                    ? 'text-2xl text-amber-200 sm:text-3xl'
+                    : isVictory
+                      ? 'text-3xl text-amber-300'
+                      : 'text-3xl text-red-400'
                 }`}
               >
-                {isVictory ? 'Victory!' : 'Defeat'}
+                {isTournamentChampion
+                  ? 'Tournament Champion!'
+                  : isShadowKingVictory
+                    ? 'Shadow King Vanquished!'
+                    : isVictory
+                      ? 'Victory!'
+                      : 'Defeat'}
               </h2>
 
               {matchHud.wonWithAcer && (

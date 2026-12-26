@@ -60,6 +60,8 @@ export interface SoundEngine {
   playGuardBreak(): void;
   /** Pentatonic rising Flow ignition chime that climbs in pitch with combo count. */
   playFlowUp(comboCount?: number): void;
+  /** Ominous deep war-horn + resonant dark bronze rumble for Shadow King intro sweep. */
+  playBossIntroRoar(): void;
   /** Ominous volcanic taiko slam + demonic horn swell for Shadow King Phase 2 Rage. */
   playBossRage(): void;
   /** Subtle taiko double-heartbeat pulse + tension shimmer for "LAST HIT!" comeback climax. */
@@ -150,6 +152,7 @@ const THROTTLE_WINDOWS_SEC: Record<string, number> = {
   clash_grind: 0.14,
   heavy_charge: 0.08,
   flow_up: 0.06,
+  boss_intro: 0.4,
   last_hit: 0.75,
   ko_thud: 0.16,
   ui_click: 0.065,
@@ -1885,6 +1888,57 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     }, 'flow_up');
   };
 
+  const playBossIntroRoar = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      // Ground-shaking deep sub-earth tremor
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 64,
+        endFreq: 30,
+        startTime: now,
+        duration: 1.28,
+        peakGain: 0.42,
+        attack: 0.12,
+      });
+      // Distant ominous taiko arrival thud
+      playTaikoHit(audioCtx, bus, now + 0.04, 0.78);
+      // Dark war-horn / horagai brass swell (C2 + C#2 tension + G2 fifth)
+      [
+        { freq: 65.41, detune: -6, gain: 0.16 },
+        { freq: 69.3, detune: 5, gain: 0.09 },
+        { freq: 98.0, detune: 8, gain: 0.12 },
+      ].forEach(({ freq, detune, gain }) => {
+        playTone(audioCtx, bus, {
+          type: 'sawtooth',
+          startFreq: freq * 0.94,
+          endFreq: freq * 1.02,
+          startTime: now + 0.06,
+          duration: 1.32,
+          peakGain: gain,
+          attack: 0.16,
+          detune,
+          filterType: 'lowpass',
+          filterStartFreq: 190,
+          filterEndFreq: 940,
+          filterQ: 2.3,
+        });
+      });
+      // Resonant dark bronze rumble + rolling wind/ash wash
+      playBronzeGong(audioCtx, bus, now + 0.08, [82.41, 123.47, 174.61, 261.63], 1.45, 0.14);
+      playNoise(audioCtx, bus, {
+        buffer: rumbleNoise ?? whiteNoise,
+        startTime: now + 0.02,
+        duration: 1.3,
+        peakGain: 0.28,
+        attack: 0.14,
+        filterType: 'lowpass',
+        startFreq: 520,
+        endFreq: 95,
+        q: 1.1,
+      });
+    }, 'boss_intro');
+  };
+
   const playBossRage = (): void => {
     withAudio((audioCtx, bus, now) => {
       // Massive ominous taiko double-slam
@@ -2778,6 +2832,7 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     playGuardBlock,
     playGuardBreak,
     playFlowUp,
+    playBossIntroRoar,
     playBossRage,
     playLastHitHeartbeat,
     playHit,
