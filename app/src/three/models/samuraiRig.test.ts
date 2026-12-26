@@ -209,6 +209,13 @@ describe('samuraiRig — Articulated Samurai Warrior & Animations', () => {
     updateSamuraiAnimation(rig, { state: 'special_cast', specialAbility: 'gold_shot', progress: 0.7 }, 0.05);
     updateSamuraiAnimation(rig, { state: 'special_cast', specialAbility: 'air_burn' }, 0.05);
 
+    // Verify 3D orbiting golden stun/stagger halo visibility & spin
+    updateSamuraiAnimation(rig, 'idle', 0.05);
+    expect(rig.stunHaloGroup.visible).toBe(false);
+    updateSamuraiAnimation(rig, 'stagger', 0.05);
+    expect(rig.stunHaloGroup.visible).toBe(true);
+    expect(rig.stunHaloGroup.rotation.y).toBeGreaterThan(0);
+
     // Verify visceral 3-stage KO collapse (Launch -> Flat-on-Back Slam -> Weapon Clatter + Permanent Rest)
     // Regression: progress: 0 and hitstopActive: true must NEVER freeze or lock the KO collapse upright!
     updateSamuraiAnimation(rig, 'idle', 0.05);
@@ -313,6 +320,15 @@ describe('combatVfx — Pooled 3D Combat & Special Ability VFX', () => {
     vfx.updateSpiritOrb(false, 0, 0, 1.4);
     vfx.spawnSpiritOrbPickup({ x: 0, z: 0 });
     vfx.spawnPillarImpact({ x: -10.5, y: 1.3, z: 0 });
+
+    // Master Roadmap Phase 1: 12-Tier elemental finisher VFX + Spirit Surge aura motes
+    vfx.spawnTierFinisher({ x: 1, z: 0 }, 'flame');
+    vfx.spawnTierFinisher({ x: 0, z: 1 }, 'electric', { x: 4, y: 1.1, z: 2 });
+    vfx.spawnTierFinisher({ x: -1, z: 0 }, 'shadow_king');
+    vfx.spawnTierFinisher({ x: 0, z: -1 }, 'golden_crown');
+    for (let step = 0; step < 6; step++) {
+      vfx.emitSpiritSurgeMotes({ x: 0, z: 0 }, 0.05);
+    }
 
     expect(countPointLights(vfx.group)).toBe(0);
 

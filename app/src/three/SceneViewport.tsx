@@ -1202,14 +1202,15 @@ export function SceneViewport({
           });
         } else if (ev.type === 'spirit_orb_pickup') {
           soundEngine.playSpiritOrbPickup();
+          soundEngine.playSpiritSurge();
           if (ev.fighterId === 'player') {
             hapticsEngine.spiritOrbPickup();
             triggerImpactFlash('rgba(251, 191, 36, 0.45)', 0.72);
             onInterplayCalloutRef.current?.({
               id: ++calloutSeq,
               kind: 'spirit_orb',
-              text: '+40% SPECIAL · +1 GUARD!',
-              subtext: 'SPIRIT ORB CLAIMED!',
+              text: 'SPIRIT SURGE! +40% SPECIAL!',
+              subtext: '5s SPEED BOOST · FULL 3/3 GUARD!',
             });
           }
           vfxOriginA.x = ev.x;
@@ -1221,12 +1222,44 @@ export function SceneViewport({
             ev.x,
             2.15,
             ev.z,
-            ev.fighterId === 'player' ? '+40% SPECIAL!' : `${ev.displayName.toUpperCase()} ORB!`,
+            ev.fighterId === 'player' ? 'SPIRIT SURGE!' : `${ev.displayName.toUpperCase()} SURGE!`,
             '#fde047',
             '#ea580c',
             1.18,
             0.9,
           );
+        } else if (ev.type === 'tier_finisher') {
+          vfxOriginA.x = ev.x;
+          vfxOriginA.y = 1.05;
+          vfxOriginA.z = ev.z;
+          if (ev.chainTargetX !== undefined && ev.chainTargetZ !== undefined) {
+            vfxOriginB.x = ev.chainTargetX;
+            vfxOriginB.y = 1.15;
+            vfxOriginB.z = ev.chainTargetZ;
+            vfx.spawnTierFinisher(vfxOriginA, ev.tierId, vfxOriginB);
+          } else {
+            vfx.spawnTierFinisher(vfxOriginA, ev.tierId);
+          }
+          arena.addBlastImpulse(ev.x, ev.z, 5.5, 1.25);
+          shakeTrauma = Math.min(1, shakeTrauma + 0.24);
+        } else if (ev.type === 'multi_kill') {
+          soundEngine.playMultiKill(ev.count);
+          if (ev.fighterId === 'player') {
+            hapticsEngine.multiKill(ev.count);
+            cameraPunch = 0.9;
+            triggerImpactFlash('rgba(220, 38, 38, 0.52)', 0.9);
+          }
+          spawnPopup(
+            ev.x,
+            2.35,
+            ev.z,
+            ev.bonusHb > 0 ? `${ev.label} +${ev.bonusHb} HB` : ev.label,
+            '#fde047',
+            '#dc2626',
+            1.35,
+            1.05,
+          );
+          shakeTrauma = Math.min(1, shakeTrauma + 0.45);
         } else if (ev.type === 'flow_up') {
           if (ev.fighterId === 'player') {
             soundEngine.playFlowUp(ev.flowCount);
@@ -1917,6 +1950,12 @@ export function SceneViewport({
                 vfxOriginA.y = 0.08;
                 vfxOriginA.z = f.z;
                 vfx.spawnDustPuffs(vfxOriginA, 3);
+              }
+              if (f.alive && f.spiritSurgeTimer > 0 && !store.reducedMotion) {
+                vfxOriginA.x = f.x;
+                vfxOriginA.y = 0.2;
+                vfxOriginA.z = f.z;
+                vfx.emitSpiritSurgeMotes(vfxOriginA, dt);
               }
 
               const showOverhead =

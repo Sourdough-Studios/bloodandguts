@@ -166,6 +166,13 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   const hasUrgentUnarmed = Boolean(
     alert && player?.alive && player.activeCounterPotion !== alert.requiredPotion,
   );
+  const riposteReady = Boolean(
+    (player as (typeof player & { riposteReady?: boolean }) | null)?.riposteReady,
+  );
+  const enemyStaggered = Boolean(
+    (matchHud as typeof matchHud & { enemyStaggered?: boolean }).enemyStaggered,
+  );
+  const punishActive = Boolean(player?.alive && (riposteReady || enemyStaggered));
 
   const updateStickFromPoint = (clientX: number, clientY: number) => {
     const base = stickBaseRef.current;
@@ -440,9 +447,11 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             } ${
               heavyChargedUi
                 ? 'ring-2 ring-[#f7de9c] shadow-[0_0_20px_rgba(232,190,90,0.8)]'
-                : atkHeldUi
-                  ? 'ring-2 ring-[#f4ead5]/85'
-                  : 'ring-1 ring-[#d9a438]/50'
+                : punishActive
+                  ? 'animate-pulse ring-2 ring-[#f7de9c] shadow-[0_0_18px_rgba(232,190,90,0.85)]'
+                  : atkHeldUi
+                    ? 'ring-2 ring-[#f4ead5]/85'
+                    : 'ring-1 ring-[#d9a438]/50'
             }`}
           >
             {/* Tactile 0 -> 180ms Hold-to-Heavy Circular Progress Ring */}
@@ -466,15 +475,27 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               />
             </svg>
             <Swords className={isShortViewport ? 'h-5 w-5' : 'h-6 w-6'} />
-            <span className="font-brush text-[11px] uppercase leading-none">
-              {heavyChargedUi ? 'Heavy!' : 'Atk'}
+            <span
+              className={`font-brush uppercase leading-none ${
+                punishActive && !heavyChargedUi
+                  ? 'text-[9.5px] text-[#f7de9c]'
+                  : 'text-[11px]'
+              }`}
+            >
+              {heavyChargedUi
+                ? 'Heavy!'
+                : riposteReady
+                  ? 'Riposte'
+                  : enemyStaggered
+                    ? 'Punish!'
+                    : 'Atk'}
             </span>
             <span
               className={`font-stat mt-0.5 text-[7px] font-extrabold uppercase leading-none tracking-normal ${
-                heavyChargedUi ? 'text-[#f7de9c]' : 'text-[#f4ead5]/90'
+                heavyChargedUi || punishActive ? 'text-[#f7de9c]' : 'text-[#f4ead5]/90'
               }`}
             >
-              {heavyChargedUi ? 'Break!' : 'Hold=Hvy'}
+              {heavyChargedUi ? 'Break!' : punishActive ? 'Tap Now!' : 'Hold=Hvy'}
             </span>
           </button>
         </div>

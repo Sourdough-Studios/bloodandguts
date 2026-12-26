@@ -36,7 +36,7 @@ import { useGameStore, type FighterHudSummary } from '../store/gameStore';
 
 export interface InterplayCallout {
   id: number;
-  kind: 'parry' | 'guard_break' | 'clash' | 'boss_rage' | 'deflect' | 'spirit_orb';
+  kind: 'parry' | 'guard_break' | 'clash' | 'boss_rage' | 'deflect' | 'spirit_orb' | 'multi_kill';
   text: string;
   subtext?: string;
 }
@@ -297,7 +297,7 @@ export const BattleHud: React.FC<BattleHudProps> = ({
 
   const activeCounterTimer = player.activeCounterTimer;
 
-  // Read samurai interplay fields gracefully
+  // Read samurai interplay & Spirit Surge fields gracefully
   const extPlayer = player as FighterHudSummary & {
     guardStamina?: number;
     maxGuardStamina?: number;
@@ -307,6 +307,7 @@ export const BattleHud: React.FC<BattleHudProps> = ({
     staggerTimer?: number;
     comboStep?: number;
     riposteReady?: boolean;
+    spiritSurgeTimer?: number;
   };
   const guardStamina = extPlayer.guardStamina ?? 3;
   const maxGuardStamina = extPlayer.maxGuardStamina ?? 3;
@@ -315,6 +316,7 @@ export const BattleHud: React.FC<BattleHudProps> = ({
   const flowCombo = extPlayer.flowCombo ?? 0;
   const isStaggered = (extPlayer.staggerTimer ?? 0) > 0.05;
   const riposteReady = Boolean(extPlayer.riposteReady);
+  const spiritSurgeTimer = extPlayer.spiritSurgeTimer ?? 0;
 
   // Deduplicate interplayCallout against BattleOverlays active banner
   const activeStoreBanner = banners.length > 0 ? banners[banners.length - 1] : null;
@@ -455,19 +457,30 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                     </div>
                   </div>
 
-                  {riposteReady ? (
-                    <span className="font-stat shrink-0 animate-pulse border border-[#7be2fa] bg-[#102d3a] px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#c5f4ff]">
-                      RIPOSTE!
-                    </span>
-                  ) : flowCombo >= 2 ? (
-                    <span className="hanko-stamp shrink-0 -rotate-2 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider">
-                      FLOW x{flowCombo}
-                    </span>
-                  ) : isStaggered ? (
-                    <span className="font-stat shrink-0 border border-[#cf2a1e]/60 bg-[#30100e] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#f59c95]">
-                      BROKEN!
-                    </span>
-                  ) : null}
+                  <div className="flex items-center gap-1">
+                    {spiritSurgeTimer > 0.05 && (
+                      <span
+                        className={`${
+                          reducedMotion ? '' : 'animate-pulse '
+                        }font-stat shrink-0 border border-[#f7de9c] bg-[#36240c] px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-[#f7de9c] shadow`}
+                      >
+                        SURGE {spiritSurgeTimer.toFixed(1)}s
+                      </span>
+                    )}
+                    {riposteReady ? (
+                      <span className="font-stat shrink-0 animate-pulse border border-[#7be2fa] bg-[#102d3a] px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#c5f4ff]">
+                        RIPOSTE!
+                      </span>
+                    ) : flowCombo >= 2 ? (
+                      <span className="hanko-stamp shrink-0 -rotate-2 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider">
+                        FLOW x{flowCombo}
+                      </span>
+                    ) : isStaggered ? (
+                      <span className="font-stat shrink-0 border border-[#cf2a1e]/60 bg-[#30100e] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#f59c95]">
+                        BROKEN!
+                      </span>
+                    ) : null}
+                  </div>
                 </div>
 
                 <div className="font-stat mt-1 flex items-center justify-between gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#b4a68e]">
@@ -686,8 +699,8 @@ export const BattleHud: React.FC<BattleHudProps> = ({
           >
             <div
               className={`ink-banner px-6 py-2.5 shadow-2xl ${
-                interplayCallout.kind === 'boss_rage'
-                  ? 'border-[#e0382b] text-[#f7d894]'
+                interplayCallout.kind === 'boss_rage' || interplayCallout.kind === 'multi_kill'
+                  ? 'border-[#e0382b] text-[#f7de9c]'
                   : interplayCallout.kind === 'parry' || interplayCallout.kind === 'deflect'
                     ? 'border-[#7be2fa] text-[#c5f4ff]'
                     : interplayCallout.kind === 'spirit_orb'

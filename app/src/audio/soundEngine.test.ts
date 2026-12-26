@@ -173,6 +173,9 @@ describe('soundEngine', () => {
       engine.playKoGroundThud();
       engine.playSpiritOrbSpawn();
       engine.playSpiritOrbPickup();
+      engine.playSpiritSurge();
+      engine.playMultiKill(3);
+      engine.playEquipClang();
       engine.playPillarImpact();
       engine.playProjectileDeflect();
       engine.playHit(true);
@@ -238,6 +241,9 @@ describe('soundEngine', () => {
     expect(typeof soundEngine.playKoGroundThud).toBe('function');
     expect(typeof soundEngine.playSpiritOrbSpawn).toBe('function');
     expect(typeof soundEngine.playSpiritOrbPickup).toBe('function');
+    expect(typeof soundEngine.playSpiritSurge).toBe('function');
+    expect(typeof soundEngine.playMultiKill).toBe('function');
+    expect(typeof soundEngine.playEquipClang).toBe('function');
     expect(typeof soundEngine.playPillarImpact).toBe('function');
     expect(typeof soundEngine.playProjectileDeflect).toBe('function');
     expect(typeof soundEngine.playHit).toBe('function');
@@ -452,6 +458,10 @@ describe('soundEngine', () => {
       ['playKoGroundThud', () => engine.playKoGroundThud()],
       ['playSpiritOrbSpawn', () => engine.playSpiritOrbSpawn()],
       ['playSpiritOrbPickup', () => engine.playSpiritOrbPickup()],
+      ['playSpiritSurge', () => engine.playSpiritSurge()],
+      ['playMultiKill(2)', () => engine.playMultiKill(2)],
+      ['playMultiKill(4)', () => engine.playMultiKill(4)],
+      ['playEquipClang', () => engine.playEquipClang()],
       ['playPillarImpact', () => engine.playPillarImpact()],
       ['playProjectileDeflect', () => engine.playProjectileDeflect()],
       ['playHit(true)', () => engine.playHit(true)],

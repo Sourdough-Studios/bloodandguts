@@ -96,6 +96,12 @@ export interface SoundEngine {
   playSpiritOrbSpawn(): void;
   /** Radiant spirit-surge flourish when a samurai grabs the center Spirit Orb. */
   playSpiritOrbPickup(): void;
+  /** Soaring harmonic power chord when activating the 5s Spirit Surge buff. */
+  playSpiritSurge(): void;
+  /** Escalating taiko + bronze gong fanfare for FFA Multi-Kills (2=Double, 3=Triple, 4+=Rampage). */
+  playMultiKill(count: number): void;
+  /** Crisp forged-steel equip ring when equipping armor or weapons. */
+  playEquipClang(): void;
   /** Crisp weathered granite stone-ricochet clack when a projectile hits a cover pillar. */
   playPillarImpact(): void;
   /** Razor katana steel-ricochet ping + chime when Perfect Parry deflects a projectile back. */
@@ -213,6 +219,9 @@ const THROTTLE_WINDOWS_SEC: Record<string, number> = {
   boss_intro: 0.4,
   spirit_spawn: 0.2,
   spirit_pickup: 0.1,
+  spirit_surge: 0.18,
+  multi_kill: 0.15,
+  equip_clang: 0.06,
   pillar_impact: 0.04,
   projectile_deflect: 0.045,
   last_hit: 0.75,
@@ -2746,6 +2755,147 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     }, 'spirit_pickup');
   };
 
+  const playSpiritSurge = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      // Deep heroic sub-lift
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 146.83,
+        endFreq: 220.0,
+        startTime: now,
+        duration: 0.55,
+        peakGain: 0.3,
+        attack: 0.03,
+      });
+      // Warm soaring brass fifth swell (D4 + A4)
+      [293.66, 440.0].forEach((freq, idx) => {
+        playTone(audioCtx, bus, {
+          type: 'sawtooth',
+          startFreq: freq * 0.98,
+          endFreq: freq * 1.005,
+          startTime: now + 0.02,
+          duration: 0.72,
+          peakGain: idx === 0 ? 0.14 : 0.11,
+          attack: 0.05,
+          filterType: 'lowpass',
+          filterStartFreq: 520,
+          filterEndFreq: 2600,
+          filterQ: 1.3,
+        });
+      });
+      // Radiant soaring harmonic power chord (D5 - F#5 - A5 - D6)
+      [587.33, 739.99, 880.0, 1174.66].forEach((freq, idx) => {
+        playTone(audioCtx, bus, {
+          type: idx % 2 === 0 ? 'triangle' : 'sine',
+          startFreq: freq,
+          endFreq: freq * 1.01,
+          startTime: now + idx * 0.035,
+          duration: 0.68 - idx * 0.05,
+          peakGain: 0.14 / (1 + idx * 0.22),
+          attack: 0.012,
+          detune: idx % 2 === 0 ? -4 : 5,
+        });
+      });
+      // Airy golden aura rush
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now + 0.02,
+        duration: 0.5,
+        peakGain: 0.13,
+        attack: 0.04,
+        filterType: 'bandpass',
+        startFreq: 1800,
+        endFreq: 4800,
+        q: 1.5,
+      });
+    }, 'spirit_surge');
+  };
+
+  const playMultiKill = (count: number): void => {
+    withAudio((audioCtx, bus, now) => {
+      const tier = Math.max(2, Math.min(4, Math.round(count)));
+      const hitCount = tier; // 2, 3, or 4 escalating taiko strikes
+      const step = 0.085;
+      for (let i = 0; i < hitCount; i++) {
+        playTaikoHit(audioCtx, bus, now + i * step, 0.58 + i * 0.14);
+      }
+
+      const climaxTime = now + (hitCount - 1) * step;
+      const baseGong = tier >= 4 ? 164.81 : tier === 3 ? 146.83 : 130.81;
+      playBronzeGong(
+        audioCtx,
+        bus,
+        climaxTime,
+        [baseGong, baseGong * 1.5, baseGong * 2.12, baseGong * 3.0],
+        1.2 + tier * 0.12,
+        0.16
+      );
+
+      // Escalating heroic brass/bell flourish
+      const chord =
+        tier >= 4
+          ? [329.63, 493.88, 659.25, 987.77]
+          : tier === 3
+            ? [293.66, 440.0, 587.33]
+            : [261.63, 392.0, 523.25];
+      chord.forEach((freq, idx) => {
+        playTone(audioCtx, bus, {
+          type: idx === 0 ? 'sawtooth' : 'triangle',
+          startFreq: freq,
+          endFreq: freq * 1.008,
+          startTime: climaxTime + idx * 0.02,
+          duration: 0.65 + tier * 0.08,
+          peakGain: 0.14 / (1 + idx * 0.25),
+          attack: 0.014,
+          filterType: idx === 0 ? 'lowpass' : undefined,
+          filterStartFreq: 650,
+          filterEndFreq: 2400,
+        });
+      });
+    }, 'multi_kill');
+  };
+
+  const playEquipClang = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      const j = pitchJitter(0.04);
+      // Tight leather/buckle latch transient
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now,
+        duration: 0.032,
+        peakGain: 0.18,
+        attack: 0.001,
+        filterType: 'bandpass',
+        startFreq: 1850 * j,
+        endFreq: 920 * j,
+        q: 2.0,
+      });
+      // Crisp forged-steel equip ring partials
+      [1240, 1860, 2790].forEach((freq, idx) => {
+        playTone(audioCtx, bus, {
+          type: idx === 0 ? 'triangle' : 'sine',
+          startFreq: freq * j,
+          endFreq: freq * 0.985 * j,
+          startTime: now + idx * 0.01,
+          duration: 0.24 - idx * 0.03,
+          peakGain: 0.13 / (1 + idx * 0.35),
+          attack: 0.002,
+          detune: detuneJitter(8),
+        });
+      });
+      // Subtle grounded armor settle thud
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 160 * j,
+        endFreq: 72 * j,
+        startTime: now,
+        duration: 0.075,
+        peakGain: 0.18,
+        attack: 0.002,
+      });
+    }, 'equip_clang');
+  };
+
   const playPillarImpact = (): void => {
     withAudio((audioCtx, bus, now) => {
       const j = pitchJitter(0.07);
@@ -3098,6 +3248,9 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     playKoGroundThud,
     playSpiritOrbSpawn,
     playSpiritOrbPickup,
+    playSpiritSurge,
+    playMultiKill,
+    playEquipClang,
     playPillarImpact,
     playProjectileDeflect,
     playVictory,

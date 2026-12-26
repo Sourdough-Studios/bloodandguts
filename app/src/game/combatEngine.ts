@@ -60,6 +60,8 @@ export const FIGHTER_HIT_RADIUS = 1.05;
 export const MELEE_MAGNETISM_RANGE = 3.8;
 export const RANGED_VOLLEY_BREATH_SECONDS = 0.55;
 export const SPIRIT_ORB_PICKUP_RADIUS = 1.65;
+export const SPIRIT_SURGE_DURATION = 5.0;
+export const MULTI_KILL_WINDOW_SECONDS = 6.5;
 export const ARENA_PILLARS: readonly ArenaPillar[] = [
   { x: -10.5, z: 0, radius: 1.15 },
   { x: 10.5, z: 0, radius: 1.15 },
@@ -265,6 +267,9 @@ function createFighter(params: {
     clashStandoffTimer: 0,
     whiffRecoveryTimer: 0,
     skidTimer: 0,
+    spiritSurgeTimer: 0,
+    multiKillCount: 0,
+    multiKillWindowTimer: 0,
     flowCount: 0,
     flowTimer: 0,
     maxFlow: 0,
@@ -1060,6 +1065,26 @@ function applyHitsToFighter(
 
     if (attacker) {
       attacker.koCount += 1;
+      if (attacker.multiKillWindowTimer > 0) {
+        attacker.multiKillCount += 1;
+      } else {
+        attacker.multiKillCount = 1;
+      }
+      attacker.multiKillWindowTimer = MULTI_KILL_WINDOW_SECONDS;
+      if (attacker.multiKillCount >= 2) {
+        const count = attacker.multiKillCount;
+        const label = count === 2 ? 'DOUBLE KO!' : count === 3 ? 'TRIPLE KO!' : 'RAMPAGE!';
+        const bonusHb = attacker.isPlayer && !attacker.infinitePotions ? 40 * (count - 1) : 0;
+        events.push({
+          type: 'multi_kill',
+          fighterId: attacker.id,
+          count,
+          label,
+          bonusHb,
+          x: target.x,
+          z: target.z,
+        });
+      }
     }
 
     events.push({
@@ -1413,8 +1438,15 @@ function executeAttack(
     attackKind === 'dash_strike' ||
     attackKind === 'parry_riposte';
   if (isMeleeHitCheck) {
+    const tierId = attacker.weaponTier;
+    const isRadiantTier =
+      attackKind === 'combo_3' &&
+      (tierId === 'god' ||
+        tierId === 'infinite' ||
+        tierId === 'golden_crown' ||
+        tierId === 'creative');
     const meleeRange =
-      attackKind === 'parry_riposte'
+      (attackKind === 'parry_riposte'
         ? Math.max(4.1, weapon.range + 0.8)
         : attackKind === 'dash_strike'
           ? Math.max(4.0, weapon.archetype === 'melee' ? weapon.range + 0.5 : 4.0)
@@ -1424,7 +1456,7 @@ function executeAttack(
               ? 3.8
               : attackKind === 'combo_3'
                 ? weapon.range * 1.15
-                : weapon.range;
+                : weapon.range) + (isRadiantTier ? 1.6 : 0);
     const baseArc = weapon.swingArcRad || 1.25;
     let arcRad = baseArc;
     if (attackKind === 'combo_3' && weapon.id === 'axe') {
@@ -1515,6 +1547,79 @@ function executeAttack(
     if (!attacker.isPlayer && isHeavyStrike && !meleeConnected && weapon.archetype === 'melee') {
       attacker.whiffRecoveryTimer = WHIFF_RECOVERY_SECONDS;
       setFighterAction(attacker, 'staggered', WHIFF_RECOVERY_SECONDS);
+    }
+  }
+
+  // 12-Tier Elemental 3rd-Hit Finisher Signatures (honoring exact 5/10/15/20 hit HP rules!)
+  if (attackKind === 'combo_3') {
+    const tierId = attacker.weaponTier;
+    const fxX = attacker.x + Math.sin(attacker.facingAngle) * 1.9;
+    const fxZ = attacker.z + Math.cos(attacker.facingAngle) * 1.9;
+
+    if (tierId === 'flame' || tierId === 'amber') {
+      // 3.2u mini scorch-ring AOE knockback!
+      for (const other of fighters) {
+        if (!other.alive || other.teamId === attacker.teamId) continue;
+        const odx = other.x - fxX;
+        const odz = other.z - fxZ;
+        const odist = Math.hypot(odx, odz);
+        if (odist > 0.001 && odist <= 3.2) {
+          const pushed = clampToArena(other.x + (odx / odist) * 1.6, other.z + (odz / odist) * 1.6);
+          other.x = pushed.x;
+          other.z = pushed.z;
+          other.skidTimer = Math.max(other.skidTimer, 0.28);
+        }
+      }
+      events.push({ type: 'tier_finisher', attackerId: attacker.id, tierId, x: fxX, z: fxZ });
+    } else if (tierId === 'electric' || tierId === 'adventurene') {
+      // Chain-lightning arcs to 1 nearby rival within 6.5u (brief 0.45s stagger!)
+      let chainTarget: FighterState | null = null;
+      let bestDist = 6.5;
+      for (const other of fighters) {
+        if (!other.alive || other.teamId === attacker.teamId) continue;
+        const odist = Math.hypot(other.x - fxX, other.z - fxZ);
+        if (odist <= bestDist) {
+          bestDist = odist;
+          chainTarget = other;
+        }
+      }
+      if (chainTarget) {
+        setFighterAction(chainTarget, 'staggered', 0.45);
+        events.push({
+          type: 'tier_finisher',
+          attackerId: attacker.id,
+          tierId,
+          x: fxX,
+          z: fxZ,
+          chainTargetX: chainTarget.x,
+          chainTargetZ: chainTarget.z,
+        });
+      } else {
+        events.push({ type: 'tier_finisher', attackerId: attacker.id, tierId, x: fxX, z: fxZ });
+      }
+    } else if (tierId === 'obsidian' || tierId === 'shadow_king') {
+      // Shadow-pulse heavy knockback shockwave (4.2u radius)!
+      for (const other of fighters) {
+        if (!other.alive || other.teamId === attacker.teamId) continue;
+        const odx = other.x - attacker.x;
+        const odz = other.z - attacker.z;
+        const odist = Math.hypot(odx, odz);
+        if (odist > 0.001 && odist <= 4.2) {
+          const pushed = clampToArena(other.x + (odx / odist) * 2.4, other.z + (odz / odist) * 2.4);
+          other.x = pushed.x;
+          other.z = pushed.z;
+          other.skidTimer = Math.max(other.skidTimer, 0.36);
+        }
+      }
+      events.push({ type: 'tier_finisher', attackerId: attacker.id, tierId, x: attacker.x, z: attacker.z });
+    } else if (
+      tierId === 'god' ||
+      tierId === 'infinite' ||
+      tierId === 'golden_crown' ||
+      tierId === 'creative'
+    ) {
+      // Radiant +1.6u shock-crescent wave!
+      events.push({ type: 'tier_finisher', attackerId: attacker.id, tierId, x: fxX, z: fxZ });
     }
   }
 
@@ -1894,7 +1999,8 @@ function updateAiFighter(
   }
 
   const weapon = WEAPONS[ai.weaponId];
-  const speed = (BASE_MOVE_SPEED * 0.84) + TIERS[ai.armorTier].speedBonus;
+  const surgeMult = ai.spiritSurgeTimer > 0 ? 1.2 : 1.0;
+  const speed = (BASE_MOVE_SPEED * 0.84 + TIERS[ai.armorTier].speedBonus) * surgeMult;
   // Readable weapon-aware AI spacing archetypes:
   // Dagger circles/flanks close, Spear holds outer tipper sweetspot, Axe advances steadily, Ranged kites cleanly
   const preferredDist =
@@ -2478,6 +2584,13 @@ export function stepMatch(
     f.clashStandoffTimer = Math.max(0, f.clashStandoffTimer - dt);
     f.whiffRecoveryTimer = Math.max(0, f.whiffRecoveryTimer - dt);
     f.skidTimer = Math.max(0, f.skidTimer - dt);
+    f.spiritSurgeTimer = Math.max(0, f.spiritSurgeTimer - dt);
+    if (f.multiKillWindowTimer > 0) {
+      f.multiKillWindowTimer = Math.max(0, f.multiKillWindowTimer - dt);
+      if (f.multiKillWindowTimer <= 0) {
+        f.multiKillCount = 0;
+      }
+    }
     f.dashStrikeWindowTimer = Math.max(0, f.dashStrikeWindowTimer - dt);
 
     if (f.comboWindowTimer > 0) {
@@ -2609,7 +2722,8 @@ export function stepMatch(
       player.z = nextPos.z;
     } else if (!playerLocked && inputMag > 0.05) {
       const guardSpeedScale = player.guardActive ? 0.35 : 1.0;
-      const speed = (BASE_MOVE_SPEED + TIERS[player.armorTier].speedBonus) * guardSpeedScale;
+      const surgeScale = player.spiritSurgeTimer > 0 ? 1.2 : 1.0;
+      const speed = (BASE_MOVE_SPEED + TIERS[player.armorTier].speedBonus) * guardSpeedScale * surgeScale;
       player.vx = normX * speed;
       player.vz = normZ * speed;
       const nextPos = clampToArena(player.x + player.vx * dt, player.z + player.vz * dt);
@@ -2718,7 +2832,9 @@ export function stepMatch(
         if (odist <= SPIRIT_ORB_PICKUP_RADIUS) {
           state.spiritOrb.active = false;
           state.spiritOrb.spawnTimer = 11.5;
-          f.guardStamina = Math.min(f.maxGuardStamina, f.guardStamina + 1);
+          // 5s SPIRIT SURGE buff: +20% move speed, FULL 3/3 Guard Stamina, +40% Special Charge!
+          f.spiritSurgeTimer = SPIRIT_SURGE_DURATION;
+          f.guardStamina = f.maxGuardStamina;
           const specCd = SPECIAL_ABILITIES[f.specialAbility].cooldown;
           f.specialCooldown = Math.max(0, f.specialCooldown - specCd * 0.4);
           bumpFlow(f, 1, events, state);

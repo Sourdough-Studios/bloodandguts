@@ -287,9 +287,13 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
             <h2 className="font-brush text-lg uppercase tracking-[0.1em] text-[#f4ead5] sm:text-xl">
               Armory &amp; Forge
             </h2>
-            <p className="font-stat truncate text-xs text-[#b4a68e]">
-              {profile.label} · Your Weapon Is Your Name
-            </p>
+            <div className="font-stat mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#b4a68e]">
+              <span className="truncate">{profile.label} · Your Weapon Is Your Name</span>
+              <span className="inline-flex shrink-0 items-center border border-[#d9a438]/40 bg-[#221912] px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#e8be5a]">
+                {profile.unlockedArmors.length}/{TIER_LIST.length} Armor ·{' '}
+                {profile.unlockedWeapons.length}/{WEAPON_LIST.length} Weapons
+              </span>
+            </div>
           </div>
 
           <div className="order-3 flex w-full items-center gap-2 sm:order-2 sm:w-auto">
@@ -475,7 +479,7 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                           <button
                             type="button"
                             onClick={() => {
-                              playClick();
+                              if (!muted) soundEngine.playEquipClang();
                               equipArmor(tier.id);
                               showFeedback(`Equipped ${tier.name} Armor!`, true);
                             }}
@@ -658,7 +662,7 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                           <button
                             type="button"
                             onClick={() => {
-                              playClick();
+                              if (!muted) soundEngine.playEquipClang();
                               equipWeapon(weapon.id);
                               showFeedback(
                                 `Equipped ${weapon.displayName}! Your fighter name is now ${weapon.displayName}.`,

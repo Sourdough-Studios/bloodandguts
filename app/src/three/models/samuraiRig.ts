@@ -74,6 +74,7 @@ export interface SamuraiRig {
   crownGroup: THREE.Group | null;
   auraRing: THREE.Mesh | null;
   roleRing: THREE.Mesh;
+  stunHaloGroup: THREE.Group;
   contactShadow: THREE.Mesh;
   overheadGroup: THREE.Group;
   animTime: number;
@@ -951,6 +952,44 @@ export function createSamuraiRig(
   roleRing.receiveShadow = false;
   root.add(roleRing);
 
+  // --- 3D ORBITING GOLDEN STUN/STAGGER HALO (visible ONLY during 'stagger', 1 merged mesh, 0 PointLights) ---
+  const stunHaloGroup = new THREE.Group();
+  stunHaloGroup.name = 'stun_stagger_halo';
+  stunHaloGroup.position.set(0, 2.25, 0);
+  stunHaloGroup.visible = false;
+
+  const stunHaloMat = new THREE.MeshBasicMaterial({
+    color: 0xffe047,
+    transparent: true,
+    opacity: 0.96,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  extraMaterials.push(stunHaloMat);
+
+  const stunRingRaw = new THREE.TorusGeometry(0.42, 0.022, 6, 24);
+  stunRingRaw.rotateX(Math.PI / 2);
+  const stunParts: THREE.BufferGeometry[] = [stunRingRaw.index ? stunRingRaw.toNonIndexed() : stunRingRaw.clone()];
+  stunRingRaw.dispose();
+  for (let s = 0; s < 3; s++) {
+    const a = (s / 3) * Math.PI * 2;
+    const starRaw = new THREE.OctahedronGeometry(0.11, 0);
+    starRaw.scale(1.15, 0.72, 1.15);
+    starRaw.translate(Math.cos(a) * 0.42, 0, Math.sin(a) * 0.42);
+    stunParts.push(starRaw.index ? starRaw.toNonIndexed() : starRaw.clone());
+    starRaw.dispose();
+  }
+  const mergedStunGeo = mergeGeometries(stunParts, false);
+  for (const part of stunParts) part.dispose();
+  if (mergedStunGeo) {
+    trackGeo(geometries, mergedStunGeo);
+    const stunHaloMesh = new THREE.Mesh(mergedStunGeo, stunHaloMat);
+    stunHaloMesh.castShadow = false;
+    stunHaloMesh.receiveShadow = false;
+    stunHaloGroup.add(stunHaloMesh);
+  }
+  root.add(stunHaloGroup);
+
   const overheadGroup = new THREE.Group();
   overheadGroup.name = 'overhead_hp_bar';
   overheadGroup.position.set(0, 2.38, 0);
@@ -1017,6 +1056,7 @@ export function createSamuraiRig(
     crownGroup,
     auraRing,
     roleRing,
+    stunHaloGroup,
     contactShadow,
     overheadGroup,
     animTime: 0,
@@ -2017,6 +2057,15 @@ export function updateSamuraiAnimation(
     rig.auraRing.rotation.z = t * 0.6;
   }
   rig.roleRing.visible = nextState !== 'ko';
+
+  // Orbiting 3-star golden stun/stagger halo (visible ONLY during 'stagger' so punish windows read instantly!)
+  const isStaggered = nextState === 'stagger';
+  rig.stunHaloGroup.visible = isStaggered;
+  if (isStaggered) {
+    rig.stunHaloGroup.position.y = 2.25 + Math.sin(t * 9.0) * 0.05;
+    rig.stunHaloGroup.rotation.y = t * 5.8;
+    rig.stunHaloGroup.rotation.x = Math.sin(t * 7.5) * 0.14;
+  }
 
   // Grounded contact shadow follows knocked-back body & stretches along fallen torso on KO
   rig.contactShadow.position.z = p.hips.position.z;

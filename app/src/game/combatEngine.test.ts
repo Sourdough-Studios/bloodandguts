@@ -27,7 +27,7 @@ import {
   triggerDrinkPotion,
   triggerSpecialAbility,
 } from './combatEngine';
-import { hydrateProfile, useGameStore } from '../store/gameStore';
+import { buildMatchHudSnapshot, hydrateProfile, useGameStore } from '../store/gameStore';
 import type { CombatEvent, CombatMode, PlayerInput, PotionId, TierId, WeaponId } from './types';
 
 const IDLE_INPUT: PlayerInput = {
@@ -1286,5 +1286,116 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     enemy.skidTimer = 0;
     stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(88));
     expect(enemy.skidTimer).toBeGreaterThan(0.15);
+  });
+
+  it('implements Master Roadmap Phase 1: 5s Spirit Surge, 12-Tier Elemental Finishers, FFA Multi-Kills, and enemyStaggered HUD flag', () => {
+    const profiles = createDefaultProfiles();
+    const match = createMatch({ mode: 'ffa', profile: profiles.normal, rng: makeSeededRng(99) });
+    match.phase = 'fighting';
+    match.introTimer = 0;
+
+    const player = match.fighters.find((f) => f.isPlayer)!;
+    const enemies = match.fighters.filter((f) => !f.isPlayer);
+    expect(enemies.length).toBeGreaterThanOrEqual(3);
+
+    // 1. Spirit Surge (5.0s timer, full 3/3 Guard Stamina, +20% speed)
+    match.spiritOrb = { active: true, x: 0, z: 0, spawnTimer: 0 };
+    player.x = 0;
+    player.z = 0;
+    player.guardStamina = 0;
+    stepMatch(match, IDLE_INPUT, 0.02, makeSeededRng(99));
+    expect(player.spiritSurgeTimer).toBeGreaterThan(4.9);
+    expect(player.guardStamina).toBe(player.maxGuardStamina);
+    expect(buildMatchHudSnapshot(match).player?.spiritSurgeTimer).toBeGreaterThan(4.9);
+
+    // 2. Electric 3rd-Hit Finisher arcs chain-lightning to nearby enemy & staggers them -> enemyStaggered === true!
+    match.hitstopTimer = 0;
+    player.weaponId = 'sword';
+    player.weaponTier = 'electric';
+    player.comboStep = 1;
+    player.comboWindowTimer = 0.8;
+    player.attackCooldown = 0;
+    player.x = 0;
+    player.z = 0;
+    enemies[0].x = 0;
+    enemies[0].z = -2.0;
+    enemies[0].invulnTimer = 0;
+    enemies[0].guardActive = false;
+    enemies[0].hitsRemaining = 5;
+    enemies[1].x = 3.5;
+    enemies[1].z = -2.0;
+    enemies[1].hitsRemaining = 5;
+    const elecEvs = stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(99));
+    const finisherEv = elecEvs.find((e) => e.type === 'tier_finisher' && e.tierId === 'electric');
+    expect(finisherEv).toBeDefined();
+    if (finisherEv && finisherEv.type === 'tier_finisher') {
+      expect(finisherEv.chainTargetX).toBeDefined();
+    }
+    expect(buildMatchHudSnapshot(match).enemyStaggered).toBe(true);
+
+    // 3. FFA Multi-Kill Tracker: 2 KOs within 6.5s -> DOUBLE KO! (+40 HB), 3rd KO -> TRIPLE KO! (+80 HB)
+    match.hitstopTimer = 0;
+    player.weaponTier = 'emerald';
+    enemies[0].hitsRemaining = 1;
+    enemies[0].invulnTimer = 0;
+    enemies[0].guardActive = false;
+    enemies[0].x = 0;
+    enemies[0].z = -1.8;
+    player.x = 0;
+    player.z = 0;
+    player.attackCooldown = 0;
+    stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(99));
+    expect(enemies[0].alive).toBe(false);
+    expect(player.multiKillCount).toBe(1);
+
+    match.hitstopTimer = 0;
+    enemies[1].hitsRemaining = 1;
+    enemies[1].invulnTimer = 0;
+    enemies[1].guardActive = false;
+    enemies[1].x = 0;
+    enemies[1].z = -1.8;
+    player.x = 0;
+    player.z = 0;
+    player.attackCooldown = 0;
+    const doubleEvs = stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(99));
+    expect(doubleEvs.some((e) => e.type === 'multi_kill' && e.count === 2 && e.label === 'DOUBLE KO!' && e.bonusHb === 40)).toBe(true);
+
+    match.hitstopTimer = 0;
+    enemies[2].hitsRemaining = 1;
+    enemies[2].invulnTimer = 0;
+    enemies[2].guardActive = false;
+    enemies[2].x = 0;
+    enemies[2].z = -1.8;
+    player.x = 0;
+    player.z = 0;
+    player.attackCooldown = 0;
+    const tripleEvs = stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(99));
+    expect(tripleEvs.some((e) => e.type === 'multi_kill' && e.count === 3 && e.label === 'TRIPLE KO!' && e.bonusHb === 80)).toBe(true);
+  });
+
+  it('equipPrizeAndRematch equips newly unlocked prize gear, clears hasUnseenArmoryUnlock, and starts a fresh rematch', () => {
+    useGameStore.getState().resetProfiles();
+    useGameStore.getState().setMode('shadow_king');
+    const prevNonce = useGameStore.getState().matchNonce;
+
+    const skMatch = createMatch({
+      mode: 'shadow_king',
+      profile: useGameStore.getState().getActiveProfile(),
+      rng: makeSeededRng(101),
+    });
+    useGameStore.getState().handleCombatEvents(
+      [{ type: 'match_end', outcome: 'victory', winnerNames: ['Sword'], withAcer: false }],
+      skMatch,
+    );
+    expect(useGameStore.getState().hasUnseenArmoryUnlock).toBe(true);
+    expect(useGameStore.getState().lastPrize?.unlockedArmors).toContain('golden_crown');
+
+    useGameStore.getState().equipPrizeAndRematch();
+    const after = useGameStore.getState();
+    expect(after.getActiveProfile().equippedArmor).toBe('golden_crown');
+    expect(after.getActiveProfile().equippedWeaponTier).toBe('golden_crown');
+    expect(after.hasUnseenArmoryUnlock).toBe(false);
+    expect(after.phase).toBe('battle');
+    expect(after.matchNonce).toBe(prevNonce + 1);
   });
 });

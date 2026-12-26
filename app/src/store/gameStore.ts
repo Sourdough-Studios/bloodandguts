@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { soundEngine } from '../audio/soundEngine';
 import {
   BATTLE_START_CALLOUT,
   POTIONS,
@@ -79,6 +80,7 @@ export interface FighterHudSummary {
   actionProgress: number;
   comboStep: 0 | 1 | 2;
   riposteReady: boolean;
+  spiritSurgeTimer: number;
   potions: Record<PotionId, number>;
   infinitePotions: boolean;
 }
@@ -90,6 +92,7 @@ export interface MatchHudSnapshot {
   koSlowMoActive: boolean;
   hitstopActive: boolean;
   lastHitTension: boolean;
+  enemyStaggered: boolean;
   elapsedTime: number;
   aliveCount: number;
   totalCount: number;
@@ -253,6 +256,7 @@ export function buildMatchHudSnapshot(match: MatchState): MatchHudSnapshot {
       actionProgress: f.actionProgress,
       comboStep: f.comboStep,
       riposteReady: f.riposteTimer > 0,
+      spiritSurgeTimer: f.spiritSurgeTimer,
       potions: { ...f.potions },
       infinitePotions: f.infinitePotions,
     };
@@ -269,6 +273,7 @@ export function buildMatchHudSnapshot(match: MatchState): MatchHudSnapshot {
     koSlowMoActive: match.phase === 'ko_finish',
     hitstopActive: match.hitstopActive,
     lastHitTension: match.lastHitTension,
+    enemyStaggered: enemies.some((e) => e.alive && e.isStaggered),
     elapsedTime: match.elapsedTime,
     aliveCount: match.fighters.filter((f) => f.alive).length,
     totalCount: match.fighters.length,
@@ -384,6 +389,7 @@ export interface GameState {
   startBattle: (modeOverride?: CombatMode) => void;
   nextTournamentRound: () => void;
   rematch: () => void;
+  equipPrizeAndRematch: () => void;
   returnToTitle: () => void;
   syncMatchHud: (match: MatchState) => void;
   handleCombatEvents: (events: CombatEvent[], match: MatchState) => void;
@@ -813,6 +819,50 @@ export const useGameStore = create<GameState>((set, get) => ({
     get().startBattle(s.selectedMode);
   },
 
+  equipPrizeAndRematch: () => {
+    const s = get();
+    const prize = s.lastPrize;
+    const profile = s.profiles[s.activeProfileId];
+
+    if (prize) {
+      const nextArmor = prize.unlockedArmors[0];
+      const nextWeapon = prize.unlockedWeapons[0];
+      const nextWeaponTier = prize.unlockedWeaponTiers[0] ?? nextArmor;
+
+      const updated: ProfileState = {
+        ...profile,
+        equippedArmor:
+          nextArmor && profile.unlockedArmors.includes(nextArmor)
+            ? nextArmor
+            : profile.equippedArmor,
+        equippedWeapon:
+          nextWeapon && profile.unlockedWeapons.includes(nextWeapon)
+            ? nextWeapon
+            : profile.equippedWeapon,
+        equippedWeaponTier:
+          nextWeaponTier && profile.unlockedWeaponTiers.includes(nextWeaponTier)
+            ? nextWeaponTier
+            : profile.equippedWeaponTier,
+      };
+
+      set({
+        profiles: { ...s.profiles, [profile.id]: updated },
+        hasUnseenArmoryUnlock: false,
+      });
+      persistFromState(get());
+      soundEngine.playEquipClang();
+    } else {
+      set({ hasUnseenArmoryUnlock: false });
+    }
+
+    const latest = get();
+    if (latest.selectedMode === 'tournament' && latest.tournament && !latest.tournament.completed) {
+      latest.nextTournamentRound();
+    } else {
+      latest.rematch();
+    }
+  },
+
   returnToTitle: () => {
     set({
       phase: 'title',
@@ -902,10 +952,25 @@ export const useGameStore = create<GameState>((set, get) => ({
         newBanners.push({
           id: ++bannerSeq,
           kind: 'counter',
-          text: `${ev.displayName.toUpperCase()} CLAIMED ORB!`,
-          subtext: '+40% SPECIAL · +1 GUARD!',
+          text: `${ev.displayName.toUpperCase()} · SPIRIT SURGE!`,
+          subtext: '+20% SPEED · FULL GUARD · +40% SPECIAL!',
           accentHex: '#fbbf24',
-          expiresAt: now + 1600,
+          expiresAt: now + 1700,
+        });
+      } else if (ev.type === 'multi_kill') {
+        const awardHb =
+          ev.fighterId === 'player' && !profile.infiniteHydrobucks ? ev.bonusHb : 0;
+        if (awardHb > 0) {
+          profile = { ...profile, hydrobucks: profile.hydrobucks + awardHb };
+          profileChanged = true;
+        }
+        newBanners.push({
+          id: ++bannerSeq,
+          kind: 'ko',
+          text: ev.label,
+          subtext: awardHb > 0 ? `+${awardHb} HB MULTI-KILL BONUS!` : `${ev.count}× CONSECUTIVE KOs!`,
+          accentHex: '#ffd700',
+          expiresAt: now + 2100,
         });
       } else if (ev.type === 'weapon_clash') {
         newBanners.push({

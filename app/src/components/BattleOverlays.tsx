@@ -63,6 +63,7 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
 
   const nextTournamentRound = useGameStore((s) => s.nextTournamentRound);
   const rematch = useGameStore((s) => s.rematch);
+  const equipPrizeAndRematch = useGameStore((s) => s.equipPrizeAndRematch);
   const openArmory = useGameStore((s) => s.openArmory);
   const returnToTitle = useGameStore((s) => s.returnToTitle);
 
@@ -100,12 +101,15 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
 
     const upper = latest.text.toUpperCase();
     let tone: 'gold' | 'crimson' | null = null;
-    if (upper.includes('PARRY') || latest.kind === 'counter' || upper.includes('RIPOSTE')) {
+    if (upper.includes('PARRY') || latest.kind === 'counter' || upper.includes('RIPOSTE') || upper.includes('SURGE')) {
       tone = 'gold';
     } else if (
       latest.kind === 'ko' ||
       upper.includes('GUARD BREAK') ||
-      upper.includes('ENRAGED')
+      upper.includes('ENRAGED') ||
+      upper.includes('DOUBLE KO') ||
+      upper.includes('TRIPLE KO') ||
+      upper.includes('RAMPAGE')
     ) {
       tone = 'crimson';
     }
@@ -173,6 +177,28 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
       tournament.championName,
   );
   const isShadowKingVictory = Boolean(isVictory && matchHud?.mode === 'shadow_king');
+  const hasEquippablePrize = Boolean(
+    isVictory &&
+      lastPrize &&
+      (lastPrize.unlockedArmors.length > 0 || lastPrize.unlockedWeapons.length > 0),
+  );
+
+  // Compact single-line Arcade VS Matchup subtitle for the intro banner
+  const arcadeMatchupLine = (() => {
+    if (!matchHud?.player) return null;
+    if (matchHud.mode === 'ffa') {
+      return `${matchHud.totalCount}-SAMURAI FREE FOR ALL`;
+    }
+    const pTier = TIERS[matchHud.player.armorTier]?.name ?? matchHud.player.armorTier;
+    const pLabel = `${matchHud.player.displayName.toUpperCase()} (${pTier.toUpperCase()})`;
+    if (matchHud.mode === 'shadow_king') {
+      return `${pLabel}  VS  SHADOW KING`;
+    }
+    const foe = matchHud.enemies[0];
+    if (!foe) return null;
+    const fTier = TIERS[foe.armorTier]?.name ?? foe.armorTier;
+    return `${pLabel}  VS  ${foe.displayName.toUpperCase()} (${fTier.toUpperCase()})`;
+  })();
 
   const introCountdownNum =
     matchHud?.phase === 'intro' && matchHud.introCountdown > 0
@@ -253,13 +279,17 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
           aria-live="assertive"
         >
           {activeBanner?.kind === 'start' && (
-            <div className="ink-banner px-5 py-2.5 shadow-2xl sm:px-10 sm:py-4">
-              <div className="font-brush text-xl uppercase tracking-[0.1em] text-[#e8be5a] sm:text-4xl">
+            <div className="ink-banner max-w-[94vw] px-4 py-2 shadow-2xl sm:px-10 sm:py-3.5">
+              <div className="font-brush text-xl uppercase tracking-[0.08em] text-[#e8be5a] sm:text-4xl sm:tracking-[0.1em]">
                 {activeBanner.text}
               </div>
-              {matchHud?.mode === 'shadow_king' && (
-                <div className="font-woodblock mt-0.5 text-[11px] font-extrabold uppercase tracking-[0.2em] text-[#f28a80] sm:text-xs">
-                  THE SHADOW KING AWAITS...
+              {arcadeMatchupLine && (
+                <div
+                  className={`font-stat mx-auto mt-0.5 max-w-[88vw] truncate text-[10px] font-extrabold uppercase tracking-[0.12em] sm:text-xs sm:tracking-[0.16em] ${
+                    matchHud?.mode === 'shadow_king' ? 'text-[#f28a80]' : 'text-[#f7de9c]'
+                  }`}
+                >
+                  {arcadeMatchupLine}
                 </div>
               )}
               {introCountdownNum !== null ? (
@@ -317,11 +347,20 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                 borderColor: activeBanner.accentHex ?? '#d9a438',
               }}
             >
-              <div
-                className="font-brush text-xl uppercase tracking-[0.12em] sm:text-3xl"
-                style={{ color: activeBanner.accentHex ?? '#f7de9c' }}
-              >
-                {activeBanner.text}
+              <div className="flex items-center justify-center gap-2">
+                {(activeBanner.text.toUpperCase().includes('DOUBLE KO') ||
+                  activeBanner.text.toUpperCase().includes('TRIPLE KO') ||
+                  activeBanner.text.toUpperCase().includes('RAMPAGE')) && (
+                  <span className="hanko-stamp -rotate-6 px-1.5 py-0.5 text-[10px] font-black uppercase">
+                    MULTI
+                  </span>
+                )}
+                <div
+                  className="font-brush text-xl uppercase tracking-[0.12em] sm:text-3xl"
+                  style={{ color: activeBanner.accentHex ?? '#f7de9c' }}
+                >
+                  {activeBanner.text}
+                </div>
               </div>
               {activeBanner.subtext && (
                 <div className="font-stat mt-0.5 text-[11px] font-bold uppercase tracking-wider text-[#f4ead5]">
@@ -640,6 +679,24 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
 
             {/* Action Buttons */}
             <div className="mt-5 flex flex-col gap-2">
+              {hasEquippablePrize && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    equipPrizeAndRematch();
+                  }}
+                  className={`font-brush flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 border-2 border-[#f7de88] bg-gradient-to-r from-[#a66d08] via-[#c42519] to-[#a66d08] px-3 text-sm uppercase tracking-[0.1em] text-[#fff8e7] shadow-lg transition-transform active:scale-[0.99] sm:text-base sm:tracking-widest ${FOCUS_RING}`}
+                >
+                  <Sparkles className="h-4 w-4 shrink-0 text-[#f7de88]" />
+                  <span>{canAdvanceTournament ? 'Equip & Next Round' : 'Equip & Rematch'}</span>
+                  {canAdvanceTournament ? (
+                    <ChevronRight className="h-4 w-4 shrink-0" />
+                  ) : (
+                    <RotateCcw className="h-4 w-4 shrink-0" />
+                  )}
+                </button>
+              )}
+
               {canAdvanceTournament ? (
                 <button
                   type="button"
@@ -648,7 +705,11 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                     if (onNextRound) onNextRound();
                     else nextTournamentRound();
                   }}
-                  className={`katana-cta font-brush flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 text-base uppercase tracking-widest text-[#f8efd9] ${FOCUS_RING}`}
+                  className={`${
+                    hasEquippablePrize
+                      ? 'font-woodblock border border-[#d9a438]/55 bg-[#251a12] text-sm font-extrabold text-[#f4ead5] hover:border-[#e8be5a]'
+                      : 'katana-cta font-brush text-base text-[#f8efd9]'
+                  } flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 uppercase tracking-widest ${FOCUS_RING}`}
                 >
                   <span>Next Tournament Round</span>
                   <ChevronRight className="h-4 w-4" />
@@ -664,7 +725,11 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                     if (onRematch) onRematch();
                     else rematch();
                   }}
-                  className={`katana-cta font-brush flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 text-base uppercase tracking-widest text-[#f8efd9] ${FOCUS_RING}`}
+                  className={`${
+                    hasEquippablePrize
+                      ? 'font-woodblock border border-[#d9a438]/55 bg-[#251a12] text-sm font-extrabold text-[#f4ead5] hover:border-[#e8be5a]'
+                      : 'katana-cta font-brush text-base text-[#f8efd9]'
+                  } flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 uppercase tracking-widest ${FOCUS_RING}`}
                 >
                   <RotateCcw className="h-4 w-4" />
                   <span>Rematch</span>

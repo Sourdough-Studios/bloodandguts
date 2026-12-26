@@ -38,6 +38,10 @@ export interface CombatVfxManager {
   spawnSpiritOrbPickup: (origin: Vec3Like) => void;
   /** Phase C: Stone chips + steel-on-stone spark burst when a projectile hits a shrine pillar */
   spawnPillarImpact: (origin: Vec3Like) => void;
+  /** Master Roadmap Phase 1: 12-Tier elemental 3rd-hit finisher signature VFX (scorch / chain-lightning / shadow / radiant crescent) */
+  spawnTierFinisher: (origin: Vec3Like, tierId: string, chainTarget?: Vec3Like) => void;
+  /** Master Roadmap Phase 1: Rising golden-vermilion Spirit Surge aura motes around a surged warrior */
+  emitSpiritSurgeMotes: (origin: Vec3Like, dt: number) => void;
   spawnDashAfterimage: (origin: Vec3Like, yaw: number, colorHex?: number) => void;
   /** Phase 1 & Interplay VFX */
   spawnPerfectParry: (origin: Vec3Like) => void;
@@ -1417,6 +1421,146 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     }
   }
 
+  function spawnTierFinisher(origin: Vec3Like, tierId: string, chainTarget?: Vec3Like): void {
+    const ox = origin.x;
+    const oy = origin.y ?? 1.1;
+    const oz = origin.z;
+    const tier = tierId ? tierId.toLowerCase() : 'emerald';
+
+    if (tier === 'flame' || tier === 'amber') {
+      // Scorch-ring AOE knockback wave
+      const primaryCol = tier === 'flame' ? 0xff4d0a : 0xff9922;
+      spawnAnimeCrossFlash({ x: ox, y: oy, z: oz }, primaryCol, 1.9);
+      spawnBurstRing(origin, 0.14, primaryCol, 0xffe066, 0.45, 4.0, 0.48);
+      spawnBurstRing(origin, 0.28, 0xffd24d, 0xffffff, 0.25, 2.7, 0.34);
+      spawnGroundDecal(origin, 'scorch', 1.65);
+      for (let i = 0; i < 22; i++) {
+        const a = (i / 22) * Math.PI * 2 + (nextRand() - 0.5) * 0.16;
+        const spd = 4.2 + nextRand() * 5.2;
+        emitAdditive(
+          ox, 0.45 + nextRand() * 0.7, oz,
+          Math.cos(a) * spd, 2.4 + nextRand() * 4.2, Math.sin(a) * spd,
+          0.38 + nextRand() * 0.24, 0.88 + nextRand() * 0.55, -14, 0.95,
+          i % 2 === 0 ? primaryCol : 0xffe066
+        );
+      }
+    } else if (tier === 'electric' || tier === 'adventurene') {
+      // Chain-lightning arc between origin and chainTarget (or radial electric storm if solo)
+      const col = tier === 'electric' ? 0x6ef6ff : 0x44f5b8;
+      spawnAnimeCrossFlash({ x: ox, y: oy, z: oz }, col, 1.85);
+      spawnBurstRing(origin, 0.9, col, 0xffffff, 0.35, 3.2, 0.36);
+
+      if (chainTarget) {
+        const tx = chainTarget.x;
+        const ty = chainTarget.y ?? 1.1;
+        const tz = chainTarget.z;
+        const dx = tx - ox;
+        const dy = ty - oy;
+        const dz = tz - oz;
+        // 14 jagged midpoint-displaced velocity-stretched lightning bolt segments (0 extra draw calls!)
+        for (let s = 0; s < 14; s++) {
+          const f = (s + 0.5) / 14;
+          const jitter = Math.sin(f * Math.PI) * 0.55;
+          const jx = (nextRand() - 0.5) * jitter;
+          const jy = (nextRand() - 0.5) * jitter * 0.8;
+          const jz = (nextRand() - 0.5) * jitter;
+          emitAdditive(
+            ox + dx * f + jx, oy + dy * f + jy, oz + dz * f + jz,
+            dx * 1.6 + (nextRand() - 0.5) * 4.0,
+            dy * 1.6 + (nextRand() - 0.5) * 3.5,
+            dz * 1.6 + (nextRand() - 0.5) * 4.0,
+            0.22 + nextRand() * 0.1,
+            0.95 + nextRand() * 0.45,
+            0,
+            0.86,
+            s % 2 === 0 ? 0xffffff : col
+          );
+        }
+        spawnAnimeCrossFlash({ x: tx, y: ty, z: tz }, col, 1.75);
+        spawnBurstRing(chainTarget, 1.0, col, 0xffffff, 0.3, 2.8, 0.34);
+      } else {
+        for (let i = 0; i < 18; i++) {
+          const a = (i / 18) * Math.PI * 2;
+          const spd = 5.5 + nextRand() * 5.0;
+          emitAdditive(
+            ox, oy, oz,
+            Math.cos(a) * spd, (nextRand() - 0.2) * 4.2, Math.sin(a) * spd,
+            0.2 + nextRand() * 0.12, 0.82 + nextRand() * 0.45, 0, 0.88,
+            i % 2 === 0 ? 0xffffff : col
+          );
+        }
+      }
+    } else if (tier === 'obsidian' || tier === 'shadow_king') {
+      // Shadow-pulse heavy knockback shockwave
+      const col = tier === 'shadow_king' ? 0xff1a3c : 0x9b5cff;
+      spawnAnimeCrossFlash({ x: ox, y: oy, z: oz }, col, 2.05);
+      spawnBurstRing(origin, 0.16, col, 0xffffff, 0.45, 4.6, 0.52);
+      spawnBurstRing(origin, 0.95, 0x261028, col, 0.3, 3.3, 0.38);
+      spawnGroundDecal(origin, 'crack', 1.75);
+      for (let i = 0; i < 20; i++) {
+        const a = (i / 20) * Math.PI * 2;
+        const spd = 4.6 + nextRand() * 5.2;
+        emitAdditive(
+          ox, oy, oz,
+          Math.cos(a) * spd, 1.8 + nextRand() * 3.8, Math.sin(a) * spd,
+          0.34 + nextRand() * 0.2, 0.9 + nextRand() * 0.55, -10, 0.95,
+          i % 3 === 0 ? 0xffffff : col
+        );
+      }
+      for (let i = 0; i < 14; i++) {
+        const a = (i / 14) * Math.PI * 2;
+        const spd = 2.8 + nextRand() * 3.8;
+        emitAlpha(
+          ox, 0.4 + nextRand() * 0.9, oz,
+          Math.cos(a) * spd, 1.2 + nextRand() * 2.2, Math.sin(a) * spd,
+          0.48 + nextRand() * 0.25, 0.95 + nextRand() * 0.55, -2, 0.93,
+          0x160a1c
+        );
+      }
+    } else if (tier === 'god' || tier === 'infinite' || tier === 'golden_crown' || tier === 'creative') {
+      // Radiant golden/prismatic shock-crescent wave
+      const col = tier === 'infinite' ? 0x66f7ff : tier === 'creative' ? 0xff62e8 : 0xffd700;
+      spawnAnimeCrossFlash({ x: ox, y: oy, z: oz }, col, 2.15);
+      spawnBurstRing(origin, 0.18, col, 0xffffff, 0.5, 4.8, 0.54);
+      spawnBurstRing(origin, 1.15, 0xffffff, col, 0.32, 3.4, 0.38);
+      for (let i = 0; i < 26; i++) {
+        const a = (i / 26) * Math.PI * 2 + (nextRand() - 0.5) * 0.15;
+        const spd = 4.5 + nextRand() * 5.5;
+        emitAdditive(
+          ox, oy, oz,
+          Math.cos(a) * spd, 2.6 + nextRand() * 4.4, Math.sin(a) * spd,
+          0.42 + nextRand() * 0.24, 0.95 + nextRand() * 0.6, -9, 0.96,
+          i % 2 === 0 ? 0xffffff : col
+        );
+      }
+    } else {
+      // Crisp emerald / gold finisher glint wave
+      const col = tier === 'gold' ? 0xffd700 : 0x5effa8;
+      spawnBurstRing(origin, 0.9, col, 0xffffff, 0.3, 2.8, 0.34);
+      spawnHitSparks({ x: ox, y: oy, z: oz }, col);
+    }
+  }
+
+  function emitSpiritSurgeMotes(origin: Vec3Like, dt: number): void {
+    const safeDt = Math.max(0.001, Math.min(dt, 0.05));
+    if (nextRand() >= 18 * safeDt) return;
+    const a = nextRand() * Math.PI * 2;
+    const r = 0.35 + nextRand() * 0.65;
+    emitAdditive(
+      origin.x + Math.cos(a) * r,
+      (origin.y ?? 0) + 0.25 + nextRand() * 1.2,
+      origin.z + Math.sin(a) * r,
+      -Math.sin(a) * 1.4,
+      2.2 + nextRand() * 2.2,
+      Math.cos(a) * 1.4,
+      0.48 + nextRand() * 0.26,
+      0.62 + nextRand() * 0.35,
+      -0.8,
+      0.97,
+      nextRand() < 0.55 ? 0xffd700 : nextRand() < 0.8 ? 0xfff4c2 : 0xff7722
+    );
+  }
+
   function spawnAnimeCrossFlash(origin: Vec3Like, colorHex = 0xffe680, scale = 1.25): void {
     const slot = crossFlashPool.find((s) => !s.active) ?? crossFlashPool[0];
     slot.active = true;
@@ -2781,6 +2925,8 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     updateSpiritOrb,
     spawnSpiritOrbPickup,
     spawnPillarImpact,
+    spawnTierFinisher,
+    emitSpiritSurgeMotes,
     spawnDashAfterimage,
     spawnPerfectParry,
     spawnGuardBlock,

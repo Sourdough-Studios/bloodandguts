@@ -50,6 +50,7 @@ describe('hapticsEngine', () => {
       engine.clashGrind();
       engine.projectileDeflect();
       engine.spiritOrbPickup();
+      engine.multiKill(3);
       engine.explosion();
       engine.specialTelegraph();
       engine.specialEruption();
@@ -101,12 +102,19 @@ describe('hapticsEngine', () => {
     engine.comboStrike(2, 'axe');
     expect(vibrateSpy).toHaveBeenCalledTimes(17);
 
+    // Escalating Multi-Kill haptic fanfare + throttle check
+    nowSpy.mockReturnValue(3_000);
+    engine.multiKill(4);
+    expect(vibrateSpy).toHaveBeenLastCalledWith([30, 18, 36, 18, 48, 20, 72]);
+    engine.multiKill(4);
+    expect(vibrateSpy).toHaveBeenCalledTimes(18);
+
     // Disabled state blocks all triggers
     engine.setEnabled(false);
     expect(engine.isEnabled()).toBe(false);
     nowSpy.mockReturnValue(10_000);
     engine.ko();
-    expect(vibrateSpy).toHaveBeenCalledTimes(17);
+    expect(vibrateSpy).toHaveBeenCalledTimes(18);
   });
 
   it('routes to Capacitor Haptics plugin when available in native iOS/iPadOS shell', () => {
@@ -159,6 +167,7 @@ describe('hapticsEngine', () => {
     expect(typeof hapticsEngine.clashGrind).toBe('function');
     expect(typeof hapticsEngine.projectileDeflect).toBe('function');
     expect(typeof hapticsEngine.spiritOrbPickup).toBe('function');
+    expect(typeof hapticsEngine.multiKill).toBe('function');
     expect(typeof hapticsEngine.lastHitHeartbeat).toBe('function');
     expect(typeof hapticsEngine.koGroundThud).toBe('function');
     expect(typeof hapticsEngine.explosion).toBe('function');

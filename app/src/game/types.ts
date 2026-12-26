@@ -227,6 +227,9 @@ export interface FighterState {
   clashStandoffTimer: number;
   whiffRecoveryTimer: number;
   skidTimer: number;
+  spiritSurgeTimer: number;
+  multiKillCount: number;
+  multiKillWindowTimer: number;
   flowCount: number;
   flowTimer: number;
   maxFlow: number;
@@ -484,6 +487,24 @@ export type CombatEvent =
       type: 'spirit_orb_pickup';
       fighterId: string;
       displayName: string;
+      x: number;
+      z: number;
+    }
+  | {
+      type: 'tier_finisher';
+      attackerId: string;
+      tierId: TierId;
+      x: number;
+      z: number;
+      chainTargetX?: number;
+      chainTargetZ?: number;
+    }
+  | {
+      type: 'multi_kill';
+      fighterId: string;
+      count: number;
+      label: 'DOUBLE KO!' | 'TRIPLE KO!' | 'RAMPAGE!';
+      bonusHb: number;
       x: number;
       z: number;
     }

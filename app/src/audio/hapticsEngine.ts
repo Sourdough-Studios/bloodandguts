@@ -23,6 +23,7 @@ export type HapticPatternName =
   | 'clashGrind'
   | 'projectileDeflect'
   | 'spiritOrbPickup'
+  | 'multiKill'
   | 'explosion'
   | 'specialTelegraph'
   | 'specialEruption'
@@ -68,6 +69,8 @@ export interface HapticsEngine {
   projectileDeflect(): void;
   /** Uplifting ascending surge when grabbing the center Spirit Orb. */
   spiritOrbPickup(): void;
+  /** Escalating multi-pulse fanfare for FFA Multi-Kills (2=Double, 3=Triple, 4+=Rampage). */
+  multiKill(count?: number): void;
   /** Rolling explosion shockwave rumble. */
   explosion(): void;
   /** Escalating Special Ability buildup pulse before detonation. */
@@ -173,6 +176,11 @@ const PATTERNS: Record<HapticPatternName, PatternDef> = {
     web: [16, 16, 24, 14, 38],
     cap: { kind: 'notification', type: 'SUCCESS' },
     cooldownMs: 120,
+  },
+  multiKill: {
+    web: [24, 20, 48],
+    cap: { kind: 'notification', type: 'SUCCESS' },
+    cooldownMs: 160,
   },
   explosion: {
     web: [50, 22, 36, 20, 24],
@@ -339,6 +347,28 @@ export function createHapticsEngine(): HapticsEngine {
     clashGrind: () => trigger('clashGrind'),
     projectileDeflect: () => trigger('projectileDeflect'),
     spiritOrbPickup: () => trigger('spiritOrbPickup'),
+    multiKill: (count = 2) => {
+      if (!enabled) return;
+      if (!getCapacitorHaptics() && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        const now = nowMs();
+        const prev = lastTriggeredAt.get('multiKill');
+        if (prev !== undefined && now - prev < 160) return;
+        lastTriggeredAt.set('multiKill', now);
+        try {
+          const pattern =
+            count >= 4
+              ? [30, 18, 36, 18, 48, 20, 72]
+              : count === 3
+                ? [26, 18, 36, 18, 56]
+                : [24, 20, 48];
+          navigator.vibrate(pattern);
+          return;
+        } catch {
+          // ignore
+        }
+      }
+      trigger('multiKill');
+    },
     explosion: () => trigger('explosion'),
     specialTelegraph: () => trigger('specialTelegraph'),
     specialEruption: () => trigger('specialEruption'),
