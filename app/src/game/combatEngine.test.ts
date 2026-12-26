@@ -1942,9 +1942,19 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     expect(storm.armorTier).toBe('shadow_king');
     expect(storm.weaponId).toBe('crossbow');
     expect(storm.lightningUnlocked).toBe(true);
-    expect(storm.maxHits).toBe(15);
+    expect(storm.maxHits).toBe(30);
+    expect(storm.potions.flame_resistance_potion).toBe(4);
 
-    // 2. Boss III shoots piercing lightning bolt
+    // Co-op allyAcer grants +10 bonus hits (40 total) to Shadow Storm
+    const coopStorm = createMatch({
+      mode: 'shadow_storm',
+      profile: profiles.normal,
+      allyAcer: true,
+      rng: makeSeededRng(707),
+    });
+    expect(coopStorm.fighters.find((f) => f.isBoss)?.maxHits).toBe(40);
+
+    // 2. Boss III Phase 1 shoots 2-Bolt Piercing Lightning Volley
     player.x = 0;
     player.z = 8;
     storm.x = 0;
@@ -1954,15 +1964,15 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     storm.bossRingCooldown = 99;
     const boltEvs = stepMatch(match, IDLE_INPUT, 0.016, () => 0.1);
     expect(boltEvs.some((e) => e.type === 'armor_lightning' && e.attackerId === storm.id)).toBe(true);
-    expect(match.projectiles.filter((p) => p.isArmorLightning && p.piercing)).toHaveLength(1);
+    expect(match.projectiles.filter((p) => p.isArmorLightning && p.piercing)).toHaveLength(2);
 
-    // 3. Phase 2 shoots 3-Bolt Lightning Storm Fan!
+    // 3. Phase 2 shoots 5-Bolt Piercing Lightning Storm Fan!
     match.projectiles = [];
     storm.bossPhase = 2;
     storm.attackCooldown = 0;
     const fanEvs = stepMatch(match, IDLE_INPUT, 0.016, () => 0.1);
     expect(fanEvs.some((e) => e.type === 'armor_lightning')).toBe(true);
-    expect(match.projectiles.filter((p) => p.isArmorLightning && p.piercing)).toHaveLength(3);
+    expect(match.projectiles.filter((p) => p.isArmorLightning && p.piercing)).toHaveLength(5);
 
     // 4. Victory awards 10,000 HB + unlockedFireballs: true & persists fireballUnlocked on profile
     const prize = generateVictoryPrize('shadow_storm', profiles.normal, undefined, makeSeededRng(707));

@@ -114,18 +114,25 @@ const HitPipBar: React.FC<{
   compact?: boolean;
 }> = ({ hitsRemaining, maxHits, fillColor, compact = false }) => {
   const pips = Array.from({ length: maxHits }, (_, idx) => idx < hitsRemaining);
-  const gapClass = maxHits >= 15 ? 'gap-[1.5px]' : compact ? 'gap-[2px]' : 'gap-[3px]';
+  const isDense = maxHits >= 25;
+  const gapClass = isDense
+    ? 'gap-[1px]'
+    : maxHits >= 15
+      ? 'gap-[1.5px]'
+      : compact
+        ? 'gap-[2px]'
+        : 'gap-[3px]';
   return (
     <div
-      className={`flex w-full items-center ${gapClass}`}
+      className={`flex w-full items-center overflow-hidden ${gapClass}`}
       aria-label={`${hitsRemaining} of ${maxHits} hits remaining`}
     >
       {pips.map((filled, idx) => (
         <span
           key={idx}
-          className={`flex-1 -skew-x-12 border transition-colors ${
-            compact ? 'h-1.5 sm:h-2' : 'h-2.5 sm:h-3'
-          }`}
+          className={`min-w-0 flex-1 -skew-x-12 transition-colors ${
+            isDense ? '' : 'border '
+          }${compact ? 'h-1.5 sm:h-2' : 'h-2.5 sm:h-3'}`}
           style={{
             backgroundColor: filled ? fillColor : '#261e19',
             borderColor: filled ? 'rgba(244,234,213,0.45)' : 'rgba(217,164,56,0.14)',

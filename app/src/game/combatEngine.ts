@@ -801,36 +801,38 @@ export function createMatch(options: CreateMatchOptions): MatchState {
       }),
     );
   } else if (mode === 'shadow_storm') {
-    fighters.push(
-      createFighter({
-        id: 'boss_shadow_storm',
-        isPlayer: false,
-        isBoss: true,
-        teamId: 'shadow_storm_team',
-        displayName: 'Crossbow',
-        weaponId: 'crossbow',
-        weaponTier: 'shadow_king',
-        armorTier: 'shadow_king',
-        lightningUnlocked: true,
-        specialAbility: 'gold_shot',
-        positionRank: 'god',
-        x: 0,
-        z: -11,
-        facingAngle: 0,
-        potions: {
-          flame_resistance_potion: 2,
-          water_bottle: 2,
-          gold_resistance_potion: 2,
-        },
-      }),
-    );
+    const stormBoss = createFighter({
+      id: 'boss_shadow_storm',
+      isPlayer: false,
+      isBoss: true,
+      teamId: 'shadow_storm_team',
+      displayName: 'Crossbow',
+      weaponId: 'crossbow',
+      weaponTier: 'shadow_king',
+      armorTier: 'shadow_king',
+      lightningUnlocked: true,
+      specialAbility: 'gold_shot',
+      positionRank: 'god',
+      x: 0,
+      z: -11,
+      facingAngle: 0,
+      potions: {
+        flame_resistance_potion: 4,
+        water_bottle: 4,
+        gold_resistance_potion: 4,
+      },
+    });
+    // Double Boss III HP: 30 hits baseline!
+    stormBoss.maxHits = 30;
+    stormBoss.hitsRemaining = 30;
+    fighters.push(stormBoss);
   }
 
   // Co-op balance: when Acer (20 HP Creator) fights alongside the player, reinforce rivals so the player contributes meaningfully.
   if (allyAcer) {
     for (const f of fighters) {
       if (f.teamId !== PLAYER_TEAM_ID) {
-        const bonusHits = f.isBoss ? 5 : 3;
+        const bonusHits = f.id === 'boss_shadow_storm' ? 10 : f.isBoss ? 5 : 3;
         f.maxHits += bonusHits;
         f.hitsRemaining += bonusHits;
       }
@@ -1640,7 +1642,14 @@ function executeAttack(
   const weapon = WEAPONS[attacker.weaponId];
   const tierScale = TIERS[attacker.weaponTier].cooldownScale;
   const allyTempoScale = attacker.isAllyAcer ? 1.35 : 1.0;
-  const bossRageScale = attacker.bossPhase === 2 ? 0.78 : 1.0;
+  const bossRageScale =
+    attacker.id === 'boss_shadow_storm'
+      ? attacker.bossPhase === 2
+        ? 0.52
+        : 0.65
+      : attacker.bossPhase === 2
+        ? 0.78
+        : 1.0;
 
   // Determine contextual AttackKind & 3-hit rhythmic combo progression
   let attackKind: AttackKind = 'combo_1';
@@ -2322,7 +2331,9 @@ export function triggerSpecialAbility(
     })
     .map((f) => f.id);
 
-  caster.specialCooldown = spec.cooldown * tierScale * (caster.bossPhase === 2 ? 0.78 : 1.0);
+  const stormSpecialScale = caster.id === 'boss_shadow_storm' ? 0.68 : 1.0;
+  caster.specialCooldown =
+    spec.cooldown * tierScale * stormSpecialScale * (caster.bossPhase === 2 ? 0.78 : 1.0);
   setFighterAction(caster, 'casting_special', 0.55);
 
   const telegraphDuration = caster.zenOverdrive
@@ -2393,7 +2404,8 @@ function updateAiFighter(
       if (cast.resolved || cast.teamId === ai.teamId) continue;
       const dist = Math.hypot(ai.x - cast.targetX, ai.z - cast.targetZ);
       if (dist <= cast.radius + 1.0 && cast.elapsed > cast.telegraphDuration * 0.45) {
-        const reactChance = ai.isBoss || ai.isAllyAcer ? 0.55 : 0.25;
+        const reactChance =
+          ai.id === 'boss_shadow_storm' ? 0.78 : ai.isBoss || ai.isAllyAcer ? 0.55 : 0.25;
         if (rng() < reactChance * dt * 4) {
           triggerDrinkPotion(ai, cast.counterPotion, events);
           break;
@@ -2416,7 +2428,16 @@ function updateAiFighter(
   const dist = Math.hypot(dx, dz) || 0.001;
   ai.facingAngle = Math.atan2(dx, dz);
 
-  const aiIq = getAiDefensiveIq(ai.armorTier, state.mode, state.tournamentRound);
+  const baseIq = getAiDefensiveIq(ai.armorTier, state.mode, state.tournamentRound);
+  const aiIq: AiDefensiveIq =
+    ai.id === 'boss_shadow_storm'
+      ? {
+          guardChance: Math.min(0.75, baseIq.guardChance + 0.2),
+          parryRatio: Math.min(0.95, baseIq.parryRatio + 0.12),
+          dodgeChance: Math.min(0.88, baseIq.dodgeChance + 0.15),
+          heavyChance: Math.min(0.48, baseIq.heavyChance + 0.08),
+        }
+      : baseIq;
 
   // Smart Anti-Spam AI: detect incoming enemy projectiles heading straight at this AI!
   for (const proj of state.projectiles) {
@@ -2631,9 +2652,10 @@ function updateAiFighter(
     }
   }
 
-  // Shadow King Phase 2: Expanding Shadow Shockwave Ring (players cleanly Dash through with i-frames!)
+  // Shadow King / Warlord / Storm Phase 2: Expanding Shadow Shockwave Ring (players cleanly Dash through with i-frames!)
   if (ai.isBoss && ai.bossPhase === 2 && (ai.bossRingCooldown ?? 0) <= 0 && dist <= 13.5) {
-    ai.bossRingCooldown = BOSS_RING_COOLDOWN;
+    const isShadowStorm = ai.id === 'boss_shadow_storm';
+    ai.bossRingCooldown = isShadowStorm ? 5.0 : BOSS_RING_COOLDOWN;
     setFighterAction(ai, 'casting_special', 0.45);
     const ring: ActiveBossRing = {
       id: nextUid('ring'),
@@ -2643,7 +2665,7 @@ function updateAiFighter(
       z: ai.z,
       radius: 1.2,
       maxRadius: BOSS_RING_MAX_RADIUS,
-      speed: BOSS_RING_SPEED,
+      speed: isShadowStorm ? 13.5 : BOSS_RING_SPEED,
       hitFighterIds: [],
     };
     state.bossRings.push(ring);
@@ -2678,15 +2700,16 @@ function updateAiFighter(
     return;
   }
 
-  // Boss III (Shadow Storm): Kites with Shadow Crossbow bolts & Piercing Lightning Bolts (3-Bolt Lightning Storm Fan in Phase 2!)
+  // Boss III (Shadow Storm): 2x Combat Pressure — 2-Bolt Piercing Lightning Volley in Phase 1, 5-Bolt Storm Fan in Phase 2!
   if (ai.id === 'boss_shadow_storm' && ai.attackCooldown <= 0 && dist <= 20) {
-    const shootLightning = ai.bossPhase === 2 ? rng() < 0.62 : rng() < 0.48;
+    const shootLightning = ai.bossPhase === 2 ? rng() < 0.72 : rng() < 0.56;
     if (shootLightning) {
-      ai.attackCooldown = ai.bossPhase === 2 ? 0.88 : 1.1;
+      ai.attackCooldown = ai.bossPhase === 2 ? 0.52 : 0.65;
       setFighterAction(ai, 'attack', 0.34);
-      const fanIndices = ai.bossPhase === 2 ? [-1, 0, 1] : [0];
-      for (const idx of fanIndices) {
-        const ang = ai.facingAngle + idx * 0.22;
+      const fanOffsets = ai.bossPhase === 2 ? [-2, -1, 0, 1, 2] : [-0.5, 0.5];
+      const spread = ai.bossPhase === 2 ? 0.14 : 0.16;
+      for (const offset of fanOffsets) {
+        const ang = ai.facingAngle + offset * spread;
         state.projectiles.push({
           id: nextUid('sbolt'),
           ownerId: ai.id,
