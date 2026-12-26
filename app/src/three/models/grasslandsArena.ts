@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { createToonGradientMap } from '../materialFactory';
+import { createTsushimaGrassMaterial, updateTsushimaGrassUniforms } from '../shaders/aaaShaders';
 
 export const ARENA_COMBAT_RADIUS = 24;
 export const ARENA_TERRAIN_RADIUS = 90;
@@ -17,7 +19,7 @@ export interface GrasslandsArena {
   wildflowers: THREE.InstancedMesh;
   motes: THREE.InstancedMesh;
   setAtmosphere: (mode: ArenaAtmosphere) => void;
-  /** 4-slot radial blast wave impulse bending nearby grass tufts, wildflowers & sakura petals (0 extra draw calls) */
+  /** 4-slot radial blast wave impulse bending nearby pampas grass, wildflowers & maple/sakura petals */
   addBlastImpulse: (x: number, z: number, radius?: number, strength?: number) => void;
   update: (elapsedSeconds: number, dt?: number) => void;
   setWireframe: (enabled: boolean) => void;
@@ -33,10 +35,11 @@ function makeRng(seed: number): () => number {
 }
 
 /**
- * Generates a 100% seamless tileable sunlit meadow grass texture by wrapping
- * every patch, grass blade stroke, and wildflower across all 9 toroidal tile offsets.
+ * Generates a 100% seamless tileable painterly Ukiyo-e woodblock meadow texture:
+ * warm sage-verdigris, golden-ochre dry patches, subtle washi rice-paper fibers,
+ * swirling hand-inked wind brushstrokes, and scattered crimson maple leaf flecks.
  */
-function createSeamlessGrassTexture(size = 512): THREE.CanvasTexture | null {
+function createWoodblockMeadowTexture(size = 512): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -44,20 +47,22 @@ function createSeamlessGrassTexture(size = 512): THREE.CanvasTexture | null {
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  const rand = makeRng(202604);
+  const rand = makeRng(202608);
 
-  ctx.fillStyle = '#4c8f38';
+  // Warm painterly Ukiyo-e sage-ochre base (ZERO plastic mint-lime!)
+  ctx.fillStyle = '#6f7f4c';
   ctx.fillRect(0, 0, size, size);
 
   const offsets = [-size, 0, size];
 
-  // Seamless mottled meadow patches
-  for (let i = 0; i < 180; i++) {
+  // Mottled woodblock sage, golden-ochre, and deep moss ink washes
+  const patchColors = ['#8a9252', '#586940', '#b59d59', '#7d8a50', '#4a5a38'];
+  for (let i = 0; i < 210; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const r = 14 + rand() * 34;
-    ctx.fillStyle = i % 3 === 0 ? '#5fa843' : i % 3 === 1 ? '#3b782b' : '#6cb848';
-    ctx.globalAlpha = 0.13 + rand() * 0.14;
+    const r = 16 + rand() * 44;
+    ctx.fillStyle = patchColors[i % patchColors.length];
+    ctx.globalAlpha = 0.14 + rand() * 0.16;
     for (const ox of offsets) {
       for (const oy of offsets) {
         if (x + ox + r < 0 || x + ox - r > size || y + oy + r < 0 || y + oy - r > size) continue;
@@ -68,42 +73,52 @@ function createSeamlessGrassTexture(size = 512): THREE.CanvasTexture | null {
     }
   }
 
-  // Seamless grass strokes
-  for (let i = 0; i < 2800; i++) {
+  // Washi rice-paper horizontal & diagonal fibers
+  ctx.fillStyle = '#f2e6c9';
+  for (let i = 0; i < 650; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const len = 3 + rand() * 7;
-    const lean = (rand() - 0.5) * 4;
-    ctx.strokeStyle = i % 4 === 0 ? '#7acc52' : i % 4 === 1 ? '#2e6322' : '#559c3c';
-    ctx.globalAlpha = 0.24 + rand() * 0.34;
-    ctx.lineWidth = 1.2;
+    const len = 8 + rand() * 24;
+    ctx.globalAlpha = 0.04 + rand() * 0.06;
+    ctx.fillRect(x, y, len, 1.2);
+  }
+
+  // Hand-inked Ukiyo-e sweeping wind-grass brushstrokes
+  for (let i = 0; i < 2400; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const len = 5 + rand() * 11;
+    const lean = 3 + rand() * 6; // Prevailing wind sweep
+    ctx.strokeStyle = i % 7 === 0 ? '#2b3322' : i % 3 === 0 ? '#c4b16e' : '#4a5c36';
+    ctx.globalAlpha = i % 7 === 0 ? 0.22 : 0.28 + rand() * 0.28;
+    ctx.lineWidth = i % 7 === 0 ? 1.5 : 1.1;
     for (const ox of offsets) {
       for (const oy of offsets) {
         const sx = x + ox;
         const sy = y + oy;
-        if (sx < -10 || sx > size + 10 || sy < -10 || sy > size + 10) continue;
+        if (sx < -14 || sx > size + 14 || sy < -14 || sy > size + 14) continue;
         ctx.beginPath();
         ctx.moveTo(sx, sy);
-        ctx.lineTo(sx + lean, sy - len);
+        ctx.quadraticCurveTo(sx + lean * 0.5, sy - len * 0.6, sx + lean, sy - len);
         ctx.stroke();
       }
     }
   }
 
-  // Seamless wildflowers & clover flecks
-  for (let i = 0; i < 150; i++) {
+  // Scattered fallen vermilion Japanese maple leaves & ivory pampas flecks
+  for (let i = 0; i < 120; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    ctx.fillStyle = i % 5 === 0 ? '#fff2a6' : '#a8e879';
-    ctx.globalAlpha = 0.45;
-    ctx.fillRect(x, y, 2.4, 2.4);
+    ctx.fillStyle = i % 3 === 0 ? '#c42e1d' : i % 3 === 1 ? '#e06b2b' : '#ebe0b8';
+    ctx.globalAlpha = 0.52;
+    ctx.fillRect(x, y, 3.2, 2.2);
   }
 
   ctx.globalAlpha = 1;
   const texture = new THREE.CanvasTexture(canvas);
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(16, 16);
+  texture.repeat.set(14, 14);
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
 }
@@ -132,12 +147,12 @@ function createWoodLacquerTextures(
   for (let i = 0; i < 240; i++) {
     const x = rand() * size;
     const w = 1 + rand() * 3.5;
-    cCtx.fillStyle = grainHex;
-    cCtx.globalAlpha = 0.08 + rand() * 0.16;
+    cCtx.fillStyle = i % 6 === 0 ? '#140e0c' : grainHex;
+    cCtx.globalAlpha = 0.1 + rand() * 0.18;
     cCtx.fillRect(x, 0, w, size);
 
     bCtx.fillStyle = i % 2 === 0 ? '#9e9e9e' : '#606060';
-    bCtx.globalAlpha = 0.22;
+    bCtx.globalAlpha = 0.24;
     bCtx.fillRect(x, 0, w, size);
   }
   cCtx.globalAlpha = bCtx.globalAlpha = 1;
@@ -165,22 +180,21 @@ function createWeatheredStoneTextures(
   if (!cCtx || !bCtx) return null;
 
   const rand = makeRng(seed);
-  cCtx.fillStyle = '#848781';
+  cCtx.fillStyle = '#7b7c72';
   cCtx.fillRect(0, 0, size, size);
   bCtx.fillStyle = '#808080';
   bCtx.fillRect(0, 0, size, size);
 
-  // Granite speckles & subtle moss tint
   for (let i = 0; i < 1600; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const r = 1 + rand() * 3.5;
-    cCtx.fillStyle = i % 11 === 0 ? '#5b754c' : i % 2 === 0 ? '#60635e' : '#a8aba4';
-    cCtx.globalAlpha = 0.15 + rand() * 0.22;
+    const r = 1 + rand() * 3.8;
+    cCtx.fillStyle = i % 9 === 0 ? '#4e633b' : i % 2 === 0 ? '#4a4c45' : '#a8a698';
+    cCtx.globalAlpha = 0.16 + rand() * 0.24;
     cCtx.fillRect(x, y, r, r);
 
-    bCtx.fillStyle = i % 2 === 0 ? '#484848' : '#b8b8b8';
-    bCtx.globalAlpha = 0.25;
+    bCtx.fillStyle = i % 2 === 0 ? '#444444' : '#bcbcbc';
+    bCtx.globalAlpha = 0.26;
     bCtx.fillRect(x, y, r, r);
   }
   cCtx.globalAlpha = bCtx.globalAlpha = 1;
@@ -208,47 +222,63 @@ function createSkyDomeTexture(
 
   const grad = ctx.createLinearGradient(0, 0, 0, height);
   if (mode === 'shadow_king') {
-    // Moody crimson-violet dusk sky for Shadow King boss fights
-    grad.addColorStop(0.0, '#12081c');
-    grad.addColorStop(0.3, '#2e102c');
-    grad.addColorStop(0.5, '#7a1c2e');
-    grad.addColorStop(0.58, '#c93828');
-    grad.addColorStop(0.75, '#3b1e24');
-    grad.addColorStop(1.0, '#1c0f14');
+    // Kurosawa Ink & Blood Eclipse sky
+    grad.addColorStop(0.0, '#0d0910');
+    grad.addColorStop(0.28, '#260d18');
+    grad.addColorStop(0.48, '#6e1620');
+    grad.addColorStop(0.58, '#bd2a1e');
+    grad.addColorStop(0.74, '#36191a');
+    grad.addColorStop(1.0, '#140c0e');
   } else if (mode === 'sunset') {
-    // Warm golden-hour amber-coral sky for Free for All
-    grad.addColorStop(0.0, '#3c2b70');
-    grad.addColorStop(0.28, '#9c4362');
-    grad.addColorStop(0.48, '#e87a48');
-    grad.addColorStop(0.58, '#ffd07b');
-    grad.addColorStop(0.75, '#7a5338');
-    grad.addColorStop(1.0, '#3e2d22');
+    // Vermilion Ukiyo-e Sunset (Hokusai red-ochre horizon)
+    grad.addColorStop(0.0, '#2a2248');
+    grad.addColorStop(0.26, '#7a334a');
+    grad.addColorStop(0.46, '#d9582e');
+    grad.addColorStop(0.58, '#f5c06b');
+    grad.addColorStop(0.75, '#735036');
+    grad.addColorStop(1.0, '#36271c');
   } else if (mode === 'twilight') {
-    // Deep indigo-violet tournament twilight sky with silver-blue horizon mist
-    grad.addColorStop(0.0, '#0c1230');
-    grad.addColorStop(0.3, '#1d295c');
-    grad.addColorStop(0.5, '#4a3b7a');
-    grad.addColorStop(0.58, '#87649c');
-    grad.addColorStop(0.75, '#2b314d');
-    grad.addColorStop(1.0, '#14182b');
+    // Indigo Hiroshige Woodblock Dusk
+    grad.addColorStop(0.0, '#0d1430');
+    grad.addColorStop(0.28, '#1e2e5c');
+    grad.addColorStop(0.48, '#465480');
+    grad.addColorStop(0.58, '#c29e8a');
+    grad.addColorStop(0.75, '#2b3248');
+    grad.addColorStop(1.0, '#141926');
   } else {
-    grad.addColorStop(0.0, '#1f64b5');
-    grad.addColorStop(0.32, '#4ea3e0');
-    grad.addColorStop(0.5, '#bce3f5');
-    grad.addColorStop(0.58, '#ffe9b8');
-    grad.addColorStop(0.75, '#6b9459');
-    grad.addColorStop(1.0, '#3e6132');
+    // Warm Ochre-Sage Woodblock Day (aged washi ivory mist + Prussian woodblock blue zenith!)
+    grad.addColorStop(0.0, '#28527a');
+    grad.addColorStop(0.28, '#5a8ba3');
+    grad.addColorStop(0.48, '#dfd7be');
+    grad.addColorStop(0.58, '#f5d99e');
+    grad.addColorStop(0.75, '#6e7a4e');
+    grad.addColorStop(1.0, '#3d4a2d');
   }
 
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, width, height);
+
+  // Subtle horizontal woodblock print wood-grain / cloud-band streaks
+  ctx.fillStyle = mode === 'shadow_king' ? '#000000' : '#fff4d6';
+  for (let y = 24; y < height * 0.6; y += 14) {
+    ctx.globalAlpha = 0.045;
+    ctx.fillRect(0, y, width, 3);
+  }
+  ctx.globalAlpha = 1;
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
 }
 
-function createSunGlowTexture(size = 128): THREE.CanvasTexture | null {
+/**
+ * Oversized stylized woodblock celestial disc (vermilion-gold sun, silver moon, or blood-eclipse ring)
+ * sliced by horizontal sumi-ink cloud bands!
+ */
+function createWoodblockSunTexture(
+  variant: 'sun' | 'moon' | 'eclipse' = 'sun',
+  size = 256
+): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -257,52 +287,114 @@ function createSunGlowTexture(size = 128): THREE.CanvasTexture | null {
   if (!ctx) return null;
 
   const half = size * 0.5;
-  const grad = ctx.createRadialGradient(half, half, 2, half, half, half);
-  grad.addColorStop(0.0, 'rgba(255, 255, 240, 1.0)');
-  grad.addColorStop(0.28, 'rgba(255, 240, 175, 0.92)');
-  grad.addColorStop(0.62, 'rgba(255, 200, 105, 0.35)');
-  grad.addColorStop(1.0, 'rgba(255, 190, 90, 0.0)');
+  ctx.clearRect(0, 0, size, size);
 
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, size, size);
+  if (variant === 'eclipse') {
+    // Blazing Kurosawa blood-crimson eclipse corona + obsidian black moon core!
+    const halo = ctx.createRadialGradient(half, half, half * 0.44, half, half, half);
+    halo.addColorStop(0.0, 'rgba(255, 42, 42, 0.95)');
+    halo.addColorStop(0.45, 'rgba(196, 22, 32, 0.52)');
+    halo.addColorStop(1.0, 'rgba(140, 10, 20, 0.0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, size, size);
+
+    // Bright crimson-gold ring rim
+    ctx.fillStyle = '#ff3838';
+    ctx.beginPath();
+    ctx.arc(half, half, half * 0.56, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Pitch-black eclipse core
+    ctx.fillStyle = '#12080c';
+    ctx.beginPath();
+    ctx.arc(half, half, half * 0.45, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (variant === 'moon') {
+    const halo = ctx.createRadialGradient(half, half, half * 0.42, half, half, half);
+    halo.addColorStop(0.0, 'rgba(220, 234, 255, 0.65)');
+    halo.addColorStop(0.6, 'rgba(130, 165, 225, 0.2)');
+    halo.addColorStop(1.0, 'rgba(130, 165, 225, 0.0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, size, size);
+
+    const discGrad = ctx.createLinearGradient(0, half * 0.35, 0, half * 1.65);
+    discGrad.addColorStop(0.0, '#ffffff');
+    discGrad.addColorStop(0.6, '#e2ebf8');
+    discGrad.addColorStop(1.0, '#b5c8e6');
+    ctx.fillStyle = discGrad;
+    ctx.beginPath();
+    ctx.arc(half, half, half * 0.54, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // Classic Ukiyo-e vermilion-and-gold woodblock rising sun
+    const halo = ctx.createRadialGradient(half, half, half * 0.42, half, half, half);
+    halo.addColorStop(0.0, 'rgba(255, 224, 130, 0.65)');
+    halo.addColorStop(0.6, 'rgba(225, 92, 44, 0.24)');
+    halo.addColorStop(1.0, 'rgba(225, 92, 44, 0.0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, size, size);
+
+    const discGrad = ctx.createLinearGradient(0, half * 0.35, 0, half * 1.65);
+    discGrad.addColorStop(0.0, '#fff3c4');
+    discGrad.addColorStop(0.48, '#f09430');
+    discGrad.addColorStop(1.0, '#cc2a18');
+    ctx.fillStyle = discGrad;
+    ctx.beginPath();
+    ctx.arc(half, half, half * 0.56, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Horizontal Ukiyo-e sumi-ink cloud bands slicing cleanly across the celestial disc!
+  ctx.fillStyle = variant === 'moon' ? 'rgba(24, 34, 66, 0.68)' : 'rgba(22, 16, 18, 0.68)';
+  const bands: Array<[number, number, number, number]> = [
+    [size * 0.1, size * 0.55, size * 0.78, size * 0.038],
+    [size * 0.22, size * 0.64, size * 0.68, size * 0.048],
+    [size * 0.06, size * 0.74, size * 0.86, size * 0.032],
+  ];
+  for (const [bx, by, bw, bh] of bands) {
+    ctx.beginPath();
+    ctx.roundRect(bx, by, bw, bh, bh * 0.5);
+    ctx.fill();
+  }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
-function createGrassTuftGeometry(): THREE.BufferGeometry {
-  // 6 lush, lower, gently arching 2-segment meadow grass blades per tuft
+/**
+ * Wild uneven sage & golden-plumed Japanese pampas grass (Susuki) cluster!
+ */
+function createPampasGrassGeometry(): THREE.BufferGeometry {
   const positions: number[] = [];
   const colors: number[] = [];
-  const baseColor = new THREE.Color(0x2d6423);
-  const midColor = new THREE.Color(0x4b9134);
-  const tipColor = new THREE.Color(0x88cc4e);
+  const baseColor = new THREE.Color(0x3b4d2b); // Deep sage-olive base
+  const midColor = new THREE.Color(0x888d54);  // Dry golden-sage reed
+  const tipColor = new THREE.Color(0xebe0b5);  // Sunlit silver-gold Susuki plume
 
   const bladeCount = 6;
   for (let b = 0; b < bladeCount; b++) {
-    const a = (b / bladeCount) * Math.PI * 2 + (b % 2) * 0.25;
+    const a = (b / bladeCount) * Math.PI * 2 + (b % 2) * 0.32;
     const cos = Math.cos(a);
     const sin = Math.sin(a);
-    // Perpendicular tangent for blade width
     const tx = -sin;
     const tz = cos;
-    const baseOffset = 0.045 + (b % 3) * 0.02;
-    const halfW = 0.036;
-    const midW = 0.022;
-    const hMid = 0.14 + (b % 3) * 0.025;
-    const hTip = 0.26 + (b % 3) * 0.045;
-    const archMid = 0.065;
-    const archTip = 0.165;
+    const baseOffset = 0.04 + (b % 3) * 0.022;
+    const halfW = 0.034;
+    const midW = 0.024;
+    const hMid = 0.22 + (b % 3) * 0.05;
+    const hTip = 0.42 + (b % 3) * 0.1;
+    // Dramatic wind-swept reed arch
+    const archMid = 0.085;
+    const archTip = 0.26;
 
     const bx = cos * baseOffset;
     const bz = sin * baseOffset;
-    const mx = cos * (baseOffset + archMid);
+    const mx = cos * (baseOffset + archMid) + 0.05;
     const mz = sin * (baseOffset + archMid);
-    const ex = cos * (baseOffset + archTip);
+    const ex = cos * (baseOffset + archTip) + 0.14;
     const ez = sin * (baseOffset + archTip);
 
-    // Lower quad (2 triangles)
     positions.push(
       bx - tx * halfW, 0, bz - tz * halfW,
       bx + tx * halfW, 0, bz + tz * halfW,
@@ -322,7 +414,6 @@ function createGrassTuftGeometry(): THREE.BufferGeometry {
       midColor.r, midColor.g, midColor.b
     );
 
-    // Upper tapered tip triangle
     positions.push(
       mx - tx * midW, hMid, mz - tz * midW,
       mx + tx * midW, hMid, mz + tz * midW,
@@ -354,7 +445,6 @@ function createCloudShadowTexture(size = 256): THREE.CanvasTexture | null {
   const rand = makeRng(99401);
   const offsets = [-size, 0, size];
 
-  // Seamless toroidal soft cloud shadow dappling
   for (let i = 0; i < 22; i++) {
     const cx = rand() * size;
     const cy = rand() * size;
@@ -385,7 +475,6 @@ function createCloudShadowTexture(size = 256): THREE.CanvasTexture | null {
 }
 
 function createWildflowerClusterGeometry(): THREE.BufferGeometry {
-  // Low-poly 3-blossom meadow wildflower cluster (single draw call via InstancedMesh!)
   const positions: number[] = [];
   const stems: Array<[number, number, number]> = [
     [0, 0.24, 0],
@@ -393,23 +482,12 @@ function createWildflowerClusterGeometry(): THREE.BufferGeometry {
     [-0.08, 0.21, -0.05],
   ];
   for (const [bx, bh, bz] of stems) {
-    const r = 0.065;
+    const r = 0.07;
     positions.push(
-      bx, bh - 0.015, bz,
-      bx + r, bh + 0.015, bz,
-      bx, bh + 0.015, bz + r,
-
-      bx, bh - 0.015, bz,
-      bx, bh + 0.015, bz + r,
-      bx - r, bh + 0.015, bz,
-
-      bx, bh - 0.015, bz,
-      bx - r, bh + 0.015, bz,
-      bx, bh + 0.015, bz - r,
-
-      bx, bh - 0.015, bz,
-      bx, bh + 0.015, bz - r,
-      bx + r, bh + 0.015, bz
+      bx, bh - 0.015, bz, bx + r, bh + 0.015, bz, bx, bh + 0.015, bz + r,
+      bx, bh - 0.015, bz, bx, bh + 0.015, bz + r, bx - r, bh + 0.015, bz,
+      bx, bh - 0.015, bz, bx - r, bh + 0.015, bz, bx, bh + 0.015, bz - r,
+      bx, bh - 0.015, bz, bx, bh + 0.015, bz - r, bx + r, bh + 0.015, bz
     );
   }
   const geo = new THREE.BufferGeometry();
@@ -418,13 +496,13 @@ function createWildflowerClusterGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
-function createSakuraPetalGeometry(): THREE.BufferGeometry {
-  // Soft diamond-tapered cherry blossom petal (replaces rectangular confetti strips)
+function createMapleLeafMoteGeometry(): THREE.BufferGeometry {
+  // Stylized diamond-maple leaf / sakura petal geometry
   const positions = new Float32Array([
-    0, 0, -0.05,       // base stem
-    0.038, 0.006, 0,   // right lobe
-    0, 0.002, 0.055,   // soft tip
-    -0.038, 0.006, 0,  // left lobe
+    0, 0, -0.055,
+    0.048, 0.008, -0.01,
+    0, 0.004, 0.065,
+    -0.048, 0.008, -0.01,
   ]);
   const indices = [0, 1, 2, 0, 2, 3];
   const geo = new THREE.BufferGeometry();
@@ -435,7 +513,7 @@ function createSakuraPetalGeometry(): THREE.BufferGeometry {
 }
 
 /**
- * Multi-ridged vertex-colored mountain cluster geometry (forest base -> blue haze -> warm sunlit ridge).
+ * Stepped Ukiyo-e ink-wash mountain ridge geometry (deep sumi-indigo base -> misty jade -> pale washi peak).
  */
 function createMountainRidgeGeometry(seed: number): THREE.BufferGeometry {
   const rand = makeRng(seed);
@@ -443,22 +521,21 @@ function createMountainRidgeGeometry(seed: number): THREE.BufferGeometry {
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const colors = new Float32Array(pos.count * 3);
 
-  const baseCol = new THREE.Color(0x3f6948); // Forest sage base
-  const midCol = new THREE.Color(0x52798a); // Misty blue-jade slopes
-  const peakCol = new THREE.Color(0xc8d4db); // Warm sunlit hazy ridge
+  const baseCol = new THREE.Color(0x28363b); // Deep sumi-indigo base
+  const midCol = new THREE.Color(0x4b636b);  // Ink-wash blue-jade
+  const peakCol = new THREE.Color(0xd9ceb8); // Warm washi parchment peak
   const tmpCol = new THREE.Color();
 
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
-    const y = pos.getY(i); // -0.5 .. +0.5
+    const y = pos.getY(i);
     const z = pos.getZ(i);
     const hNorm = Math.max(0, Math.min(1, y + 0.5));
 
-    // Organic craggy ridge displacement (keep base anchored cleanly)
-    const crag = (1 - Math.abs(hNorm - 0.5) * 1.4) * 0.22;
+    const crag = (1 - Math.abs(hNorm - 0.5) * 1.4) * 0.25;
     const nx = x * (1 + (rand() - 0.5) * crag);
     const nz = z * (1 + (rand() - 0.5) * crag);
-    const ny = y + (hNorm > 0.15 && hNorm < 0.95 ? (rand() - 0.5) * 0.08 : 0);
+    const ny = y + (hNorm > 0.15 && hNorm < 0.95 ? (rand() - 0.5) * 0.09 : 0);
     pos.setXYZ(i, nx, ny, nz);
 
     if (hNorm < 0.45) {
@@ -476,14 +553,16 @@ function createMountainRidgeGeometry(seed: number): THREE.BufferGeometry {
   return geo;
 }
 
-function buildToriiGate(
+function buildWeatheredToriiGate(
   geometries: THREE.BufferGeometry[],
   crimsonMat: THREE.Material,
   darkWoodMat: THREE.Material,
   stoneMat: THREE.Material,
   goldMat: THREE.Material,
   ropeMat: THREE.Material,
-  paperMat: THREE.Material
+  paperMat: THREE.Material,
+  ofudaRedMat: THREE.Material,
+  rand: () => number
 ): THREE.Group {
   const gate = new THREE.Group();
   const track = <T extends THREE.BufferGeometry>(g: T): T => {
@@ -492,35 +571,30 @@ function buildToriiGate(
   };
 
   for (const side of [-1, 1]) {
-    // Stone plinth (Kamebara) + collar
     const plinth = new THREE.Mesh(track(new THREE.CylinderGeometry(0.46, 0.58, 0.65, 10)), stoneMat);
     plinth.position.set(side * 2.55, 0.325, 0);
     gate.add(plinth);
 
-    // Pillar cleanly capped at y = 6.20 right beneath the Shimaki lintel
-    const pillar = new THREE.Mesh(track(new THREE.CylinderGeometry(0.28, 0.34, 5.9, 10)), crimsonMat);
+    const pillar = new THREE.Mesh(track(new THREE.CylinderGeometry(0.28, 0.35, 5.9, 10)), crimsonMat);
     pillar.position.set(side * 2.55, 3.25, 0);
-    pillar.rotation.z = side * 0.03;
+    pillar.rotation.z = side * 0.032 + (rand() - 0.5) * 0.015;
     gate.add(pillar);
 
-    // Kusabi decorative black wedges locking the Nuki tie-beam
     const wedge = new THREE.Mesh(track(new THREE.BoxGeometry(0.24, 0.65, 0.46)), darkWoodMat);
     wedge.position.set(side * 2.52, 5.15, 0);
     gate.add(wedge);
   }
 
-  // Lower tie-beam (Nuki)
   const nuki = new THREE.Mesh(track(new THREE.BoxGeometry(7.0, 0.42, 0.34)), crimsonMat);
   nuki.position.set(0, 5.15, 0);
   gate.add(nuki);
 
-  // Curved Shimaki & upturned Kasagi lintel authored centered at y = 0 so scale.y does not shift height!
   const kasagiCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-4.75, 0.46, 0),
-    new THREE.Vector3(-2.8, 0.08, 0),
+    new THREE.Vector3(-4.85, 0.52, 0),
+    new THREE.Vector3(-2.8, 0.09, 0),
     new THREE.Vector3(0, 0, 0),
-    new THREE.Vector3(2.8, 0.08, 0),
-    new THREE.Vector3(4.75, 0.46, 0),
+    new THREE.Vector3(2.8, 0.09, 0),
+    new THREE.Vector3(4.85, 0.52, 0),
   ]);
   const kasagiArch = new THREE.Mesh(
     track(new THREE.TubeGeometry(kasagiCurve, 22, 0.28, 6, false)),
@@ -538,7 +612,6 @@ function buildToriiGate(
   shimakiArch.position.y = 6.24;
   gate.add(shimakiArch);
 
-  // Central plaque (Gakuzuka) nestled cleanly between Nuki (5.15) and Shimaki (6.24)
   const plaque = new THREE.Mesh(track(new THREE.BoxGeometry(0.76, 0.88, 0.26)), darkWoodMat);
   plaque.position.set(0, 5.7, 0);
   gate.add(plaque);
@@ -547,26 +620,35 @@ function buildToriiGate(
   plaqueTrim.position.set(0, 5.7, 0);
   gate.add(plaqueTrim);
 
-  // Sacred Shimenawa rope hanging under Nuki + 3 white Shide paper talismans
+  // Frayed sacred Shimenawa rope + fluttering asymmetric Ofuda paper talismans!
   const ropeCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(-2.35, 4.95, 0.16),
-    new THREE.Vector3(-1.1, 4.62, 0.18),
-    new THREE.Vector3(0, 4.52, 0.18),
-    new THREE.Vector3(1.1, 4.62, 0.18),
+    new THREE.Vector3(-1.1, 4.58, 0.18),
+    new THREE.Vector3(0, 4.46, 0.18),
+    new THREE.Vector3(1.1, 4.58, 0.18),
     new THREE.Vector3(2.35, 4.95, 0.16),
   ]);
   const shimenawa = new THREE.Mesh(
-    track(new THREE.TubeGeometry(ropeCurve, 14, 0.085, 6, false)),
+    track(new THREE.TubeGeometry(ropeCurve, 14, 0.09, 6, false)),
     ropeMat
   );
   gate.add(shimenawa);
 
-  for (const sx of [-1.0, 0, 1.0]) {
-    const shide = new THREE.Mesh(track(new THREE.BoxGeometry(0.16, 0.44, 0.03)), paperMat);
-    shide.position.set(sx, 4.26 + Math.abs(sx) * 0.08, 0.18);
-    shide.rotation.z = sx * 0.12;
+  for (let t = 0; t < 5; t++) {
+    const sx = -1.5 + t * 0.75;
+    const shide = new THREE.Mesh(
+      track(new THREE.BoxGeometry(0.15, 0.48 + (t % 2) * 0.14, 0.025)),
+      t === 2 ? ofudaRedMat : paperMat
+    );
+    shide.position.set(sx, 4.22 + Math.abs(sx) * 0.09, 0.19);
+    shide.rotation.z = 0.18 + (rand() - 0.5) * 0.26; // Wind-flutter tilt!
+    shide.rotation.x = 0.12 + rand() * 0.14;
     gate.add(shide);
   }
+
+  // Subtle aged woodblock entropy tilt (±2.5°)
+  gate.rotation.z = (rand() - 0.5) * 0.075;
+  gate.rotation.x = (rand() - 0.5) * 0.04;
 
   gate.traverse((obj) => {
     if (obj instanceof THREE.Mesh) {
@@ -581,7 +663,8 @@ function buildToriiGate(
 function buildStoneLantern(
   geometries: THREE.BufferGeometry[],
   stoneMat: THREE.Material,
-  glowMat: THREE.Material
+  glowMat: THREE.Material,
+  rand: () => number
 ): THREE.Group {
   const lantern = new THREE.Group();
   const track = <T extends THREE.BufferGeometry>(g: T): T => {
@@ -601,12 +684,10 @@ function buildStoneLantern(
   platform.position.y = 1.82;
   lantern.add(platform);
 
-  // Warm paper-lantern core (emissive only, zero PointLights!)
   const firebox = new THREE.Mesh(track(new THREE.CylinderGeometry(0.28, 0.28, 0.56, 6)), glowMat);
   firebox.position.y = 2.24;
   lantern.add(firebox);
 
-  // 4 carved stone corner window mullions framing the firebox
   const mullionGeo = track(new THREE.BoxGeometry(0.08, 0.6, 0.08));
   for (let i = 0; i < 4; i++) {
     const a = (i * Math.PI) / 2 + Math.PI / 4;
@@ -615,13 +696,17 @@ function buildStoneLantern(
     lantern.add(mullion);
   }
 
-  const roof = new THREE.Mesh(track(new THREE.ConeGeometry(0.86, 0.52, 6)), stoneMat);
+  const roof = new THREE.Mesh(track(new THREE.ConeGeometry(0.88, 0.52, 6)), stoneMat);
   roof.position.y = 2.76;
   lantern.add(roof);
 
   const finial = new THREE.Mesh(track(new THREE.SphereGeometry(0.13, 8, 6)), stoneMat);
   finial.position.y = 3.06;
   lantern.add(finial);
+
+  // Subtle crooked mossy entropy lean (±3°)
+  lantern.rotation.z = (rand() - 0.5) * 0.095;
+  lantern.rotation.x = (rand() - 0.5) * 0.085;
 
   lantern.traverse((obj) => {
     if (obj instanceof THREE.Mesh) {
@@ -633,8 +718,12 @@ function buildStoneLantern(
   return lantern;
 }
 
-function buildSakuraOrPineTree(
-  isSakura: boolean,
+/**
+ * Gnarled, wind-bent asymmetric woodblock trees (Vermilion Maple / Pale Washi Sakura / Wind-Sculpted Pine).
+ * ZERO symmetrical lollipop cones!
+ */
+function buildGnarledWoodblockTree(
+  species: 'maple' | 'sakura' | 'pine',
   geometries: THREE.BufferGeometry[],
   barkMat: THREE.Material,
   foliageMat: THREE.Material,
@@ -647,54 +736,59 @@ function buildSakuraOrPineTree(
     return g;
   };
 
-  const trunkH = 3.1 + rand() * 1.3;
-  // Tapered organic trunk with root flare
-  const trunk = new THREE.Mesh(track(new THREE.CylinderGeometry(0.18, 0.42, trunkH, 8)), barkMat);
-  trunk.position.y = trunkH * 0.5;
-  trunk.rotation.z = (rand() - 0.5) * 0.14;
+  const trunkH = 3.3 + rand() * 1.5;
+  const leanX = 0.45 + rand() * 0.65; // Wind-bent organic curvature!
+  const leanZ = (rand() - 0.5) * 0.55;
+
+  // Crooked gnarled trunk via TubeGeometry
+  const trunkCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0, 0),
+    new THREE.Vector3(leanX * 0.25, trunkH * 0.36, leanZ * 0.3),
+    new THREE.Vector3(leanX * 0.72, trunkH * 0.72, leanZ * 0.7),
+    new THREE.Vector3(leanX, trunkH, leanZ),
+  ]);
+  const trunk = new THREE.Mesh(track(new THREE.TubeGeometry(trunkCurve, 10, 0.24, 7, false)), barkMat);
   tree.add(trunk);
 
-  if (isSakura) {
-    // 2 angled spreading boughs branching from upper trunk
-    const leftBranch = new THREE.Mesh(track(new THREE.CylinderGeometry(0.09, 0.16, 1.85, 6)), barkMat);
-    leftBranch.position.set(-0.72, trunkH * 0.86, 0.25);
-    leftBranch.rotation.z = 0.68;
-    leftBranch.rotation.x = 0.22;
-    tree.add(leftBranch);
+  // Two gnarled asymmetric limbs reaching out
+  const b1Curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(leanX * 0.58, trunkH * 0.64, leanZ * 0.55),
+    new THREE.Vector3(leanX + 1.15, trunkH * 0.84, leanZ + 0.45),
+    new THREE.Vector3(leanX + 1.95, trunkH * 0.96, leanZ + 0.7),
+  ]);
+  tree.add(new THREE.Mesh(track(new THREE.TubeGeometry(b1Curve, 7, 0.11, 6, false)), barkMat));
 
-    const rightBranch = new THREE.Mesh(track(new THREE.CylinderGeometry(0.085, 0.15, 1.75, 6)), barkMat);
-    rightBranch.position.set(0.75, trunkH * 0.9, -0.22);
-    rightBranch.rotation.z = -0.64;
-    rightBranch.rotation.x = -0.18;
-    tree.add(rightBranch);
+  const b2Curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(leanX * 0.72, trunkH * 0.75, leanZ * 0.7),
+    new THREE.Vector3(leanX - 0.95, trunkH * 0.92, leanZ - 0.55),
+    new THREE.Vector3(leanX - 1.55, trunkH * 1.04, leanZ - 0.75),
+  ]);
+  tree.add(new THREE.Mesh(track(new THREE.TubeGeometry(b2Curve, 7, 0.1, 6, false)), barkMat));
 
-    // 5 overlapping varied-pink cherry blossom clusters across the branches
-    const canopyClusters: Array<[number, number, number, number, boolean]> = [
-      [0.05, trunkH + 0.72, 0.0, 1.65, false],
-      [-1.35, trunkH + 0.28, 0.48, 1.32, true],
-      [1.38, trunkH + 0.36, -0.4, 1.38, false],
-      [-0.45, trunkH + 1.18, -0.55, 1.18, true],
-      [0.52, trunkH + 0.85, 0.62, 1.12, true],
-    ];
-    const puffGeo = track(new THREE.IcosahedronGeometry(1, 1));
-    for (const [cx, cy, cz, r, useHighlight] of canopyClusters) {
-      const puff = new THREE.Mesh(puffGeo, useHighlight ? foliageHighlightMat : foliageMat);
-      puff.position.set(cx, cy, cz);
-      puff.scale.set(r * 1.12, r * 0.58, r * 1.05);
-      puff.rotation.y = rand() * Math.PI;
-      tree.add(puff);
-    }
-  } else {
-    // Tiered Japanese Black Pine with 4 asymmetric sculpted boughs
-    const tierGeo = track(new THREE.ConeGeometry(1, 1, 8));
-    for (let t = 0; t < 4; t++) {
-      const tier = new THREE.Mesh(tierGeo, t % 2 === 0 ? foliageMat : foliageHighlightMat);
-      const r = 2.15 - t * 0.38;
-      tier.position.set((t % 2 === 0 ? 1 : -1) * 0.12, trunkH - 0.55 + t * 0.95, 0);
-      tier.scale.set(r, 1.45, r * 0.94);
-      tier.rotation.y = t * 0.85;
-      tree.add(tier);
-    }
+  // Asymmetric layered wind-swept foliage clouds (flat-stepped woodblock boughs!)
+  const puffGeo = track(new THREE.IcosahedronGeometry(1, 1));
+  const pads: Array<[number, number, number, number, number, boolean]> =
+    species === 'pine'
+      ? [
+          [leanX + 1.85, trunkH * 0.98, leanZ + 0.65, 1.55, 0.34, false],
+          [leanX - 1.45, trunkH * 1.06, leanZ - 0.7, 1.38, 0.32, true],
+          [leanX + 0.25, trunkH + 0.55, leanZ + 0.1, 1.78, 0.38, false],
+          [leanX + 0.85, trunkH + 0.92, leanZ - 0.35, 1.15, 0.3, true],
+        ]
+      : [
+          [leanX + 0.1, trunkH + 0.62, leanZ, 1.72, 0.48, false],
+          [leanX + 1.85, trunkH * 0.95, leanZ + 0.68, 1.45, 0.46, true],
+          [leanX - 1.42, trunkH * 1.02, leanZ - 0.68, 1.35, 0.44, false],
+          [leanX + 0.65, trunkH + 1.05, leanZ - 0.45, 1.22, 0.42, true],
+          [leanX - 0.45, trunkH + 0.85, leanZ + 0.58, 1.12, 0.42, true],
+        ];
+
+  for (const [cx, cy, cz, rx, ryScale, hi] of pads) {
+    const puff = new THREE.Mesh(puffGeo, hi ? foliageHighlightMat : foliageMat);
+    puff.position.set(cx, cy, cz);
+    puff.scale.set(rx * 1.18, rx * ryScale, rx * 0.95);
+    puff.rotation.set((rand() - 0.5) * 0.18, rand() * Math.PI, (rand() - 0.5) * 0.18);
+    tree.add(puff);
   }
 
   tree.traverse((obj) => {
@@ -707,18 +801,79 @@ function buildSakuraOrPineTree(
   return tree;
 }
 
-function countMeshes(root: THREE.Object3D): number {
-  let n = 0;
-  root.traverse((o) => {
-    if (o instanceof THREE.Mesh) n++;
+/**
+ * Storytelling battlefield props: planted broken katanas & leaning weathered war-banners (Sashimono).
+ */
+function buildPlantedKatana(
+  geometries: THREE.BufferGeometry[],
+  bladeMat: THREE.Material,
+  darkWoodMat: THREE.Material,
+  goldMat: THREE.Material,
+  rand: () => number
+): THREE.Group {
+  const k = new THREE.Group();
+  const track = <T extends THREE.BufferGeometry>(g: T): T => {
+    geometries.push(g);
+    return g;
+  };
+  const blade = new THREE.Mesh(track(new THREE.BoxGeometry(0.03, 1.15, 0.085)), bladeMat);
+  blade.position.y = 0.55;
+  k.add(blade);
+  const tsuba = new THREE.Mesh(track(new THREE.CylinderGeometry(0.11, 0.11, 0.03, 10)), goldMat);
+  tsuba.position.y = 1.12;
+  k.add(tsuba);
+  const hilt = new THREE.Mesh(track(new THREE.CylinderGeometry(0.035, 0.038, 0.42, 8)), darkWoodMat);
+  hilt.position.y = 1.34;
+  k.add(hilt);
+
+  k.rotation.z = (rand() > 0.5 ? 1 : -1) * (0.22 + rand() * 0.34);
+  k.rotation.x = (rand() - 0.5) * 0.28;
+  k.rotation.y = rand() * Math.PI * 2;
+  k.traverse((o) => {
+    if (o instanceof THREE.Mesh) { o.castShadow = true; o.receiveShadow = true; }
   });
-  return n;
+  return k;
 }
 
-/**
- * Merges static meshes inside `sourceRoot` by (material, castShadow, receiveShadow) bucket
- * into minimal draw calls while preserving exact world transforms and clean GPU disposal.
- */
+function buildWarBanner(
+  geometries: THREE.BufferGeometry[],
+  bambooMat: THREE.Material,
+  flagMat: THREE.Material,
+  goldMat: THREE.Material,
+  rand: () => number
+): THREE.Group {
+  const b = new THREE.Group();
+  const track = <T extends THREE.BufferGeometry>(g: T): T => {
+    geometries.push(g);
+    return g;
+  };
+  const pole = new THREE.Mesh(track(new THREE.CylinderGeometry(0.045, 0.06, 4.4, 7)), bambooMat);
+  pole.position.y = 2.2;
+  b.add(pole);
+
+  const arm = new THREE.Mesh(track(new THREE.CylinderGeometry(0.03, 0.035, 1.15, 6)), bambooMat);
+  arm.rotation.z = Math.PI / 2;
+  arm.position.set(0.55, 4.25, 0);
+  b.add(arm);
+
+  const flag = new THREE.Mesh(track(new THREE.BoxGeometry(1.02, 2.55, 0.035)), flagMat);
+  flag.position.set(0.56, 2.95, 0);
+  flag.rotation.y = 0.12;
+  b.add(flag);
+
+  const mon = new THREE.Mesh(track(new THREE.RingGeometry(0.18, 0.28, 12)), goldMat);
+  mon.position.set(0.56, 3.2, 0.025);
+  b.add(mon);
+
+  b.rotation.z = 0.08 + (rand() - 0.5) * 0.16;
+  b.rotation.x = (rand() - 0.5) * 0.14;
+  b.rotation.y = rand() * Math.PI * 2;
+  b.traverse((o) => {
+    if (o instanceof THREE.Mesh) { o.castShadow = true; o.receiveShadow = true; }
+  });
+  return b;
+}
+
 function batchStaticHierarchy(
   sourceRoot: THREE.Group,
   targetGroup: THREE.Group,
@@ -772,7 +927,6 @@ function batchStaticHierarchy(
   });
 
   for (const bucket of buckets.values()) {
-    // Normalize attribute sets across bucket so mergeGeometries never fails
     for (const g of bucket.geos) {
       const count = g.attributes.position.count;
       for (const attrName of Object.keys(g.attributes)) {
@@ -821,16 +975,18 @@ export function createGrasslandsArena(): GrasslandsArena {
     return m;
   };
 
-  // --- 1. SEAMLESS FLAT VERDANT GRASSLANDS BATTLEGROUND ---
-  const grassTex = createSeamlessGrassTexture();
-  if (grassTex) textures.push(grassTex);
+  const toonGradient = createToonGradientMap();
+  textures.push(toonGradient);
+
+  // --- 1. WEATHERED UKIYO-E WOODBLOCK MEADOW BATTLEGROUND ---
+  const meadowTex = createWoodblockMeadowTexture(512);
+  if (meadowTex) textures.push(meadowTex);
 
   const groundMat = trackMat(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshToonMaterial({
       color: 0xffffff,
-      map: grassTex,
-      roughness: 0.94,
-      metalness: 0.02,
+      map: meadowTex,
+      gradientMap: toonGradient,
     })
   );
   const ground = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(ARENA_TERRAIN_RADIUS, 64)), groundMat);
@@ -839,17 +995,17 @@ export function createGrasslandsArena(): GrasslandsArena {
   ground.name = 'grasslands_ground';
   group.add(ground);
 
+  // Scarred ochre-clay duel boundary ring + sumi-ink inner hairline
   const dirtRingMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xa6895b,
-      roughness: 0.96,
-      metalness: 0.02,
+    new THREE.MeshToonMaterial({
+      color: 0x9c7a4c,
+      gradientMap: toonGradient,
       polygonOffset: true,
       polygonOffsetFactor: -1,
     })
   );
   const combatBoundaryRing = new THREE.Mesh(
-    trackGeo(new THREE.RingGeometry(ARENA_COMBAT_RADIUS - 0.65, ARENA_COMBAT_RADIUS + 0.35, 64)),
+    trackGeo(new THREE.RingGeometry(ARENA_COMBAT_RADIUS - 0.72, ARENA_COMBAT_RADIUS + 0.42, 64)),
     dirtRingMat
   );
   combatBoundaryRing.rotation.x = -Math.PI / 2;
@@ -859,27 +1015,27 @@ export function createGrasslandsArena(): GrasslandsArena {
 
   const innerMarkerMat = trackMat(
     new THREE.MeshBasicMaterial({
-      color: 0xd9b36c,
+      color: 0x261d17,
       transparent: true,
       opacity: 0.34,
       side: THREE.DoubleSide,
       depthWrite: false,
     })
   );
-  const centerCircle = new THREE.Mesh(trackGeo(new THREE.RingGeometry(5.6, 5.95, 48)), innerMarkerMat);
+  const centerCircle = new THREE.Mesh(trackGeo(new THREE.RingGeometry(5.65, 5.92, 48)), innerMarkerMat);
   centerCircle.rotation.x = -Math.PI / 2;
   centerCircle.position.y = 0.02;
   group.add(centerCircle);
 
-  // Drifting sunlit cloud shadow overlay plane (seamless toroidal UV drift, NormalBlending)
+  // Drifting woodblock cloud shadow overlay plane
   const cloudShadowTex = createCloudShadowTexture(256);
   if (cloudShadowTex) textures.push(cloudShadowTex);
   const cloudShadowMat = trackMat(
     new THREE.MeshBasicMaterial({
       map: cloudShadowTex,
-      color: 0x1c354a,
+      color: 0x24333d,
       transparent: true,
-      opacity: 0.13,
+      opacity: 0.14,
       blending: THREE.NormalBlending,
       depthWrite: false,
       polygonOffset: true,
@@ -897,14 +1053,9 @@ export function createGrasslandsArena(): GrasslandsArena {
   cloudShadowPlane.name = 'drifting_cloud_shadows';
   group.add(cloudShadowPlane);
 
-  // --- 2. INSTANCED SWAYING GRASS TUFTS (castShadow = false for 60 FPS) ---
-  const tuftGeo = trackGeo(createGrassTuftGeometry());
-  const tuftMat = trackMat(
-    new THREE.MeshLambertMaterial({
-      vertexColors: true,
-      side: THREE.DoubleSide,
-    })
-  );
+  // --- 2. WILD UNEVEN SAGE & GOLDEN-PLUMED PAMPAS GRASS (SUSUKI, 820 tufts — Ghost of Tsushima GPU Wind Shader!) ---
+  const tuftGeo = trackGeo(createPampasGrassGeometry());
+  const tuftMat = trackMat(createTsushimaGrassMaterial('day'));
   const grassTufts = new THREE.InstancedMesh(tuftGeo, tuftMat, GRASS_TUFT_COUNT);
   grassTufts.name = 'grasslands_tufts';
   grassTufts.castShadow = false;
@@ -923,10 +1074,11 @@ export function createGrasslandsArena(): GrasslandsArena {
 
   for (let i = 0; i < GRASS_TUFT_COUNT; i++) {
     const angle = rand() * Math.PI * 2;
-    const band = i < 420 ? 11 + rand() * 17 : 26 + rand() * 40;
+    const band = i < 420 ? 11.2 + rand() * 17 : 26 + rand() * 40;
     const x = Math.cos(angle) * band;
     const z = Math.sin(angle) * band;
-    const scale = 0.7 + rand() * 0.95;
+    // Wild uneven pampas height entropy (0.65 .. 1.85)
+    const scale = 0.65 + Math.pow(rand(), 1.3) * 1.2;
     const rotY = rand() * Math.PI * 2;
 
     tuftX[i] = x;
@@ -937,27 +1089,15 @@ export function createGrasslandsArena(): GrasslandsArena {
     tuftPhase[i] = x * 0.14 + z * 0.11 + rand() * 2.0;
 
     const o = i * 16;
-    matArray[o + 0] = tuftCos[i];
-    matArray[o + 1] = 0;
-    matArray[o + 2] = -tuftSin[i];
-    matArray[o + 3] = 0;
-    matArray[o + 4] = 0;
-    matArray[o + 5] = scale;
-    matArray[o + 6] = 0;
-    matArray[o + 7] = 0;
-    matArray[o + 8] = tuftSin[i];
-    matArray[o + 9] = 0;
-    matArray[o + 10] = tuftCos[i];
-    matArray[o + 11] = 0;
-    matArray[o + 12] = x;
-    matArray[o + 13] = 0;
-    matArray[o + 14] = z;
-    matArray[o + 15] = 1;
+    matArray[o + 0] = tuftCos[i]; matArray[o + 1] = 0; matArray[o + 2] = -tuftSin[i]; matArray[o + 3] = 0;
+    matArray[o + 4] = 0; matArray[o + 5] = scale; matArray[o + 6] = 0; matArray[o + 7] = 0;
+    matArray[o + 8] = tuftSin[i]; matArray[o + 9] = 0; matArray[o + 10] = tuftCos[i]; matArray[o + 11] = 0;
+    matArray[o + 12] = x; matArray[o + 13] = 0; matArray[o + 14] = z; matArray[o + 15] = 1;
   }
   grassTufts.instanceMatrix.needsUpdate = true;
   group.add(grassTufts);
 
-  // --- 2B. INSTANCED PERIMETER WILDFLOWERS (~160 clusters strictly outside r = 12, 1 draw call) ---
+  // --- 2B. INSTANCED PERIMETER WILDFLOWERS (160 clusters: ivory, ochre-gold, vermilion maple blooms) ---
   const flowerGeo = trackGeo(createWildflowerClusterGeometry());
   const flowerMat = trackMat(
     new THREE.MeshLambertMaterial({
@@ -976,7 +1116,7 @@ export function createGrasslandsArena(): GrasslandsArena {
   const flowerScale = new Float32Array(WILDFLOWER_COUNT);
   const flowerPhase = new Float32Array(WILDFLOWER_COUNT);
   const flowerArray = wildflowers.instanceMatrix.array as Float32Array;
-  const flowerPalette = [0xfffdf2, 0xffe066, 0xffc2d6];
+  const flowerPalette = [0xf5ead2, 0xe8b84a, 0xd43b2a];
   const flowerColor = new THREE.Color();
 
   for (let i = 0; i < WILDFLOWER_COUNT; i++) {
@@ -989,9 +1129,7 @@ export function createGrasslandsArena(): GrasslandsArena {
     const c = Math.cos(rotY) * scale;
     const s = Math.sin(rotY) * scale;
 
-    flowerX[i] = x;
-    flowerZ[i] = z;
-    flowerScale[i] = scale;
+    flowerX[i] = x; flowerZ[i] = z; flowerScale[i] = scale;
     flowerPhase[i] = x * 0.16 + z * 0.12 + rand() * 2.0;
 
     const o = i * 16;
@@ -1006,162 +1144,146 @@ export function createGrasslandsArena(): GrasslandsArena {
   if (wildflowers.instanceColor) wildflowers.instanceColor.needsUpdate = true;
   group.add(wildflowers);
 
-  // --- 3. TEXTURED TORII GATES, STONE LANTERNS & PERIMETER SAKURA / PINE TREES ---
-  const crimsonWood = createWoodLacquerTextures('#b81d18', '#6b0c09', 3101);
+  // --- 3 & 4. BATCHED WOODBLOCK PERIMETER PROPS (Torii, Lanterns, Gnarled Trees, Broken Katanas, War Banners, Mountains) ---
+  const crimsonWood = createWoodLacquerTextures('#b82b1d', '#5c0f08', 3101);
   if (crimsonWood) textures.push(crimsonWood.map, crimsonWood.bumpMap);
-  const darkWood = createWoodLacquerTextures('#1f1a1c', '#0d0a0b', 3102);
+  const darkWood = createWoodLacquerTextures('#1f1a18', '#0a0807', 3102);
   if (darkWood) textures.push(darkWood.map, darkWood.bumpMap);
   const stoneTex = createWeatheredStoneTextures(3103);
   if (stoneTex) textures.push(stoneTex.map, stoneTex.bumpMap);
 
   const crimsonLacquerMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xffffff,
+    new THREE.MeshToonMaterial({
+      color: crimsonWood ? 0xffffff : 0xb82b1d,
       map: crimsonWood?.map ?? null,
       bumpMap: crimsonWood?.bumpMap ?? null,
-      bumpScale: 0.03,
-      roughness: 0.4,
-      metalness: 0.14,
+      bumpScale: 0.035,
+      gradientMap: toonGradient,
     })
   );
-  if (!crimsonWood) crimsonLacquerMat.color.setHex(0xb81d18);
-
   const blackLacquerMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xffffff,
+    new THREE.MeshToonMaterial({
+      color: darkWood ? 0xffffff : 0x1f1a18,
       map: darkWood?.map ?? null,
       bumpMap: darkWood?.bumpMap ?? null,
       bumpScale: 0.025,
-      roughness: 0.46,
-      metalness: 0.18,
+      gradientMap: toonGradient,
     })
   );
-  if (!darkWood) blackLacquerMat.color.setHex(0x1f1a1c);
-
   const stoneMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xffffff,
+    new THREE.MeshToonMaterial({
+      color: stoneTex ? 0xffffff : 0x7b7c72,
       map: stoneTex?.map ?? null,
       bumpMap: stoneTex?.bumpMap ?? null,
-      bumpScale: 0.05,
-      roughness: 0.92,
-      metalness: 0.05,
+      bumpScale: 0.055,
+      gradientMap: toonGradient,
     })
   );
-  if (!stoneTex) stoneMat.color.setHex(0x848781);
-
-  const goldTrimMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xe6b84c,
-      roughness: 0.28,
-      metalness: 0.88,
-    })
-  );
-  const ropeMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xc29e59,
-      roughness: 0.92,
-      metalness: 0.02,
-    })
-  );
-  const paperMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xf7f5eb,
-      roughness: 0.85,
-      metalness: 0.0,
-    })
-  );
+  const goldTrimMat = trackMat(new THREE.MeshToonMaterial({ color: 0xdba63b, gradientMap: toonGradient }));
+  const ropeMat = trackMat(new THREE.MeshToonMaterial({ color: 0xb89652, gradientMap: toonGradient }));
+  const paperMat = trackMat(new THREE.MeshToonMaterial({ color: 0xf4ead5, gradientMap: toonGradient }));
+  const ofudaRedMat = trackMat(new THREE.MeshToonMaterial({ color: 0xcf2a1e, gradientMap: toonGradient }));
   const lanternGlowMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xfff3c4,
-      emissive: 0xffaa33,
+      emissive: 0xff9e2c,
       emissiveIntensity: 1.9,
       roughness: 0.35,
       metalness: 0.0,
     })
   );
 
-  // --- 3 & 4. STATIC PERIMETER PROPS (4 Torii Gates, 8 Stone Lanterns, 16 Sakura/Pine Trees, 28 Mountains) ---
-  // Built into a temporary hierarchy and merged by (material, castShadow, receiveShadow) for 6x-10x fewer draw calls!
   const staticPropsRoot = new THREE.Group();
   const tempPropGeos: THREE.BufferGeometry[] = [];
 
-  // 4 Torii gates at N, E, S, W
+  // 4 Weathered Asymmetric Torii Gates
   const toriiRadius = ARENA_COMBAT_RADIUS + 3.8;
   for (let i = 0; i < 4; i++) {
     const a = (i * Math.PI) / 2;
-    const torii = buildToriiGate(
-      tempPropGeos,
-      crimsonLacquerMat,
-      blackLacquerMat,
-      stoneMat,
-      goldTrimMat,
-      ropeMat,
-      paperMat
+    const torii = buildWeatheredToriiGate(
+      tempPropGeos, crimsonLacquerMat, blackLacquerMat, stoneMat, goldTrimMat, ropeMat, paperMat, ofudaRedMat, rand
     );
     torii.position.set(Math.sin(a) * toriiRadius, 0, Math.cos(a) * toriiRadius);
     torii.rotation.y = a;
     staticPropsRoot.add(torii);
   }
 
-  // 8 Stone lanterns flanking the perimeter (shared lanternGlowMat retains animated flicker after batching!)
+  // 8 Crooked Mossy Stone Lanterns
   const lanternRadius = ARENA_COMBAT_RADIUS + 2.2;
   for (let i = 0; i < 8; i++) {
     const a = (i * Math.PI) / 4 + Math.PI / 8;
-    const lantern = buildStoneLantern(tempPropGeos, stoneMat, lanternGlowMat);
+    const lantern = buildStoneLantern(tempPropGeos, stoneMat, lanternGlowMat, rand);
     lantern.position.set(Math.sin(a) * lanternRadius, 0, Math.cos(a) * lanternRadius);
     lantern.rotation.y = a;
     staticPropsRoot.add(lantern);
   }
 
-  // Stylized perimeter Sakura blossom & Japanese Pine trees with textured bark & varied foliage
-  const barkTex = createWoodLacquerTextures('#523828', '#2a1a10', 3104);
+  // 16 Gnarled Wind-Bent Trees (Vermilion Japanese Maples, Pale Washi Sakura, Charcoal-Jade Pines)
+  const barkTex = createWoodLacquerTextures('#3d2a1f', '#1a110c', 3104);
   if (barkTex) textures.push(barkTex.map, barkTex.bumpMap);
   const barkMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: barkTex ? 0xffffff : 0x523828,
+    new THREE.MeshToonMaterial({
+      color: barkTex ? 0xffffff : 0x3d2a1f,
       map: barkTex?.map ?? null,
       bumpMap: barkTex?.bumpMap ?? null,
       bumpScale: 0.05,
-      roughness: 0.94,
-      metalness: 0.02,
+      gradientMap: toonGradient,
     })
   );
-  const sakuraMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xf49bbf, roughness: 0.82, metalness: 0.02 }));
-  const sakuraLightMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xffcde0, roughness: 0.78, metalness: 0.02 }));
-  const pineMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x245632, roughness: 0.88, metalness: 0.02 }));
-  const pineLightMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x316e40, roughness: 0.85, metalness: 0.02 }));
+  const mapleMat = trackMat(new THREE.MeshToonMaterial({ color: 0xc4281c, gradientMap: toonGradient }));
+  const mapleLightMat = trackMat(new THREE.MeshToonMaterial({ color: 0xe65929, gradientMap: toonGradient }));
+  const sakuraMat = trackMat(new THREE.MeshToonMaterial({ color: 0xebbac4, gradientMap: toonGradient }));
+  const sakuraLightMat = trackMat(new THREE.MeshToonMaterial({ color: 0xfaf0e6, gradientMap: toonGradient }));
+  const pineMat = trackMat(new THREE.MeshToonMaterial({ color: 0x263b30, gradientMap: toonGradient }));
+  const pineLightMat = trackMat(new THREE.MeshToonMaterial({ color: 0x3a5443, gradientMap: toonGradient }));
 
-  const treeCount = 16;
-  for (let i = 0; i < treeCount; i++) {
-    const a = (i / treeCount) * Math.PI * 2 + 0.18;
+  const speciesOrder: Array<'maple' | 'sakura' | 'pine'> = ['maple', 'pine', 'sakura'];
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2 + 0.19;
     const dist = 33 + (i % 3) * 6.5 + rand() * 4;
-    const isSakura = i % 2 === 0;
-    const tree = buildSakuraOrPineTree(
-      isSakura,
-      tempPropGeos,
-      barkMat,
-      isSakura ? sakuraMat : pineMat,
-      isSakura ? sakuraLightMat : pineLightMat,
-      rand
-    );
+    const sp = speciesOrder[i % speciesOrder.length];
+    const fMat = sp === 'maple' ? mapleMat : sp === 'sakura' ? sakuraMat : pineMat;
+    const hMat = sp === 'maple' ? mapleLightMat : sp === 'sakura' ? sakuraLightMat : pineLightMat;
+    const tree = buildGnarledWoodblockTree(sp, tempPropGeos, barkMat, fMat, hMat, rand);
     tree.position.set(Math.sin(a) * dist, 0, Math.cos(a) * dist);
     tree.rotation.y = rand() * Math.PI * 2;
-    const s = 0.85 + rand() * 0.45;
-    tree.scale.setScalar(s);
+    tree.scale.setScalar(0.85 + rand() * 0.45);
     staticPropsRoot.add(tree);
   }
 
-  // Multi-ridged vertex-colored misty mountain silhouettes (merged into 1 draw call!)
+  // Storytelling Battlefield Perimeter Props: 12 Planted Broken Katanas + 6 Leaning War-Banners (Sashimono)
+  const steelBladeMat = trackMat(new THREE.MeshToonMaterial({ color: 0xcad0d6, gradientMap: toonGradient }));
+  const indigoBannerMat = trackMat(new THREE.MeshToonMaterial({ color: 0x253559, gradientMap: toonGradient }));
+
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2 + 0.32 + (rand() - 0.5) * 0.15;
+    const dist = 25.2 + rand() * 6.5;
+    const katana = buildPlantedKatana(tempPropGeos, steelBladeMat, blackLacquerMat, goldTrimMat, rand);
+    katana.position.set(Math.sin(a) * dist, 0, Math.cos(a) * dist);
+    staticPropsRoot.add(katana);
+  }
+
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + 0.52;
+    const dist = 26.5 + rand() * 5.0;
+    const banner = buildWarBanner(
+      tempPropGeos,
+      ropeMat,
+      i % 2 === 0 ? ofudaRedMat : indigoBannerMat,
+      goldTrimMat,
+      rand
+    );
+    banner.position.set(Math.sin(a) * dist, 0, Math.cos(a) * dist);
+    staticPropsRoot.add(banner);
+  }
+
+  // Stepped Ukiyo-e Ink-Wash Mountain Silhouettes
   const mountainMat = trackMat(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshToonMaterial({
       vertexColors: true,
-      roughness: 0.96,
-      metalness: 0.0,
-      flatShading: true,
+      gradientMap: toonGradient,
     })
   );
-
   const ridgeGeos = [
     createMountainRidgeGeometry(7001),
     createMountainRidgeGeometry(7002),
@@ -1169,11 +1291,10 @@ export function createGrasslandsArena(): GrasslandsArena {
   ];
   tempPropGeos.push(...ridgeGeos);
 
-  const peakCount = 28;
-  for (let i = 0; i < peakCount; i++) {
-    const a = (i / peakCount) * Math.PI * 2 + (rand() - 0.5) * 0.14;
+  for (let i = 0; i < 28; i++) {
+    const a = (i / 28) * Math.PI * 2 + (rand() - 0.5) * 0.14;
     const dist = 76 + rand() * 14;
-    const height = 16 + rand() * 24;
+    const height = 17 + rand() * 25;
     const radius = 14 + rand() * 14;
     const peak = new THREE.Mesh(ridgeGeos[i % ridgeGeos.length], mountainMat);
     peak.position.set(Math.cos(a) * dist, height * 0.44, Math.sin(a) * dist);
@@ -1182,12 +1303,11 @@ export function createGrasslandsArena(): GrasslandsArena {
     staticPropsRoot.add(peak);
   }
 
-  // Batch all static perimeter props & mountains into minimal merged draw calls and dispose temp source geos!
+  // Merge all static props, trees, katanas, war banners, and mountains into minimal draw calls!
   batchStaticHierarchy(staticPropsRoot, group, geometries);
   for (const g of tempPropGeos) g.dispose();
-  void countMeshes;
 
-  // --- 5. ALL 4 PRE-GENERATED MODE SKY DOMES (day / sunset / twilight / shadow_king — zero runtime allocations) ---
+  // --- 5. ALL 4 PRE-GENERATED UKIYO-E SKY DOMES + OVERSIZED WOODBLOCK RISING SUN ---
   const daySkyTex = createSkyDomeTexture('day');
   if (daySkyTex) textures.push(daySkyTex);
   const sunsetSkyTex = createSkyDomeTexture('sunset');
@@ -1200,40 +1320,46 @@ export function createGrasslandsArena(): GrasslandsArena {
   const skyMat = trackMat(
     new THREE.MeshBasicMaterial({
       map: daySkyTex,
-      color: daySkyTex ? 0xffffff : 0x87ceeb,
+      color: daySkyTex ? 0xffffff : 0x5a8ba3,
       side: THREE.BackSide,
       depthWrite: false,
+      fog: false,
     })
   );
   const skyDome = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(140, 24, 16)), skyMat);
   skyDome.name = 'sunlit_sky_dome';
   group.add(skyDome);
 
-  const sunGlowTex = createSunGlowTexture();
-  if (sunGlowTex) textures.push(sunGlowTex);
+  const woodblockSunTex = createWoodblockSunTexture('sun', 256);
+  if (woodblockSunTex) textures.push(woodblockSunTex);
+  const woodblockMoonTex = createWoodblockSunTexture('moon', 256);
+  if (woodblockMoonTex) textures.push(woodblockMoonTex);
+  const woodblockEclipseTex = createWoodblockSunTexture('eclipse', 256);
+  if (woodblockEclipseTex) textures.push(woodblockEclipseTex);
 
   const sunMat = trackMat(
     new THREE.MeshBasicMaterial({
-      map: sunGlowTex,
-      color: 0xfff5c0,
+      map: woodblockSunTex,
+      color: 0xffffff,
       transparent: true,
-      opacity: 0.95,
-      blending: THREE.AdditiveBlending,
+      opacity: 0.98,
       depthWrite: false,
+      fog: false,
     })
   );
-  const sunDisc = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(34, 34)), sunMat);
-  sunDisc.position.set(62, 54, -75);
-  sunDisc.lookAt(0, 0, 0);
+  // Framed squarely in the iconic -Z horizon sightline above the distant mountains & Torii!
+  const sunDisc = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(46, 46)), sunMat);
+  sunDisc.position.set(14, 17, -112);
+  sunDisc.lookAt(0, 8, 0);
   group.add(sunDisc);
 
-  // --- 6. DRIFTING SAKURA PETALS (tapered petal geometry, castShadow = false, zero allocations) ---
-  const moteGeo = trackGeo(createSakuraPetalGeometry());
+  // --- 6. DRIFTING CRIMSON MAPLE LEAVES & SAKURA PETALS ---
+  const moteGeo = trackGeo(createMapleLeafMoteGeometry());
   const moteMat = trackMat(
     new THREE.MeshBasicMaterial({
-      color: 0xffb8d0,
+      color: 0xd9462b,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.85,
       side: THREE.DoubleSide,
       depthWrite: false,
     })
@@ -1261,7 +1387,6 @@ export function createGrasslandsArena(): GrasslandsArena {
 
   const moteArray = motes.instanceMatrix.array as Float32Array;
 
-  // 4-slot zero-allocation ring buffer for radial grass & sakura petal blast waves
   const BLAST_SLOTS = 4;
   const blastX = new Float32Array(BLAST_SLOTS);
   const blastZ = new Float32Array(BLAST_SLOTS);
@@ -1269,8 +1394,16 @@ export function createGrasslandsArena(): GrasslandsArena {
   const blastStrength = new Float32Array(BLAST_SLOTS);
   const blastAge = new Float32Array(BLAST_SLOTS);
   const blastDuration = new Float32Array(BLAST_SLOTS);
+  // Pre-allocated GPU blast uniform vectors for Tsushima grass shader (zero per-frame allocations!)
+  const gpuBlasts: THREE.Vector4[] = [
+    new THREE.Vector4(0, 0, 1, 0),
+    new THREE.Vector4(0, 0, 1, 0),
+    new THREE.Vector4(0, 0, 1, 0),
+    new THREE.Vector4(0, 0, 1, 0),
+  ];
+  let currentMood: ArenaAtmosphere = 'day';
   let blastCursor = 0;
-  let lanternBaseIntensity = 1.78;
+  let lanternBaseIntensity = 1.9;
   let lastElapsed = 0;
 
   function addBlastImpulse(x: number, z: number, radius = 6.5, strength = 1.0): void {
@@ -1285,9 +1418,10 @@ export function createGrasslandsArena(): GrasslandsArena {
   }
 
   function update(elapsedSeconds: number, dt?: number): void {
-    const safeDt = dt !== undefined
-      ? Math.max(0.0001, Math.min(dt, 0.1))
-      : Math.max(0.0001, Math.min(elapsedSeconds - lastElapsed || 0.016, 0.1));
+    const safeDt =
+      dt !== undefined
+        ? Math.max(0.0001, Math.min(dt, 0.1))
+        : Math.max(0.0001, Math.min(elapsedSeconds - lastElapsed || 0.016, 0.1));
     lastElapsed = elapsedSeconds;
 
     let hasActiveBlast = false;
@@ -1296,44 +1430,24 @@ export function createGrasslandsArena(): GrasslandsArena {
         blastAge[b] += safeDt;
         if (blastAge[b] >= blastDuration[b]) {
           blastDuration[b] = 0;
+          gpuBlasts[b].set(0, 0, 1, 0);
         } else {
           hasActiveBlast = true;
+          const env = 1 - blastAge[b] / blastDuration[b];
+          gpuBlasts[b].set(blastX[b], blastZ[b], blastRadius[b], blastStrength[b] * env * env);
         }
+      } else {
+        gpuBlasts[b].set(0, 0, 1, 0);
       }
     }
 
-    for (let i = 0; i < GRASS_TUFT_COUNT; i++) {
-      const baseSway = Math.sin(elapsedSeconds * 1.9 + tuftPhase[i]) * 0.16 * tuftScale[i];
-      let shearX = baseSway;
-      let shearZ = baseSway * 0.5;
+    // Ghost of Tsushima / BotW GPU rolling wind waves + GPU radial blast deflection (0 CPU matrix uploads!)
+    updateTsushimaGrassUniforms(tuftMat, {
+      time: elapsedSeconds,
+      mood: currentMood,
+      blasts: gpuBlasts,
+    });
 
-      if (hasActiveBlast) {
-        const gx = tuftX[i];
-        const gz = tuftZ[i];
-        for (let b = 0; b < BLAST_SLOTS; b++) {
-          const dur = blastDuration[b];
-          if (dur <= 0) continue;
-          const dx = gx - blastX[b];
-          const dz = gz - blastZ[b];
-          const r = blastRadius[b];
-          const distSq = dx * dx + dz * dz;
-          if (distSq < r * r && distSq > 0.0001) {
-            const dist = Math.sqrt(distSq);
-            const env = 1 - blastAge[b] / dur;
-            const wave = (1 - dist / r) * env * env * blastStrength[b] * 0.65 * tuftScale[i];
-            shearX += (dx / dist) * wave;
-            shearZ += (dz / dist) * wave;
-          }
-        }
-      }
-
-      const o = i * 16;
-      matArray[o + 4] = shearX;
-      matArray[o + 6] = shearZ;
-    }
-    grassTufts.instanceMatrix.needsUpdate = true;
-
-    // Gentle wind drift on sunlit cloud shadows + warm candle-flicker on stone lanterns (zero PointLights!)
     if (cloudShadowTex) {
       cloudShadowTex.offset.x = (elapsedSeconds * 0.012) % 1;
       cloudShadowTex.offset.y = (elapsedSeconds * 0.007) % 1;
@@ -1341,7 +1455,6 @@ export function createGrasslandsArena(): GrasslandsArena {
     lanternGlowMat.emissiveIntensity =
       lanternBaseIntensity + Math.sin(elapsedSeconds * 4.3) * 0.2 + Math.sin(elapsedSeconds * 11.7) * 0.08;
 
-    // Wildflower wind sway + radial blast wave bend (zero allocations)
     for (let i = 0; i < WILDFLOWER_COUNT; i++) {
       const baseSway = Math.sin(elapsedSeconds * 2.1 + flowerPhase[i]) * 0.14 * flowerScale[i];
       let shearX = baseSway;
@@ -1401,77 +1514,79 @@ export function createGrasslandsArena(): GrasslandsArena {
       const c = Math.cos(rot);
       const s = Math.sin(rot);
       const o = i * 16;
-      moteArray[o + 0] = c;
-      moteArray[o + 1] = s * 0.5;
-      moteArray[o + 2] = -s;
-      moteArray[o + 3] = 0;
-      moteArray[o + 4] = -s * 0.5;
-      moteArray[o + 5] = c;
-      moteArray[o + 6] = 0;
-      moteArray[o + 7] = 0;
-      moteArray[o + 8] = s;
-      moteArray[o + 9] = 0;
-      moteArray[o + 10] = c;
-      moteArray[o + 11] = 0;
-      moteArray[o + 12] = x;
-      moteArray[o + 13] = y;
-      moteArray[o + 14] = z;
-      moteArray[o + 15] = 1;
+      moteArray[o + 0] = c; moteArray[o + 1] = s * 0.5; moteArray[o + 2] = -s; moteArray[o + 3] = 0;
+      moteArray[o + 4] = -s * 0.5; moteArray[o + 5] = c; moteArray[o + 6] = 0; moteArray[o + 7] = 0;
+      moteArray[o + 8] = s; moteArray[o + 9] = 0; moteArray[o + 10] = c; moteArray[o + 11] = 0;
+      moteArray[o + 12] = x; moteArray[o + 13] = y; moteArray[o + 14] = z; moteArray[o + 15] = 1;
     }
     motes.instanceMatrix.needsUpdate = true;
   }
 
-  update(0);
+  update(0, 0.016);
 
   function setAtmosphere(mode: ArenaAtmosphere): void {
+    currentMood = mode;
+    updateTsushimaGrassUniforms(tuftMat, {
+      time: lastElapsed,
+      mood: currentMood,
+      blasts: gpuBlasts,
+    });
     if (mode === 'shadow_king') {
       skyMat.map = duskSkyTex;
       skyMat.color.setHex(duskSkyTex ? 0xffffff : 0x5c1828);
       skyMat.needsUpdate = true;
-      sunMat.color.setHex(0xff3b4a);
-      sunDisc.position.set(62, 46, -75);
-      sunDisc.lookAt(0, 0, 0);
-      groundMat.color.setHex(0x8c7884);
-      moteMat.color.setHex(0xff5a6e);
-      cloudShadowMat.color.setHex(0x2b0a14);
-      cloudShadowMat.opacity = 0.22;
-      lanternBaseIntensity = 2.65;
+      sunMat.map = woodblockEclipseTex;
+      sunMat.color.setHex(0xffffff);
+      sunMat.needsUpdate = true;
+      sunDisc.position.set(0, 16, -112);
+      sunDisc.lookAt(0, 6, 0);
+      groundMat.color.setHex(0x826c75);
+      moteMat.color.setHex(0xff4252);
+      cloudShadowMat.color.setHex(0x210810);
+      cloudShadowMat.opacity = 0.24;
+      lanternBaseIntensity = 2.75;
     } else if (mode === 'sunset') {
       skyMat.map = sunsetSkyTex;
-      skyMat.color.setHex(sunsetSkyTex ? 0xffffff : 0xe87a48);
+      skyMat.color.setHex(sunsetSkyTex ? 0xffffff : 0xd9582e);
       skyMat.needsUpdate = true;
-      sunMat.color.setHex(0xffb85c);
-      sunDisc.position.set(68, 34, -78);
-      sunDisc.lookAt(0, 0, 0);
-      groundMat.color.setHex(0xffead4);
-      moteMat.color.setHex(0xffcfa8);
-      cloudShadowMat.color.setHex(0x4a2430);
-      cloudShadowMat.opacity = 0.16;
-      lanternBaseIntensity = 2.15;
+      sunMat.map = woodblockSunTex;
+      sunMat.color.setHex(0xffd0a0);
+      sunMat.needsUpdate = true;
+      sunDisc.position.set(10, 13, -112);
+      sunDisc.lookAt(0, 6, 0);
+      groundMat.color.setHex(0xffe0c2);
+      moteMat.color.setHex(0xe85a2a);
+      cloudShadowMat.color.setHex(0x4a202a);
+      cloudShadowMat.opacity = 0.17;
+      lanternBaseIntensity = 2.25;
     } else if (mode === 'twilight') {
       skyMat.map = twilightSkyTex;
       skyMat.color.setHex(twilightSkyTex ? 0xffffff : 0x263268);
       skyMat.needsUpdate = true;
-      sunMat.color.setHex(0xe8f2ff);
-      sunDisc.position.set(54, 62, -72);
-      sunDisc.lookAt(0, 0, 0);
-      groundMat.color.setHex(0xc2cce0);
-      moteMat.color.setHex(0xdbe8ff);
+      sunMat.map = woodblockMoonTex;
+      sunMat.color.setHex(0xffffff);
+      sunMat.needsUpdate = true;
+      sunDisc.position.set(-14, 21, -110);
+      sunDisc.lookAt(0, 8, 0);
+      groundMat.color.setHex(0xb8c2d6);
+      moteMat.color.setHex(0xe6eefc);
       cloudShadowMat.color.setHex(0x141a38);
-      cloudShadowMat.opacity = 0.19;
-      lanternBaseIntensity = 2.85;
+      cloudShadowMat.opacity = 0.2;
+      lanternBaseIntensity = 2.95;
     } else {
       skyMat.map = daySkyTex;
-      skyMat.color.setHex(daySkyTex ? 0xffffff : 0x87ceeb);
+      skyMat.color.setHex(daySkyTex ? 0xffffff : 0x5a8ba3);
       skyMat.needsUpdate = true;
-      sunMat.color.setHex(0xfff5c0);
-      sunDisc.position.set(62, 54, -75);
-      sunDisc.lookAt(0, 0, 0);
+      sunMat.map = woodblockSunTex;
+      sunMat.color.setHex(0xffffff);
+      sunMat.needsUpdate = true;
+      sunDisc.position.set(14, 17, -112);
+      sunDisc.lookAt(0, 8, 0);
       groundMat.color.setHex(0xffffff);
-      moteMat.color.setHex(0xffb8d0);
-      cloudShadowMat.color.setHex(0x1c354a);
-      cloudShadowMat.opacity = 0.13;
-      lanternBaseIntensity = 1.78;
+      moteMat.color.setHex(0xd9462b);
+      cloudShadowMat.color.setHex(0x24333d);
+      cloudShadowMat.opacity = 0.14;
+      lanternBaseIntensity = 1.9;
     }
   }
 
@@ -1488,20 +1603,20 @@ export function createGrasslandsArena(): GrasslandsArena {
     setWireframe(enabled: boolean) {
       for (const mat of materials) {
         if ('wireframe' in mat) {
-          (mat as THREE.MeshStandardMaterial | THREE.MeshBasicMaterial | THREE.MeshLambertMaterial).wireframe = enabled;
+          (
+            mat as
+              | THREE.MeshStandardMaterial
+              | THREE.MeshToonMaterial
+              | THREE.MeshBasicMaterial
+              | THREE.MeshLambertMaterial
+          ).wireframe = enabled;
         }
       }
     },
     dispose() {
-      for (const geo of geometries) {
-        geo.dispose();
-      }
-      for (const mat of materials) {
-        mat.dispose();
-      }
-      for (const tex of textures) {
-        tex.dispose();
-      }
+      for (const geo of geometries) geo.dispose();
+      for (const mat of materials) mat.dispose();
+      for (const tex of textures) tex.dispose();
     },
   };
 }

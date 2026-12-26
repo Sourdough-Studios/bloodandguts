@@ -362,27 +362,30 @@ function createBladeRibbonTexture(size = 64): THREE.CanvasTexture | null {
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  // Double-taper feathered alpha: U = head(0)->tail(1), V = hilt(0)->tip(1)
+  // Calligraphic Sumi-e brush stroke texture: ragged bristle streaks + feathered hilt -> razor tip
   const img = ctx.createImageData(size, size);
   const data = img.data;
   for (let y = 0; y < size; y++) {
     const v = y / (size - 1); // 0 = hilt, 1 = razor tip
-    // Soft feathered inner edge near hilt, bright thin razor tip edge, clean anti-aliased top
+    const bristle = 0.84 + Math.sin(v * 29) * 0.16;
     const vAlpha =
-      v < 0.72
-        ? Math.pow(v / 0.72, 1.8) * 0.78
+      v < 0.68
+        ? Math.pow(v / 0.68, 1.6) * 0.8 * bristle
         : v < 0.92
-          ? 0.78 + ((v - 0.72) / 0.2) * 0.22
+          ? 0.82 + ((v - 0.68) / 0.24) * 0.18
           : Math.max(0, (1 - v) / 0.08);
+    // Darker sumi-e ink edge near the inner bristle band, pure bright pigment at the razor tip
+    const inkEdge = v < 0.36 ? 0.35 + (v / 0.36) * 0.65 : 1.0;
     for (let x = 0; x < size; x++) {
-      const u = x / (size - 1); // 0 = leading edge, 1 = trailing tail
+      const u = x / (size - 1);
       const leadIn = u < 0.06 ? u / 0.06 : 1.0;
-      const tailOut = Math.pow(1 - u, 1.85);
+      const tailOut = Math.pow(1 - u, 1.8) * (0.85 + Math.sin(u * 19 + v * 11) * 0.15);
       const alpha = Math.max(0, Math.min(1, vAlpha * leadIn * tailOut));
       const idx = (y * size + x) * 4;
-      data[idx + 0] = 255;
-      data[idx + 1] = 255;
-      data[idx + 2] = 255;
+      const cVal = Math.round(255 * inkEdge);
+      data[idx + 0] = cVal;
+      data[idx + 1] = cVal;
+      data[idx + 2] = cVal;
       data[idx + 3] = Math.round(alpha * 255);
     }
   }
@@ -548,15 +551,24 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
 
   const scratchColor = new THREE.Color();
 
+  // Hide all 512 GPU particle instances initially (zero scale so no idle puff/streak sits at world origin!)
   for (let i = 0; i < ADDITIVE_PARTICLE_COUNT; i++) {
-    aMatArray[i * 16 + 15] = 1;
+    const o = i * 16;
+    aMatArray[o + 0] = 0;
+    aMatArray[o + 5] = 0;
+    aMatArray[o + 10] = 0;
+    aMatArray[o + 15] = 1;
     addMesh.setColorAt(i, scratchColor.setHex(0xffffff));
   }
   addMesh.instanceMatrix.needsUpdate = true;
   if (addMesh.instanceColor) addMesh.instanceColor.needsUpdate = true;
 
   for (let i = 0; i < ALPHA_PARTICLE_COUNT; i++) {
-    nMatArray[i * 16 + 15] = 1;
+    const o = i * 16;
+    nMatArray[o + 0] = 0;
+    nMatArray[o + 5] = 0;
+    nMatArray[o + 10] = 0;
+    nMatArray[o + 15] = 1;
     alphaMesh.setColorAt(i, scratchColor.setHex(0xbca988));
   }
   alphaMesh.instanceMatrix.needsUpdate = true;
@@ -1322,9 +1334,15 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
       slot.mat.opacity = 0.62;
       slot.mesh.visible = slot.sampleCount >= 2;
 
-      // 12-Tier elemental trailing micro-particles (throttled to every 2nd sample for 60 FPS)
+      // 12-Tier elemental trailing micro-particles + calligraphic Sumi-e black ink droplets & gold-leaf flecks
       slot.emitCounter++;
       if (slot.sampleCount >= 2 && slot.emitCounter % 2 === 0) {
+        // Calligraphic Sumi-e ink droplet trailing off every blade swing!
+        emitAlpha(
+          tx, ty, tz,
+          (nextRand() - 0.5) * 1.8, 0.9 + nextRand() * 1.2, (nextRand() - 0.5) * 1.8,
+          0.3, 0.55, -8, 0.94, 0x120d0c
+        );
         if (tier === 'flame') {
           emitAdditive(tx, ty, tz, (nextRand() - 0.5) * 1.4, 1.8 + nextRand() * 1.8, (nextRand() - 0.5) * 1.4, 0.32, 0.7, -2, 0.96, 0xff6b1a);
         } else if (tier === 'electric') {
@@ -1336,8 +1354,9 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
           emitAdditive(tx, ty, tz, (nextRand() - 0.5) * 2.0, 1.2, (nextRand() - 0.5) * 2.0, 0.24, 0.6, -4, 0.95, tier === 'shadow_king' ? 0xff1c42 : 0x9b5cff);
         } else if (tier === 'infinite' || tier === 'creative') {
           emitAdditive(tx, ty, tz, (nextRand() - 0.5) * 2.2, 1.4, (nextRand() - 0.5) * 2.2, 0.32, 0.68, -1, 0.96, tier === 'infinite' ? 0x7df9ff : 0xff5ef0);
-        } else if (tier) {
-          emitAdditive(tx, ty, tz, (nextRand() - 0.5) * 1.6, 1.0, (nextRand() - 0.5) * 1.6, 0.24, 0.55, -5, 0.95, colorHex);
+        } else {
+          // Gold-leaf fleck & tier glint
+          emitAdditive(tx, ty, tz, (nextRand() - 0.5) * 1.6, 1.0, (nextRand() - 0.5) * 1.6, 0.24, 0.55, -5, 0.95, 0xffd24d);
         }
       }
     } else if (slot.sampleCount > 0) {
@@ -1370,15 +1389,26 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
 
   function spawnHitSparks(origin: Vec3Like, colorHex = 0xffe066): void {
     const y0 = origin.y ?? 1.1;
-    spawnAnimeCrossFlash({ x: origin.x, y: y0, z: origin.z }, colorHex, 1.15);
-    for (let i = 0; i < 16; i++) {
+    spawnAnimeCrossFlash({ x: origin.x, y: y0, z: origin.z }, colorHex, 1.2);
+    // Vermilion & gold-leaf sparks (Additive Pool A)
+    for (let i = 0; i < 14; i++) {
       const a = nextRand() * Math.PI * 2;
       const spd = 4.2 + nextRand() * 6.5;
-      const col = i % 3 === 0 ? 0xffffff : colorHex;
+      const col = i % 3 === 0 ? 0xffffff : i % 3 === 1 ? 0xd9301e : colorHex;
       emitAdditive(
         origin.x, y0, origin.z,
         Math.cos(a) * spd, 2.4 + nextRand() * 5.0, Math.sin(a) * spd,
         0.26 + nextRand() * 0.2, 0.85 + nextRand() * 0.65, -18, 0.95, col
+      );
+    }
+    // Bold black Sumi-e ink splatter droplets (NormalBlending Pool B — Okami / Afro Samurai impact!)
+    for (let i = 0; i < 8; i++) {
+      const a = nextRand() * Math.PI * 2;
+      const spd = 3.0 + nextRand() * 4.8;
+      emitAlpha(
+        origin.x, y0, origin.z,
+        Math.cos(a) * spd, 2.0 + nextRand() * 4.2, Math.sin(a) * spd,
+        0.34 + nextRand() * 0.2, 0.72 + nextRand() * 0.5, -14, 0.94, 0x120d0c
       );
     }
   }

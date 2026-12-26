@@ -62,12 +62,13 @@ describe('materialFactory — 12 Armor & Weapon Tiers', () => {
       const mats = getTierMaterials(tierId);
       expect(mats.tierId).toBe(tierId);
       expect(mats.palette).toBe(TIER_PALETTES[tierId]);
-      expect(mats.primary).toBeInstanceOf(THREE.MeshStandardMaterial);
-      expect(mats.secondary).toBeInstanceOf(THREE.MeshStandardMaterial);
-      expect(mats.accent).toBeInstanceOf(THREE.MeshStandardMaterial);
-      expect(mats.cloth).toBeInstanceOf(THREE.MeshStandardMaterial);
-      expect(mats.blade).toBeInstanceOf(THREE.MeshStandardMaterial);
-      expect(mats.grip).toBeInstanceOf(THREE.MeshStandardMaterial);
+      expect(mats.primary).toBeInstanceOf(THREE.MeshToonMaterial);
+      expect(mats.secondary).toBeInstanceOf(THREE.MeshToonMaterial);
+      expect(mats.accent).toBeInstanceOf(THREE.MeshToonMaterial);
+      expect(mats.cloth).toBeInstanceOf(THREE.MeshToonMaterial);
+      expect(mats.blade).toBeInstanceOf(THREE.MeshToonMaterial);
+      expect(mats.grip).toBeInstanceOf(THREE.MeshToonMaterial);
+      expect(mats.outline).toBeInstanceOf(THREE.MeshBasicMaterial);
 
       primaryColors.add(mats.primary.color.getHex());
 
@@ -143,8 +144,8 @@ describe('samuraiRig — Articulated Samurai Warrior & Animations', () => {
     expect(rig.contactShadow).toBeInstanceOf(THREE.Mesh);
     expect(rig.contactShadow.castShadow).toBe(false);
     expect(countPointLights(rig.root)).toBe(0);
-    // Per-pivot batching keeps samurai rig draw calls lean (body + weapon <= 45 meshes)
-    expect(countMeshes(rig.root)).toBeLessThanOrEqual(45);
+    // Per-pivot batching + Sumi-e BackSide ink outlines keep samurai rig draw calls lean (<= 58 meshes)
+    expect(countMeshes(rig.root)).toBeLessThanOrEqual(58);
 
     rig.setWeapon('trident');
     expect(rig.weaponId).toBe('trident');
@@ -232,8 +233,8 @@ describe('grasslandsArena — Sunlit Flat Grasslands Battlefield', () => {
     expect(arena.wildflowers).toBeInstanceOf(THREE.InstancedMesh);
     expect(arena.wildflowers.count).toBe(WILDFLOWER_COUNT);
     expect(countPointLights(arena.group)).toBe(0);
-    // Static arena batching keeps total grasslands meshes ultra-lean (<= 24 meshes!)
-    expect(countMeshes(arena.group)).toBeLessThanOrEqual(24);
+    // Static arena batching keeps total woodblock grasslands meshes ultra-lean (<= 30 meshes!)
+    expect(countMeshes(arena.group)).toBeLessThanOrEqual(30);
 
     // All 4 dynamic mode atmospheres (1v1 day, FFA sunset, Tournament twilight, Shadow King eclipse)
     expect(() => arena.setAtmosphere('day')).not.toThrow();

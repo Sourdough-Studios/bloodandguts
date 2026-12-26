@@ -27,16 +27,16 @@ export interface BattleOverlaysProps {
 }
 
 const FOCUS_RING =
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-1 focus-visible:ring-offset-[#0c090a]';
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8be5a] focus-visible:ring-offset-1 focus-visible:ring-offset-[#120e0c]';
 
 function getPotionIcon(potionId: PotionId) {
   switch (potionId) {
     case 'flame_resistance_potion':
-      return <Flame className="h-3 w-3 shrink-0 text-orange-400" aria-hidden="true" />;
+      return <Flame className="h-3 w-3 shrink-0 text-[#f27138]" aria-hidden="true" />;
     case 'water_bottle':
-      return <Droplets className="h-3 w-3 shrink-0 text-sky-400" aria-hidden="true" />;
+      return <Droplets className="h-3 w-3 shrink-0 text-[#58b8d6]" aria-hidden="true" />;
     case 'gold_resistance_potion':
-      return <Shield className="h-3 w-3 shrink-0 text-amber-300" aria-hidden="true" />;
+      return <Shield className="h-3 w-3 shrink-0 text-[#e8be5a]" aria-hidden="true" />;
   }
 }
 
@@ -165,6 +165,7 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
     onReturnToTitle,
     returnToTitle,
   ]);
+
   const isTournamentChampion = Boolean(
     isVictory &&
       matchHud?.mode === 'tournament' &&
@@ -185,7 +186,6 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
       ? tournament.participants.find((p) => p.id === tournament.currentOpponentId) ?? null
       : null;
 
-  // Read Iteration 4 Style Rank & Combat Highlights gracefully
   type CombatHighlights = {
     parries: number;
     guardBreaks: number;
@@ -226,7 +226,7 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
 
   return (
     <>
-      {/* Zero-FBO Opacity-Only Radial Vignette Rim-Flash (Gold on Parry/Counter, Crimson on KO/Guard Break) */}
+      {/* Zero-FBO Opacity-Only Radial Vignette Rim-Flash (Gold on Parry/Counter, Vermilion on KO/Guard Break) */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 z-15 transition-opacity duration-200"
@@ -234,41 +234,41 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
           opacity: vignetteTone ? 1 : 0,
           background:
             vignetteTone === 'gold'
-              ? 'radial-gradient(circle at center, rgba(0,0,0,0) 56%, rgba(250,204,21,0.44) 100%)'
+              ? 'radial-gradient(circle at center, rgba(0,0,0,0) 56%, rgba(232,190,90,0.44) 100%)'
               : vignetteTone === 'crimson'
-                ? 'radial-gradient(circle at center, rgba(0,0,0,0) 54%, rgba(220,38,38,0.48) 100%)'
+                ? 'radial-gradient(circle at center, rgba(0,0,0,0) 54%, rgba(207,42,30,0.5) 100%)'
                 : 'none',
         }}
       />
 
-      {/* Single Deduplicated Callout Channel — Start banner clears Boss Bar & Shadow King's head cleanly */}
+      {/* Single Deduplicated Sumi-e Brush Ribbon Callout Channel */}
       {(activeBanner || introCountdownNum !== null) && !showEndModal && (
         <div
           className={`pointer-events-none fixed inset-x-0 z-30 flex flex-col items-center px-4 text-center ${
             activeBanner?.kind === 'start'
-              ? 'bottom-[31%] sm:bottom-[16%]'
+              ? 'bottom-[22%] sm:bottom-[16%]'
               : 'top-[18%]'
           }`}
           role="status"
           aria-live="assertive"
         >
           {activeBanner?.kind === 'start' && (
-            <div className="rounded-2xl border-2 border-amber-400 bg-[#1a090c]/94 px-4 py-2 shadow-2xl sm:px-8 sm:py-3.5">
-              <div className="text-lg font-black uppercase tracking-[0.14em] text-amber-300 sm:text-3xl sm:tracking-[0.16em]">
+            <div className="ink-banner px-5 py-2.5 shadow-2xl sm:px-10 sm:py-4">
+              <div className="font-brush text-xl uppercase tracking-[0.1em] text-[#e8be5a] sm:text-4xl">
                 {activeBanner.text}
               </div>
               {matchHud?.mode === 'shadow_king' && (
-                <div className="mt-0.5 text-[11px] font-black uppercase tracking-[0.2em] text-red-300 sm:text-xs">
+                <div className="font-woodblock mt-0.5 text-[11px] font-extrabold uppercase tracking-[0.2em] text-[#f28a80] sm:text-xs">
                   THE SHADOW KING AWAITS...
                 </div>
               )}
               {introCountdownNum !== null ? (
-                <div className="mt-0.5 text-xs font-black uppercase tracking-[0.2em] text-white sm:mt-1 sm:text-sm">
+                <div className="font-stat mt-0.5 text-sm font-black uppercase tracking-[0.22em] text-[#f4ead5] sm:mt-1 sm:text-base">
                   FIGHT IN {introCountdownNum}...
                 </div>
               ) : (
                 activeBanner.subtext && (
-                  <div className="mt-0.5 text-[11px] font-extrabold uppercase tracking-[0.18em] text-red-200 sm:mt-1 sm:text-xs">
+                  <div className="font-stat mt-0.5 text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#f2c4b8] sm:mt-1 sm:text-xs">
                     {activeBanner.subtext}
                   </div>
                 )
@@ -277,13 +277,17 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
           )}
 
           {activeBanner?.kind === 'ko' && (
-            <div className="rounded-2xl border-2 border-red-500 bg-[#1f070a]/95 px-6 py-3.5 shadow-2xl sm:px-9">
-              <div className="flex items-center justify-center gap-2 text-2xl font-black uppercase tracking-[0.14em] text-white sm:text-4xl">
-                <Skull className="h-7 w-7 text-red-400 sm:h-9 sm:w-9" />
-                <span>{activeBanner.text}</span>
+            <div className="ink-banner border-[#cf2a1e] px-6 py-3.5 shadow-2xl sm:px-10">
+              <div className="flex items-center justify-center gap-2.5">
+                <span className="hanko-stamp -rotate-6 px-2 py-0.5 text-xs font-black uppercase">
+                  KO
+                </span>
+                <span className="font-brush text-2xl uppercase tracking-[0.1em] text-[#f4ead5] sm:text-4xl">
+                  {activeBanner.text}
+                </span>
               </div>
               {activeBanner.subtext && (
-                <div className="mt-0.5 text-xs font-bold uppercase tracking-widest text-red-300">
+                <div className="font-stat mt-0.5 text-xs font-bold uppercase tracking-widest text-[#f2958d]">
                   {activeBanner.subtext}
                 </div>
               )}
@@ -291,13 +295,15 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
           )}
 
           {activeBanner?.kind === 'counter' && (
-            <div className="rounded-2xl border-2 border-sky-400 bg-[#0b1b29]/95 px-6 py-3 shadow-2xl">
-              <div className="flex items-center justify-center gap-2 text-xl font-black uppercase tracking-[0.14em] text-sky-200 sm:text-3xl">
-                <Shield className="h-6 w-6 text-sky-300" />
-                <span>{activeBanner.text}</span>
+            <div className="ink-banner border-[#58b8d6] px-6 py-3 shadow-2xl">
+              <div className="flex items-center justify-center gap-2">
+                <Shield className="h-6 w-6 text-[#7be2fa]" />
+                <span className="font-brush text-xl uppercase tracking-[0.1em] text-[#c5f4ff] sm:text-3xl">
+                  {activeBanner.text}
+                </span>
               </div>
               {activeBanner.subtext && (
-                <div className="mt-0.5 text-xs font-bold text-sky-100/85">
+                <div className="font-stat mt-0.5 text-xs font-bold text-[#a8e2f7]">
                   {activeBanner.subtext}
                 </div>
               )}
@@ -306,20 +312,19 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
 
           {activeBanner?.kind === 'info' && (
             <div
-              className="rounded-xl border-2 px-5 py-2.5 shadow-2xl"
+              className="ink-banner px-6 py-2.5 shadow-2xl"
               style={{
-                borderColor: activeBanner.accentHex ?? '#f59e0b',
-                backgroundColor: 'rgba(18, 13, 15, 0.94)',
+                borderColor: activeBanner.accentHex ?? '#d9a438',
               }}
             >
               <div
-                className="text-lg font-black uppercase tracking-[0.14em] sm:text-2xl"
-                style={{ color: activeBanner.accentHex ?? '#fde68a' }}
+                className="font-brush text-xl uppercase tracking-[0.12em] sm:text-3xl"
+                style={{ color: activeBanner.accentHex ?? '#f7de9c' }}
               >
                 {activeBanner.text}
               </div>
               {activeBanner.subtext && (
-                <div className="mt-0.5 text-[11px] font-bold uppercase tracking-wider text-[#e5dcd3]">
+                <div className="font-stat mt-0.5 text-[11px] font-bold uppercase tracking-wider text-[#f4ead5]">
                   {activeBanner.subtext}
                 </div>
               )}
@@ -328,10 +333,10 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
         </div>
       )}
 
-      {/* Victory / Defeat / Tournament Bracket Summary Modal */}
+      {/* Victory / Defeat / Tournament Bracket Summary Modal — Woodblock Scroll */}
       {showEndModal && matchHud && (
         <div
-          className="fixed inset-x-0 top-0 z-40 flex h-[100dvh] max-h-[100dvh] items-center justify-center bg-[#090607]/85 p-3"
+          className="fixed inset-x-0 top-0 z-40 flex h-[100dvh] max-h-[100dvh] items-center justify-center bg-[#0c0907]/88 p-3"
           style={{
             paddingTop: 'max(0.75rem, var(--sat))',
             paddingBottom: 'max(0.75rem, var(--sab))',
@@ -343,24 +348,24 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
           aria-label={isVictory ? 'Victory Summary' : 'Defeat Summary'}
         >
           <div
-            className="iron-panel flex max-h-[calc(100dvh-1.5rem)] w-full max-w-xl flex-col overflow-y-auto overscroll-y-contain rounded-2xl border border-amber-400/40 p-5"
+            className="woodblock-panel flex max-h-[calc(100dvh-1.5rem)] w-full max-w-xl flex-col overflow-y-auto overscroll-y-contain p-5"
             style={{
               touchAction: 'pan-y',
               WebkitOverflowScrolling: 'touch',
               paddingBottom: 'max(2rem, calc(var(--sab) + 1.5rem))',
             }}
           >
-            {/* Outcome Header — Special Crest for Tournament Champion & Shadow King Victory */}
+            {/* Outcome Header — Hanko Seal Crest for Champion & Shadow King Victory */}
             <div className="text-center">
               <div
-                className={`mx-auto mb-2 flex h-14 w-14 items-center justify-center rounded-2xl border-2 shadow-lg ${
+                className={`mx-auto mb-2 flex h-14 w-14 -rotate-3 items-center justify-center border-2 shadow-lg ${
                   isTournamentChampion
-                    ? 'border-amber-300 bg-gradient-to-b from-amber-400/40 to-amber-900/60 text-amber-200'
+                    ? 'border-[#f7de88] bg-[#b8860b] text-[#14100e]'
                     : isShadowKingVictory
-                      ? 'border-amber-400 bg-gradient-to-b from-red-600/45 to-amber-900/55 text-amber-300'
+                      ? 'hanko-stamp'
                       : isVictory
-                        ? 'border-amber-300/60 bg-gradient-to-b from-amber-500/30 to-amber-900/40 text-amber-300'
-                        : 'border-red-500/60 bg-gradient-to-b from-red-600/30 to-red-950/60 text-red-400'
+                        ? 'border-[#e8be5a] bg-[#2a1f10] text-[#e8be5a]'
+                        : 'border-[#cf2a1e] bg-[#2b0f0e] text-[#e0382b]'
                 }`}
               >
                 {isTournamentChampion || isShadowKingVictory ? (
@@ -373,8 +378,8 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
               </div>
 
               {(isTournamentChampion || isShadowKingVictory) && (
-                <div className="mb-1 inline-flex items-center gap-1.5 rounded-full border border-amber-300/70 bg-gradient-to-r from-amber-900/90 via-red-900/90 to-amber-900/90 px-3 py-0.5 text-[10px] font-black uppercase tracking-[0.16em] text-amber-200">
-                  <Trophy className="h-3 w-3 text-amber-300" />
+                <div className="hanko-stamp mb-1 inline-flex -rotate-2 items-center gap-1.5 px-3 py-0.5 text-[10px] font-black uppercase tracking-[0.16em]">
+                  <Trophy className="h-3 w-3" />
                   <span>
                     {isTournamentChampion ? 'Grand Final Crest' : 'Shadow King Boss Slain'}
                   </span>
@@ -382,12 +387,12 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
               )}
 
               <h2
-                className={`font-black uppercase tracking-[0.14em] sm:tracking-[0.18em] ${
+                className={`font-brush uppercase tracking-[0.1em] sm:tracking-[0.14em] ${
                   isTournamentChampion || isShadowKingVictory
-                    ? 'text-2xl text-amber-200 sm:text-3xl'
+                    ? 'text-2xl text-[#f7de9c] sm:text-3xl'
                     : isVictory
-                      ? 'text-3xl text-amber-300'
-                      : 'text-3xl text-red-400'
+                      ? 'text-3xl text-[#e8be5a]'
+                      : 'text-3xl text-[#e0382b]'
                 }`}
               >
                 {isTournamentChampion
@@ -400,14 +405,14 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
               </h2>
 
               {matchHud.wonWithAcer && (
-                <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-950/80 px-3 py-0.5 text-xs font-extrabold text-amber-200">
-                  <Crown className="h-3.5 w-3.5 text-amber-400" />
+                <div className="font-stat mt-1.5 inline-flex items-center gap-1.5 border border-[#e8be5a]/55 bg-[#291f10] px-3 py-0.5 text-xs font-extrabold text-[#f7de9c]">
+                  <Crown className="h-3.5 w-3.5 text-[#e8be5a]" />
                   Last One Standing with Acer (Creator)!
                 </div>
               )}
 
               {matchHud.winnerNames.length > 0 && (
-                <p className="mt-1.5 text-xs font-bold uppercase tracking-wider text-[#c7bdb3]">
+                <p className="font-stat mt-1.5 text-xs font-bold uppercase tracking-wider text-[#cfc3ae]">
                   Winner: {matchHud.winnerNames.join(' & ')}
                 </p>
               )}
@@ -415,12 +420,12 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
               {/* Samurai Mastery Title + Win-Streak Momentum Badge */}
               {isVictory && (
                 <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5">
-                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-[#241a12] px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-200">
-                    <Crown className="h-3 w-3 text-amber-400" />
+                  <span className="font-stat inline-flex items-center gap-1 border border-[#d9a438]/55 bg-[#241a11] px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#e8be5a]">
+                    <Crown className="h-3 w-3 text-[#e8be5a]" />
                     {masteryTitle}
                   </span>
                   {winStreak >= 2 && (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-orange-400/70 bg-gradient-to-r from-orange-900/90 to-red-900/90 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-100">
+                    <span className="hanko-stamp inline-flex -rotate-2 items-center gap-1 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider">
                       🔥 {winStreak} WIN STREAK!
                       {!profile.infiniteHydrobucks && streakBonus > 0
                         ? ` (+${streakBonus} HB)`
@@ -431,33 +436,33 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
               )}
             </div>
 
-            {/* Prize Drops (Hide redundant +HB / +Potions for Acer Creator ∞) */}
+            {/* Prize Drops */}
             {isVictory && lastPrize && (
-              <div className="mt-4 rounded-xl border border-amber-400/30 bg-[#1a1410] p-3.5">
+              <div className="mt-4 border border-[#d9a438]/35 bg-[#1b1510] p-3.5">
                 <div className="mb-2 flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-amber-300">
+                  <span className="font-woodblock flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#e8be5a]">
                     <Sparkles className="h-4 w-4" />
                     {profile.infiniteHydrobucks ? 'Creator Victory' : 'Battle Rewards'}
                   </span>
                   {!profile.infiniteHydrobucks && (
-                    <span className="flex items-center gap-1 rounded-lg bg-amber-500/20 px-2.5 py-0.5 text-xs font-black text-amber-200">
-                      <Coins className="h-3.5 w-3.5 text-amber-400" />+{lastPrize.hydrobucks} HB
+                    <span className="font-stat flex items-center gap-1 border border-[#d9a438]/50 bg-[#2a1e10] px-2.5 py-0.5 text-xs font-black text-[#e8be5a]">
+                      <Coins className="h-3.5 w-3.5 text-[#e8be5a]" />+{lastPrize.hydrobucks} HB
                     </span>
                   )}
                 </div>
 
-                <p className="text-xs font-semibold text-[#f5efe6]">{lastPrize.headline}</p>
+                <p className="text-xs font-semibold text-[#f4ead5]">{lastPrize.headline}</p>
 
-                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                <div className="font-stat mt-2.5 flex flex-wrap gap-1.5">
                   {lastPrize.unlockedArmors.map((tierId) => {
                     const tier = TIERS[tierId];
                     return (
                       <span
                         key={tierId}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-[#261d12] px-2.5 py-1 text-xs font-extrabold text-amber-200"
+                        className="inline-flex items-center gap-1.5 border border-[#d9a438]/55 bg-[#261c12] px-2.5 py-1 text-xs font-extrabold text-[#f7de9c]"
                       >
                         <span
-                          className="h-2.5 w-2.5 rounded-full"
+                          className="h-2.5 w-2.5 border border-[#f4ead5]/50"
                           style={{ backgroundColor: tier.material.primaryHex }}
                         />
                         {tier.name} Armor {tier.winOnly ? '(* Win Only!)' : ''}
@@ -470,9 +475,9 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                     return (
                       <span
                         key={weaponId}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-[#261d12] px-2.5 py-1 text-xs font-extrabold text-amber-200"
+                        className="inline-flex items-center gap-1.5 border border-[#d9a438]/55 bg-[#261c12] px-2.5 py-1 text-xs font-extrabold text-[#f7de9c]"
                       >
-                        <Trophy className="h-3 w-3 text-amber-400" />
+                        <Trophy className="h-3 w-3 text-[#e8be5a]" />
                         {weapon.displayName} {weapon.winOnly ? '(* Win Only!)' : ''}
                       </span>
                     );
@@ -485,7 +490,7 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                       return (
                         <span
                           key={pid}
-                          className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#191418] px-2 py-1 text-[11px] font-bold text-[#e2d8ce]"
+                          className="inline-flex items-center gap-1 border border-[#d9a438]/25 bg-[#1b1511] px-2 py-1 text-[11px] font-bold text-[#e5dac6]"
                         >
                           {getPotionIcon(pid as PotionId)}+{count} {pot.shortName}
                         </span>
@@ -495,28 +500,28 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
               </div>
             )}
 
-            {/* Iteration 4: Style Rank (S / A / B) & Combat Highlights */}
+            {/* Style Rank (S / A / B) Hanko Seal & Combat Highlights */}
             {isVictory && styleRank && highlights && (
-              <div className="mt-3 rounded-xl border border-amber-400/30 bg-[#151014] p-3">
+              <div className="washi-card mt-3 p-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5">
                     <div
                       aria-label={`Style Rank ${styleRank}`}
-                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 text-xl font-black shadow-lg ${
+                      className={`font-brush flex h-11 w-11 shrink-0 -rotate-4 items-center justify-center border-2 text-2xl shadow-lg ${
                         styleRank === 'S'
-                          ? 'border-amber-300 bg-gradient-to-b from-amber-500 to-amber-800 text-black'
+                          ? 'border-[#7a520a] bg-[#d9a438] text-[#14100e]'
                           : styleRank === 'A'
-                            ? 'border-red-400 bg-gradient-to-b from-red-600 to-red-900 text-amber-100'
-                            : 'border-sky-400 bg-gradient-to-b from-sky-700 to-slate-900 text-sky-100'
+                            ? 'hanko-stamp'
+                            : 'border-[#1f5d75] bg-[#132b38] text-[#a8e2f7]'
                       }`}
                     >
                       {styleRank}
                     </div>
                     <div>
-                      <div className="text-[10px] font-black uppercase tracking-[0.16em] text-[#a89f96]">
+                      <div className="font-stat text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#5a4633]">
                         Samurai Style Rank
                       </div>
-                      <div className="text-xs font-extrabold text-white">
+                      <div className="font-woodblock text-xs font-extrabold text-[#17120f]">
                         {styleRank === 'S'
                           ? 'Master of Steel!'
                           : styleRank === 'A'
@@ -527,13 +532,13 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                   </div>
 
                   {!profile.infiniteHydrobucks && styleBonusHb > 0 && (
-                    <span className="shrink-0 rounded-lg border border-amber-400/50 bg-amber-500/20 px-2 py-1 text-[11px] font-black uppercase text-amber-200">
+                    <span className="font-stat shrink-0 border border-[#9c1d13]/50 bg-[#9c1d13] px-2 py-1 text-[11px] font-black uppercase text-[#f8efd9]">
                       +{styleBonusHb} HB Style Bonus
                     </span>
                   )}
                 </div>
 
-                <div className="mt-2.5 grid grid-cols-5 gap-1 text-center text-[10px]">
+                <div className="font-stat mt-2.5 grid grid-cols-5 gap-1 text-center text-[10px]">
                   {[
                     { label: 'Parries', val: highlights.parries },
                     { label: 'Breaks', val: highlights.guardBreaks },
@@ -543,10 +548,10 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                   ].map((item) => (
                     <div
                       key={item.label}
-                      className="rounded-lg border border-white/10 bg-[#100c0e] px-1 py-1.5"
+                      className="border border-[#2b2019]/25 bg-[#17120f] px-1 py-1.5"
                     >
-                      <div className="text-xs font-black text-amber-300">{item.val}</div>
-                      <div className="truncate text-[9px] font-bold uppercase text-[#a89f96]">
+                      <div className="text-xs font-black text-[#e8be5a]">{item.val}</div>
+                      <div className="truncate text-[9px] font-bold uppercase text-[#c4b59c]">
                         {item.label}
                       </div>
                     </div>
@@ -555,18 +560,18 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
               </div>
             )}
 
-            {/* 3-Column Tournament Bracket Tree (QF -> SF -> Final -> Champion) */}
+            {/* 3-Column Tournament Bracket Tree */}
             {matchHud.mode === 'tournament' && tournament && (
-              <div className="mt-3 rounded-xl border border-white/10 bg-[#151013] p-3">
-                <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs font-black uppercase tracking-wider text-amber-300">
-                  <span>Tournament Bracket</span>
+              <div className="mt-3 border border-[#d9a438]/30 bg-[#18120e] p-3">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs font-black uppercase tracking-wider text-[#e8be5a]">
+                  <span className="font-woodblock">Tournament Bracket</span>
                   {nextOpponent ? (
-                    <span className="inline-flex items-center gap-1 rounded-md border border-red-400/50 bg-red-950/80 px-2 py-0.5 text-[10px] text-red-200">
+                    <span className="hanko-stamp inline-flex -rotate-2 items-center gap-1 px-2 py-0.5 text-[10px]">
                       <Swords className="h-3 w-3" />
                       NEXT: {nextOpponent.displayName}
                     </span>
                   ) : (
-                    <span>
+                    <span className="font-stat">
                       {tournament.championName
                         ? `Champion: ${tournament.championName}`
                         : 'Eliminated'}
@@ -574,8 +579,7 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                   )}
                 </div>
 
-                {/* 3-Stage Progression Ladder */}
-                <div className="mb-2.5 grid grid-cols-3 gap-1.5 text-center text-[10px] font-extrabold uppercase">
+                <div className="font-stat mb-2.5 grid grid-cols-3 gap-1.5 text-center text-[10px] font-extrabold uppercase">
                   {[
                     { r: 1, name: 'Quarterfinal', prize: '+150 HB' },
                     { r: 2, name: 'Semifinal', prize: '+250 HB' },
@@ -589,12 +593,12 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                     return (
                       <div
                         key={stage.r}
-                        className={`rounded-lg border px-1.5 py-1.5 ${
+                        className={`border px-1.5 py-1.5 ${
                           cleared
-                            ? 'border-emerald-500/50 bg-emerald-950/60 text-emerald-200'
+                            ? 'border-[#479c73]/55 bg-[#12261d] text-[#9de3be]'
                             : current
-                              ? 'border-amber-400 bg-[#2b1f12] text-amber-200'
-                              : 'border-white/10 bg-[#120e10] text-[#7a706a]'
+                              ? 'border-[#e8be5a] bg-[#2a1d10] text-[#f7de9c]'
+                              : 'border-[#d9a438]/15 bg-[#14100d] text-[#837768]'
                         }`}
                       >
                         <div className="truncate">{stage.name}</div>
@@ -604,19 +608,18 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                   })}
                 </div>
 
-                {/* 8-Fighter Roster Status */}
-                <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                <div className="font-stat grid grid-cols-2 gap-1.5 text-[11px]">
                   {tournament.participants.map((p) => (
                     <div
                       key={p.id}
-                      className={`flex items-center justify-between rounded-lg border px-2 py-1 ${
+                      className={`flex items-center justify-between border px-2 py-1 ${
                         p.eliminated
-                          ? 'border-white/5 bg-[#110d0f] text-[#756b65] line-through'
+                          ? 'border-[#d9a438]/10 bg-[#120e0c] text-[#7a6f62] line-through'
                           : p.isPlayer
-                            ? 'border-amber-400/60 bg-[#261b12] font-extrabold text-amber-200'
+                            ? 'border-[#e8be5a]/70 bg-[#281d12] font-extrabold text-[#f7de9c]'
                             : nextOpponent?.id === p.id
-                              ? 'border-red-400/60 bg-[#261216] font-extrabold text-red-200'
-                              : 'border-white/15 bg-[#1b1518] text-[#e5dcd3]'
+                              ? 'border-[#cf2a1e]/70 bg-[#2a1110] font-extrabold text-[#f5b4ae]'
+                              : 'border-[#d9a438]/20 bg-[#1b1511] text-[#e5dac6]'
                       }`}
                     >
                       <span className="truncate">{p.displayName}</span>
@@ -645,11 +648,11 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                     if (onNextRound) onNextRound();
                     else nextTournamentRound();
                   }}
-                  className={`crimson-cta flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl text-sm font-black uppercase tracking-widest text-white ${FOCUS_RING}`}
+                  className={`katana-cta font-brush flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 text-base uppercase tracking-widest text-[#f8efd9] ${FOCUS_RING}`}
                 >
                   <span>Next Tournament Round</span>
                   <ChevronRight className="h-4 w-4" />
-                  <span className="hidden rounded bg-black/25 px-1.5 py-0.5 text-[10px] font-bold tracking-normal text-amber-100/90 sm:inline">
+                  <span className="font-stat hidden bg-black/30 px-1.5 py-0.5 text-[10px] font-bold tracking-normal text-[#f7de9c] sm:inline">
                     [Enter]
                   </span>
                 </button>
@@ -661,11 +664,11 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                     if (onRematch) onRematch();
                     else rematch();
                   }}
-                  className={`crimson-cta flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl text-sm font-black uppercase tracking-widest text-white ${FOCUS_RING}`}
+                  className={`katana-cta font-brush flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 text-base uppercase tracking-widest text-[#f8efd9] ${FOCUS_RING}`}
                 >
                   <RotateCcw className="h-4 w-4" />
                   <span>Rematch</span>
-                  <span className="hidden rounded bg-black/25 px-1.5 py-0.5 text-[10px] font-bold tracking-normal text-amber-100/90 sm:inline">
+                  <span className="font-stat hidden bg-black/30 px-1.5 py-0.5 text-[10px] font-bold tracking-normal text-[#f7de9c] sm:inline">
                     [Enter]
                   </span>
                 </button>
@@ -679,14 +682,14 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                     if (onOpenArmory) onOpenArmory();
                     else openArmory();
                   }}
-                  className={`flex min-h-[46px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border bg-[#231a14] text-xs font-extrabold uppercase tracking-wider text-amber-200 hover:border-amber-300 ${
-                    hasUnseenArmoryUnlock ? 'border-amber-300' : 'border-amber-400/45'
+                  className={`font-woodblock flex min-h-[46px] cursor-pointer items-center justify-center gap-1.5 border bg-[#221912] text-xs font-extrabold uppercase tracking-wider text-[#e8be5a] hover:border-[#e8be5a] ${
+                    hasUnseenArmoryUnlock ? 'border-[#e8be5a]' : 'border-[#d9a438]/50'
                   } ${FOCUS_RING}`}
                 >
                   <ShoppingBag className="h-4 w-4" />
                   <span>Armory</span>
                   {hasUnseenArmoryUnlock && (
-                    <span className="shrink-0 rounded-full bg-amber-400 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-black">
+                    <span className="hanko-stamp shrink-0 -rotate-3 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider">
                       NEW
                     </span>
                   )}
@@ -699,7 +702,7 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                     if (onReturnToTitle) onReturnToTitle();
                     else returnToTitle();
                   }}
-                  className={`flex min-h-[46px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-[#1b1518] text-xs font-extrabold uppercase tracking-wider text-[#e5dcd3] hover:border-white/35 ${FOCUS_RING}`}
+                  className={`font-woodblock flex min-h-[46px] cursor-pointer items-center justify-center gap-1.5 border border-[#d9a438]/25 bg-[#1b1511] text-xs font-extrabold uppercase tracking-wider text-[#e5dac6] hover:border-[#d9a438]/60 ${FOCUS_RING}`}
                 >
                   <Home className="h-4 w-4" />
                   Title

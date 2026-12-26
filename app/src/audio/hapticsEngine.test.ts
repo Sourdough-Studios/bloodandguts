@@ -66,6 +66,7 @@ describe('hapticsEngine', () => {
       writable: true,
     });
 
+    const nowSpy = vi.spyOn(performance, 'now').mockReturnValue(1_000);
     const engine = createHapticsEngine();
     engine.lightHit();
     engine.heavyHit();
@@ -84,11 +85,11 @@ describe('hapticsEngine', () => {
     expect(vibrateSpy).toHaveBeenCalledTimes(13);
 
     // Weapon-aware comboStrike patterns (dagger flurry vs axe heavy)
-    vi.spyOn(performance, 'now').mockReturnValue(2_000);
+    nowSpy.mockReturnValue(2_000);
     engine.comboStrike(2, 'dagger');
     expect(vibrateSpy).toHaveBeenLastCalledWith([18, 12, 18, 12, 26]);
 
-    vi.spyOn(performance, 'now').mockReturnValue(2_500);
+    nowSpy.mockReturnValue(2_500);
     engine.comboStrike(2, 'axe');
     expect(vibrateSpy).toHaveBeenLastCalledWith([42, 20, 34]);
 
@@ -99,7 +100,7 @@ describe('hapticsEngine', () => {
     // Disabled state blocks all triggers
     engine.setEnabled(false);
     expect(engine.isEnabled()).toBe(false);
-    vi.spyOn(performance, 'now').mockReturnValue(10_000);
+    nowSpy.mockReturnValue(10_000);
     engine.ko();
     expect(vibrateSpy).toHaveBeenCalledTimes(15);
   });

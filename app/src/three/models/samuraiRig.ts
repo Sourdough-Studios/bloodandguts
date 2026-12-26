@@ -187,14 +187,52 @@ function createContactShadowTexture(size = 64): THREE.CanvasTexture | null {
 }
 
 /**
+ * Builds a single normal-extruded charcoal Sumi-e ink outline geometry (`BackSide`)
+ * from a list of static geometries in a pivot so fighters pop like Okami / Afro Samurai
+ * with only +1 draw call per major silhouette pivot!
+ */
+function buildSumiOutlineGeometry(
+  sourceGeos: THREE.BufferGeometry[],
+  thickness: number
+): THREE.BufferGeometry | null {
+  if (sourceGeos.length === 0) return null;
+  const stripped: THREE.BufferGeometry[] = [];
+  for (const src of sourceGeos) {
+    const g = src.clone();
+    for (const attrName of Object.keys(g.attributes)) {
+      if (attrName !== 'position' && attrName !== 'normal') {
+        g.deleteAttribute(attrName);
+      }
+    }
+    if (!g.attributes.normal) g.computeVertexNormals();
+    const pos = g.attributes.position as THREE.BufferAttribute;
+    const norm = g.attributes.normal as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      pos.setXYZ(
+        i,
+        pos.getX(i) + norm.getX(i) * thickness,
+        pos.getY(i) + norm.getY(i) * thickness,
+        pos.getZ(i) + norm.getZ(i) * thickness
+      );
+    }
+    stripped.push(g);
+  }
+  const merged = mergeGeometries(stripped, false);
+  for (const g of stripped) g.dispose();
+  return merged;
+}
+
+/**
  * Merges static child meshes inside a single articulated pivot (preserving child pivots/groups
- * like forearms, shins, capeLower, crownGroup, weaponMount) into 1 mesh per material.
- * Slashes per-samurai draw calls by ~3-4x with zero visual or animation change!
+ * like forearms, shins, capeLower, crownGroup, weaponMount) into 1 mesh per material,
+ * plus an optional single batched BackSide Sumi-e ink outline mesh!
  */
 function batchPivotStaticMeshes(
   pivot: THREE.Group,
   trackedGeos: THREE.BufferGeometry[],
-  preserveGroups: Set<THREE.Object3D>
+  preserveGroups: Set<THREE.Object3D>,
+  outlineMat?: THREE.Material,
+  outlineThickness = 0.022
 ): void {
   pivot.updateMatrixWorld(true);
   const invPivotWorld = new THREE.Matrix4().copy(pivot.matrixWorld).invert();
@@ -202,6 +240,7 @@ function batchPivotStaticMeshes(
 
   const toRemove: THREE.Mesh[] = [];
   const buckets = new Map<THREE.Material, { geos: THREE.BufferGeometry[]; hasUv: boolean }>();
+  const outlineSources: THREE.BufferGeometry[] = [];
 
   const collect = (node: THREE.Object3D) => {
     for (const child of node.children) {
@@ -219,6 +258,7 @@ function batchPivotStaticMeshes(
         if (!g.attributes.normal) g.computeVertexNormals();
         if (g.attributes.uv) bucket.hasUv = true;
         bucket.geos.push(g);
+        if (outlineMat) outlineSources.push(g);
         toRemove.push(child);
       } else if (child instanceof THREE.Group) {
         collect(child);
@@ -227,8 +267,20 @@ function batchPivotStaticMeshes(
   };
 
   collect(pivot);
+
+  if (outlineMat && outlineSources.length > 0) {
+    const outlineGeo = buildSumiOutlineGeometry(outlineSources, outlineThickness);
+    if (outlineGeo) {
+      trackedGeos.push(outlineGeo);
+      const outlineMesh = new THREE.Mesh(outlineGeo, outlineMat);
+      outlineMesh.castShadow = false;
+      outlineMesh.receiveShadow = false;
+      outlineMesh.name = 'sumi_ink_outline';
+      pivot.add(outlineMesh);
+    }
+  }
+
   if (toRemove.length <= buckets.size) {
-    // Already minimal (<= 1 mesh per material) — dispose temp clones and skip
     for (const b of buckets.values()) {
       for (const g of b.geos) g.dispose();
     }
@@ -449,28 +501,34 @@ export function createSamuraiRig(
   capeLower.position.set(0, -0.51, -0.05);
   capeUpper.add(capeLower);
 
-  const lowerCapeGeo = trackGeo(geometries, new THREE.PlaneGeometry(0.53, 0.52, 6, 4));
+  const lowerCapeGeo = trackGeo(geometries, new THREE.PlaneGeometry(0.54, 0.56, 8, 5));
   const lPos = lowerCapeGeo.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < lPos.count; i++) {
     const x = lPos.getX(i);
     const y = lPos.getY(i);
-    const v = 0.5 - y / 0.52;
-    const u = x / 0.265;
+    const v = 0.5 - y / 0.56;
+    const u = x / 0.27;
+    // Asymmetric battle-tattered V-notches along bottom hem for authentic Samurai entropy!
+    const notch =
+      v > 0.78
+        ? (Math.sin(u * 4.7 + 0.6) * 0.055 + (u > 0.2 && u < 0.55 ? 0.085 : 0) + (u < -0.45 ? 0.06 : 0))
+        : 0;
     lPos.setXYZ(
       i,
-      x * (1.0 + v * 0.18),
-      y - 0.26,
-      -v * 0.08 + Math.sin(u * Math.PI * 2.5) * 0.024
+      x * (1.0 + v * 0.2),
+      y - 0.28 + notch,
+      -v * 0.09 + Math.sin(u * Math.PI * 2.5) * 0.026
     );
   }
   lowerCapeGeo.computeVertexNormals();
   capeLower.add(new THREE.Mesh(lowerCapeGeo, materials.cloth));
 
   const capeHemTrim = new THREE.Mesh(
-    trackGeo(geometries, new THREE.BoxGeometry(0.62, 0.045, 0.024)),
+    trackGeo(geometries, new THREE.BoxGeometry(0.58, 0.036, 0.02)),
     materials.secondary
   );
-  capeHemTrim.position.set(0, -0.52, -0.08);
+  capeHemTrim.position.set(-0.02, -0.48, -0.075);
+  capeHemTrim.rotation.z = 0.04;
   capeLower.add(capeHemTrim);
 
   // --- HEAD PIVOT ---
@@ -604,17 +662,18 @@ export function createSamuraiRig(
     crestGroup.add(crestCenter);
 
     for (const side of [-1, 1]) {
+      // Bolder sweeping Afro Samurai / Okami Maedate crescent horns
       const crescentCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(side * 0.02, 0.02, 0.0),
-        new THREE.Vector3(side * 0.15, 0.09, 0.01),
-        new THREE.Vector3(side * 0.25, 0.22, 0.0),
-        new THREE.Vector3(side * 0.22, 0.34, -0.02),
+        new THREE.Vector3(side * 0.19, 0.1, 0.02),
+        new THREE.Vector3(side * 0.31, 0.27, 0.0),
+        new THREE.Vector3(side * 0.26, 0.42, -0.03),
       ]);
       const crescent = new THREE.Mesh(
-        trackGeo(geometries, new THREE.TubeGeometry(crescentCurve, 14, 0.02, 6, false)),
+        trackGeo(geometries, new THREE.TubeGeometry(crescentCurve, 14, 0.023, 6, false)),
         materials.secondary
       );
-      crescent.scale.set(1, 1, 0.45);
+      crescent.scale.set(1, 1, 0.48);
       crestGroup.add(crescent);
     }
   }
@@ -824,12 +883,16 @@ export function createSamuraiRig(
   const { legPivot: leftLeg, shinPivot: leftShin } = buildLeg(-1);
   const { legPivot: rightLeg, shinPivot: rightShin } = buildLeg(1);
 
-  // Batch static meshes inside each articulated pivot (by material) for 3x-4x fewer draw calls!
+  // Batch static meshes inside each articulated pivot + add bold charcoal Sumi-e ink outlines!
   const preservePivots = new Set<THREE.Object3D>([
     hips, torso, head, leftArm, rightArm, leftForearm, rightForearm,
     leftLeg, rightLeg, leftShin, rightShin, weaponMount, capeUpper, capeLower,
   ]);
   if (crownGroup) preservePivots.add(crownGroup);
+
+  const outlinedPivots = new Set<THREE.Object3D>([
+    torso, head, leftArm, rightArm, leftForearm, rightForearm, leftLeg, rightLeg, leftShin, rightShin, weapon.group,
+  ]);
 
   const pivotsToBatch = [
     hips, torso, head, leftArm, leftForearm, rightArm, rightForearm,
@@ -837,11 +900,13 @@ export function createSamuraiRig(
   ];
   if (crownGroup) pivotsToBatch.push(crownGroup);
   for (const pv of pivotsToBatch) {
-    batchPivotStaticMeshes(pv, geometries, preservePivots);
+    const useOutline = outlinedPivots.has(pv);
+    const thickness = pv === weapon.group ? 0.014 : pv === head ? 0.02 : 0.024;
+    batchPivotStaticMeshes(pv, geometries, preservePivots, useOutline ? materials.outline : undefined, thickness);
   }
 
   root.traverse((obj) => {
-    if (obj instanceof THREE.Mesh) {
+    if (obj instanceof THREE.Mesh && obj.name !== 'sumi_ink_outline') {
       obj.castShadow = true;
       obj.receiveShadow = true;
     }
@@ -1023,7 +1088,7 @@ export function createSamuraiRig(
       weaponMount.remove(rig.weapon.group);
       rig.weapon.dispose();
       weapon = createWeaponMesh(normalized, resolvedTier, materials);
-      batchPivotStaticMeshes(weapon.group, geometries, preservePivots);
+      batchPivotStaticMeshes(weapon.group, geometries, preservePivots, materials.outline, 0.014);
       rig.weapon = weapon;
       rig.weaponId = normalized;
       weaponMount.rotation.copy(weapon.gripEuler);

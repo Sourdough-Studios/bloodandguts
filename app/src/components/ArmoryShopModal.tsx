@@ -34,7 +34,7 @@ export interface ArmoryShopModalProps {
 type ArmoryTab = 'armor' | 'weapons' | 'specials' | 'potions';
 
 const FOCUS_RING =
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-1 focus-visible:ring-offset-[#0c090a]';
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8be5a] focus-visible:ring-offset-1 focus-visible:ring-offset-[#120e0c]';
 
 const WEAPON_SIGNATURE_TECHNIQUES: Record<WeaponId, string> = {
   sword: '3rd Hit: Crescent Finisher · Extended Parry Riposte',
@@ -52,11 +52,11 @@ const WEAPON_SIGNATURE_TECHNIQUES: Record<WeaponId, string> = {
 function getPotionIcon(potionId: PotionId) {
   switch (potionId) {
     case 'flame_resistance_potion':
-      return <Flame className="h-4 w-4 shrink-0 text-black" aria-hidden="true" />;
+      return <Flame className="h-4 w-4 shrink-0 text-[#14100e]" aria-hidden="true" />;
     case 'water_bottle':
-      return <Droplets className="h-4 w-4 shrink-0 text-black" aria-hidden="true" />;
+      return <Droplets className="h-4 w-4 shrink-0 text-[#14100e]" aria-hidden="true" />;
     case 'gold_resistance_potion':
-      return <Shield className="h-4 w-4 shrink-0 text-black" aria-hidden="true" />;
+      return <Shield className="h-4 w-4 shrink-0 text-[#14100e]" aria-hidden="true" />;
   }
 }
 
@@ -102,12 +102,11 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
       ).triggerArmoryPreview,
   );
 
+  const profile = profiles[activeProfileId];
   const isPreviewingAny = Boolean(armoryPreviewArmor || armoryPreviewWeapon);
   const previewLabelParts: string[] = [];
   if (armoryPreviewArmor) previewLabelParts.push(`${TIERS[armoryPreviewArmor].name} Armor`);
   if (armoryPreviewWeapon) previewLabelParts.push(WEAPONS[armoryPreviewWeapon].displayName);
-
-  const profile = profiles[activeProfileId];
 
   const playClick = () => {
     if (!muted) soundEngine.playUiClick();
@@ -205,7 +204,7 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
 
   return (
     <div
-      className="pointer-events-none fixed inset-x-0 top-0 z-40 flex h-[100dvh] max-h-[100dvh] items-center justify-center bg-[#090607]/85 p-2 sm:p-4 lg:justify-end lg:bg-transparent"
+      className="pointer-events-none fixed inset-x-0 top-0 z-40 flex h-[100dvh] max-h-[100dvh] items-center justify-center bg-[#0c0907]/88 p-2 sm:p-4 lg:justify-end lg:bg-transparent"
       style={{
         paddingTop: 'max(0.6rem, var(--sat))',
         paddingBottom: 'max(0.75rem, var(--sab))',
@@ -216,11 +215,11 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
       aria-modal="true"
       aria-label="Armory and Shop"
     >
-      {/* Desktop / iPad Landscape Split-Screen Live 3D Samurai Preview Badge with Test Swing, Test Special & Try-Before-You-Buy Status */}
-      <div className="pointer-events-auto fixed bottom-4 left-4 hidden max-w-[320px] rounded-2xl border border-amber-400/40 bg-[#120d0f]/94 p-3 text-xs text-[#f5efe6] shadow-2xl lg:block xl:max-w-[380px]">
+      {/* Desktop / iPad Landscape Split-Screen Live 3D Samurai Preview Badge */}
+      <div className="woodblock-panel pointer-events-auto fixed bottom-4 left-4 hidden max-w-[320px] p-3 text-xs text-[#f4ead5] lg:block xl:max-w-[380px]">
         <div className="flex items-center justify-between gap-2">
-          <div className="text-[10px] font-black uppercase tracking-[0.16em] text-amber-300">
-            Live 3D Dojo Preview
+          <div className="font-woodblock text-[11px] font-extrabold uppercase tracking-[0.16em] text-[#e8be5a]">
+            Live 3D Dojo Forge
           </div>
           {isPreviewingAny && (
             <button
@@ -231,7 +230,7 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                 setArmoryPreviewWeapon?.(null);
               }}
               aria-label="Reset 3D Preview to equipped gear"
-              className={`inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-lg border border-sky-400/50 bg-sky-950/80 px-2.5 text-[10px] font-black uppercase tracking-wider text-sky-200 hover:border-sky-300 ${FOCUS_RING}`}
+              className={`font-stat inline-flex min-h-[44px] cursor-pointer items-center gap-1 border border-[#58b8d6]/55 bg-[#11222b] px-2.5 text-[10px] font-extrabold uppercase tracking-wider text-[#9ee0f5] hover:border-[#9ee0f5] ${FOCUS_RING}`}
             >
               <RotateCcw className="h-3 w-3" />
               <span>Reset</span>
@@ -240,12 +239,12 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
         </div>
 
         {isPreviewingAny ? (
-          <div className="mt-1 rounded-lg border border-sky-400/45 bg-sky-950/60 px-2 py-1 text-[11px] font-extrabold text-sky-200">
+          <div className="font-stat mt-1 border-l-2 border-[#58b8d6] bg-[#11222b] px-2 py-1 text-[11px] font-bold text-[#a8e2f7]">
             Previewing: {previewLabelParts.join(' · ')}
           </div>
         ) : (
-          <div className="mt-0.5 text-[11px] font-semibold text-[#c7bdb3]">
-            Click Preview on any Tier or Weapon to try it live!
+          <div className="font-stat mt-0.5 text-[11px] text-[#c4b59c]">
+            Click Preview 3D on any Tier or Weapon to inspect it live!
           </div>
         )}
 
@@ -259,7 +258,7 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                 tierId: armoryPreviewArmor ?? profile.equippedArmor,
               });
             }}
-            className={`crimson-cta flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2.5 text-[11px] font-black uppercase tracking-wider text-white ${FOCUS_RING}`}
+            className={`katana-cta font-stat flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 px-2.5 text-xs font-extrabold uppercase tracking-wider text-[#f8efd9] ${FOCUS_RING}`}
           >
             <Swords className="h-3.5 w-3.5 shrink-0" />
             <span>Test Swing</span>
@@ -273,33 +272,33 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                 abilityId: profile.equippedSpecial,
               });
             }}
-            className={`flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-amber-400/55 bg-[#261a12] px-2.5 text-[11px] font-black uppercase tracking-wider text-amber-200 transition-colors hover:border-amber-300 hover:bg-[#332217] ${FOCUS_RING}`}
+            className={`font-stat flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 border border-[#d9a438]/60 bg-[#251a12] px-2.5 text-xs font-extrabold uppercase tracking-wider text-[#e8be5a] transition-colors hover:border-[#e8be5a] hover:bg-[#312217] ${FOCUS_RING}`}
           >
-            <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+            <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#e8be5a]" />
             <span>Test Special</span>
           </button>
         </div>
       </div>
 
-      <div className="iron-panel pointer-events-auto flex max-h-[calc(100dvh-1.5rem)] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-amber-400/35 lg:max-w-[580px] xl:max-w-[700px]">
+      <div className="woodblock-panel pointer-events-auto flex max-h-[calc(100dvh-1.5rem)] w-full max-w-4xl flex-col overflow-hidden lg:max-w-[580px] xl:max-w-[700px]">
         {/* Header — Single X Close Button Always Pinned Top-Right on Title Row */}
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#140e11] px-4 py-3">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#d9a438]/30 bg-[#17110e] px-4 py-3">
           <div className="order-1 min-w-0 flex-1">
-            <h2 className="text-lg font-black uppercase tracking-[0.14em] text-[#f5efe6] sm:text-xl">
-              Armory &amp; Shop
+            <h2 className="font-brush text-lg uppercase tracking-[0.1em] text-[#f4ead5] sm:text-xl">
+              Armory &amp; Forge
             </h2>
-            <p className="truncate text-xs text-[#a89f96]">
+            <p className="font-stat truncate text-xs text-[#b4a68e]">
               {profile.label} · Your Weapon Is Your Name
             </p>
           </div>
 
           <div className="order-3 flex w-full items-center gap-2 sm:order-2 sm:w-auto">
-            <div className="flex min-h-[44px] items-center gap-1.5 rounded-xl border border-amber-400/35 bg-[#1e1610] px-3 text-sm font-black text-amber-300">
-              <Coins className="h-4 w-4 text-amber-400" />
+            <div className="font-stat flex min-h-[44px] items-center gap-1.5 border border-[#d9a438]/55 bg-[#221910] px-3 text-sm font-extrabold text-[#e8be5a]">
+              <Coins className="h-4 w-4 text-[#e8be5a]" />
               <span>
                 {profile.infiniteHydrobucks ? '∞' : profile.hydrobucks.toLocaleString()}
               </span>
-              <span className="text-[11px] font-bold uppercase text-amber-200/80">Hydrobucks</span>
+              <span className="text-[11px] font-bold uppercase text-[#d9a438]/85">Hydrobucks</span>
             </div>
           </div>
 
@@ -307,15 +306,15 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
             type="button"
             onClick={handleClose}
             aria-label="Close Armory and Shop"
-            className={`order-2 flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/15 bg-[#20181b] text-[#f5efe6] transition-colors hover:border-red-400 hover:text-red-300 sm:order-3 ${FOCUS_RING}`}
+            className={`order-2 flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center border border-[#d9a438]/30 bg-[#221914] text-[#f4ead5] transition-colors hover:border-[#cf2a1e] hover:text-[#f27a72] sm:order-3 ${FOCUS_RING}`}
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        {/* Tabs — Active Tab Unmistakably Highlighted, Inactive Neutral */}
+        {/* Tabs — Katana-Edge Woodblock Tabs */}
         <div
-          className="grid shrink-0 grid-cols-2 gap-1.5 border-b border-white/10 bg-[#110c0e] px-3 py-2 sm:grid-cols-4 xl:flex xl:flex-row"
+          className="grid shrink-0 grid-cols-2 gap-1.5 border-b border-[#d9a438]/25 bg-[#120e0c] px-3 py-2 sm:grid-cols-4 xl:flex xl:flex-row"
           role="tablist"
           aria-label="Armory categories"
         >
@@ -331,10 +330,10 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                   setActiveTab(tab.id);
                 }}
                 aria-selected={active}
-                className={`flex min-h-[44px] min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-2 text-xs font-extrabold uppercase tracking-wide transition-colors xl:shrink-0 xl:px-3.5 xl:text-sm xl:tracking-wider ${FOCUS_RING} ${
+                className={`font-woodblock flex min-h-[44px] min-w-0 cursor-pointer items-center justify-center gap-1.5 border px-2 text-xs font-extrabold uppercase tracking-wide transition-colors xl:shrink-0 xl:px-3.5 xl:text-sm xl:tracking-wider ${FOCUS_RING} ${
                   active
-                    ? 'border-amber-400 bg-gradient-to-b from-red-700 to-red-900 text-white shadow'
-                    : 'border-white/10 bg-[#1a1316] text-[#c7bdb3] hover:border-white/25 hover:text-white'
+                    ? 'border-[#e8be5a] bg-[#a81e14] text-[#f8efd9]'
+                    : 'border-[#d9a438]/20 bg-[#1a1411] text-[#c4b59c] hover:border-[#d9a438]/55 hover:text-[#f4ead5]'
                 }`}
               >
                 {tab.icon}
@@ -349,8 +348,8 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                   )}
                 </span>
                 <span
-                  className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] ${
-                    active ? 'bg-amber-400/25 text-amber-200' : 'bg-black/40 text-[#a89f96]'
+                  className={`font-stat shrink-0 px-1.5 py-0.5 text-[10px] ${
+                    active ? 'bg-black/35 text-[#f7d894]' : 'bg-black/40 text-[#b4a68e]'
                   }`}
                 >
                   {tab.count}
@@ -363,10 +362,10 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
         {/* Feedback Strip */}
         {feedback && (
           <div
-            className={`flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2 text-xs font-bold ${
+            className={`font-stat flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2 text-xs font-bold ${
               feedback.ok
-                ? 'border-emerald-500/30 bg-emerald-950/90 text-emerald-200'
-                : 'border-red-500/30 bg-red-950/90 text-red-200'
+                ? 'border-[#479c73]/40 bg-[#12261d] text-[#a5e8c6]'
+                : 'border-[#cf2a1e]/45 bg-[#2b100e] text-[#f5b4ae]'
             }`}
           >
             <span>{feedback.text}</span>
@@ -392,11 +391,11 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
           {/* ARMOR TAB */}
           {activeTab === 'armor' && (
             <div className="space-y-2.5">
-              <div className="rounded-xl border border-white/10 bg-[#140f12] px-3 py-2 text-[11px] text-[#c7bdb3]">
-                <strong className="text-amber-300">Legend:</strong> Rarer tiers grant faster
+              <div className="washi-card font-stat px-3 py-2 text-[11px] font-bold text-[#2b2019]">
+                <strong className="text-[#9c1d13]">Legend:</strong> Rarer tiers grant faster
                 movement &amp; shorter cooldowns ·{' '}
-                <span className="font-bold text-amber-300">* Win Only</span> = Unlock by winning
-                Tournament or Shadow King battles.
+                <span className="font-extrabold text-[#9c1d13]">* Win Only</span> = Unlock by
+                winning Tournament or Shadow King battles.
               </div>
 
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
@@ -410,48 +409,48 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                   return (
                     <div
                       key={tier.id}
-                      className={`flex flex-col justify-between rounded-xl border p-3 transition-colors ${
+                      className={`flex flex-col justify-between border p-3 transition-colors ${
                         isPreviewing
-                          ? 'border-sky-400 bg-[#121e28]'
+                          ? 'border-2 border-[#58b8d6] bg-[#122029]'
                           : equipped
-                            ? 'border-amber-400 bg-[#251a14]'
-                            : 'border-white/10 bg-[#161114]'
+                            ? 'border-2 border-[#e8be5a] bg-[#261b12]'
+                            : 'border-[#d9a438]/25 bg-[#1b1511]'
                       }`}
                     >
                       <div>
-                        {/* Color Swatch Strip */}
+                        {/* Lacquer Color Swatch Bar */}
                         <div
-                          className="mb-2.5 h-3 w-full rounded-full border border-white/20"
+                          className="mb-2.5 h-2.5 w-full border border-[#f4ead5]/25"
                           style={{
                             background: `linear-gradient(90deg, ${tier.material.primaryHex} 0%, ${tier.material.accentHex} 60%, ${tier.material.emissiveHex} 100%)`,
                           }}
                         />
                         <div className="flex items-start justify-between gap-2">
                           <div>
-                            <div className="text-[10px] font-bold uppercase tracking-widest text-[#a89f96]">
+                            <div className="font-stat text-[10px] font-bold uppercase tracking-widest text-[#b4a68e]">
                               Tier #{tier.rank}
                             </div>
-                            <h3 className="flex items-center gap-1.5 text-sm font-black text-white">
+                            <h3 className="font-woodblock flex items-center gap-1.5 text-sm font-extrabold text-[#f4ead5]">
                               {tier.id === 'golden_crown' && (
-                                <Crown className="h-4 w-4 text-amber-400" />
+                                <Crown className="h-4 w-4 text-[#e8be5a]" />
                               )}
                               {tier.name}
                             </h3>
                           </div>
 
                           {tier.starter && (
-                            <span className="rounded-md bg-emerald-900/90 px-2 py-0.5 text-[10px] font-extrabold uppercase text-emerald-200">
+                            <span className="font-stat border border-[#479c73]/50 bg-[#12261d] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#9de3be]">
                               Starter
                             </span>
                           )}
                           {tier.winOnly && (
-                            <span className="rounded-md border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 text-[10px] font-extrabold uppercase text-amber-300">
+                            <span className="hanko-stamp -rotate-2 px-1.5 py-0.5 text-[9px] font-black uppercase">
                               * Win Only
                             </span>
                           )}
                         </div>
 
-                        <p className="mt-1.5 text-[11px] text-[#a89f96]">
+                        <p className="font-stat mt-1.5 text-[11px] text-[#b4a68e]">
                           Speed +{tier.speedBonus.toFixed(2)} · Cooldown{' '}
                           {Math.round(tier.cooldownScale * 100)}%
                         </p>
@@ -466,10 +465,10 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                               setArmoryPreviewArmor?.(isPreviewing ? null : tier.id);
                             }}
                             aria-pressed={isPreviewing}
-                            className={`hidden min-h-[44px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border text-[11px] font-extrabold uppercase tracking-wider transition-colors lg:flex ${FOCUS_RING} ${
+                            className={`font-stat hidden min-h-[44px] w-full cursor-pointer items-center justify-center gap-1.5 border text-[11px] font-extrabold uppercase tracking-wider transition-colors lg:flex ${FOCUS_RING} ${
                               isPreviewing
-                                ? 'border-sky-300 bg-sky-950/90 text-sky-200'
-                                : 'border-sky-400/40 bg-[#131b22] text-sky-200 hover:border-sky-300'
+                                ? 'border-[#58b8d6] bg-[#112530] text-[#a8e2f7]'
+                                : 'border-[#58b8d6]/40 bg-[#131d23] text-[#9ad5ea] hover:border-[#58b8d6]'
                             }`}
                           >
                             <Eye className="h-3.5 w-3.5" />
@@ -477,7 +476,7 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                           </button>
                         )}
                         {equipped ? (
-                          <div className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-amber-400/60 bg-amber-500/15 text-xs font-black uppercase text-amber-300">
+                          <div className="font-stat flex min-h-[44px] items-center justify-center gap-1.5 border border-[#e8be5a]/70 bg-[#2e2112] text-xs font-extrabold uppercase tracking-wider text-[#e8be5a]">
                             <Check className="h-4 w-4" />
                             Equipped
                           </div>
@@ -489,16 +488,16 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                               equipArmor(tier.id);
                               showFeedback(`Equipped ${tier.name} Armor!`, true);
                             }}
-                            className={`min-h-[44px] w-full cursor-pointer rounded-lg border border-white/20 bg-[#251d21] text-xs font-extrabold uppercase tracking-wider text-white hover:border-amber-400/60 hover:bg-[#32262c] ${FOCUS_RING}`}
+                            className={`font-stat min-h-[44px] w-full cursor-pointer border border-[#d9a438]/40 bg-[#251d17] text-xs font-extrabold uppercase tracking-wider text-[#f4ead5] hover:border-[#e8be5a] hover:bg-[#31251c] ${FOCUS_RING}`}
                           >
                             Equip
                           </button>
                         ) : tier.winOnly ? (
-                          <div className="flex min-h-[44px] flex-col items-center justify-center rounded-lg border border-amber-500/30 bg-[#1c1610] px-2 text-center text-[11px] font-bold text-amber-300/90">
+                          <div className="font-stat flex min-h-[44px] flex-col items-center justify-center border border-[#d9a438]/35 bg-[#1d1610] px-2 text-center text-[11px] font-bold text-[#e8be5a]/90">
                             <span className="flex items-center gap-1">
                               <Lock className="h-3 w-3" />* Win Only
                             </span>
-                            <span className="text-[9px] text-amber-200/75">
+                            <span className="text-[9px] text-[#c4b59c]">
                               Win Tournament or Shadow King
                             </span>
                           </div>
@@ -507,10 +506,10 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                             type="button"
                             disabled={!canAfford}
                             onClick={() => handleBuyArmor(tier.id, tier.name)}
-                            className={`flex min-h-[44px] w-full flex-col items-center justify-center rounded-lg px-2 text-xs font-black uppercase tracking-wider transition-colors ${FOCUS_RING} ${
+                            className={`font-stat flex min-h-[44px] w-full flex-col items-center justify-center px-2 text-xs font-extrabold uppercase tracking-wider transition-colors ${FOCUS_RING} ${
                               canAfford
-                                ? 'crimson-cta cursor-pointer text-white'
-                                : 'cursor-not-allowed border border-white/10 bg-[#1a1518] text-[#9b8f88]'
+                                ? 'katana-cta cursor-pointer text-[#f8efd9]'
+                                : 'cursor-not-allowed border border-[#d9a438]/15 bg-[#191411] text-[#8d8070]'
                             }`}
                           >
                             <span className="flex items-center gap-1">
@@ -518,7 +517,7 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                               Buy {tier.price.toLocaleString()} HB
                             </span>
                             {!canAfford && (
-                              <span className="text-[9px] font-bold text-red-300/90">
+                              <span className="text-[9px] font-bold text-[#e6736a]">
                                 Need +{deficit.toLocaleString()} HB
                               </span>
                             )}
@@ -536,17 +535,17 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
           {activeTab === 'weapons' && (
             <div className="space-y-2.5">
               {/* Availability Lock Legend */}
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-white/10 bg-[#140f12] px-3 py-2 text-[11px] text-[#c7bdb3]">
-                <strong className="text-amber-300">Unlock Key:</strong>
+              <div className="washi-card font-stat flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-[11px] font-bold text-[#2b2019]">
+                <strong className="text-[#9c1d13]">Unlock Key:</strong>
                 <span>
-                  <strong className="text-orange-300">▲ Must Buy</strong> = Shop (Hydrobucks)
+                  <strong className="text-[#9e4710]">▲ Must Buy</strong> = Shop (Hydrobucks)
                 </span>
                 <span>
-                  <strong className="text-amber-300">* Win Only</strong> = Win Tournament / Shadow
+                  <strong className="text-[#9c1d13]">* Win Only</strong> = Win Tournament / Shadow
                   King
                 </span>
                 <span>
-                  <strong className="text-yellow-300">● Creator Only</strong> = Acer (Creator)
+                  <strong className="text-[#7a520a]">● Creator Only</strong> = Acer (Creator)
                   Profile
                 </span>
               </div>
@@ -562,77 +561,77 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                   return (
                     <div
                       key={weapon.id}
-                      className={`flex flex-col justify-between rounded-xl border p-3.5 ${
+                      className={`flex flex-col justify-between border p-3.5 ${
                         isPreviewing
-                          ? 'border-sky-400 bg-[#121e28]'
+                          ? 'border-2 border-[#58b8d6] bg-[#122029]'
                           : equipped
-                            ? 'border-amber-400 bg-[#251a14]'
-                            : 'border-white/10 bg-[#161114]'
+                            ? 'border-2 border-[#e8be5a] bg-[#261b12]'
+                            : 'border-[#d9a438]/25 bg-[#1b1511]'
                       }`}
                     >
                       <div>
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div>
-                            <h3 className="text-base font-black uppercase tracking-wide text-white">
+                            <h3 className="font-woodblock text-base font-extrabold uppercase tracking-wide text-[#f4ead5]">
                               {weapon.displayName}
                             </h3>
-                            <span className="text-[10px] font-bold uppercase tracking-widest text-[#a89f96]">
+                            <span className="font-stat text-[10px] font-bold uppercase tracking-widest text-[#b4a68e]">
                               {weapon.archetype} · Fighter Name: {weapon.displayName}
                             </span>
                           </div>
 
                           {weapon.starter && (
-                            <span className="rounded-md bg-emerald-900/90 px-2 py-0.5 text-[10px] font-extrabold uppercase text-emerald-200">
+                            <span className="font-stat border border-[#479c73]/50 bg-[#12261d] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#9de3be]">
                               Starter
                             </span>
                           )}
                           {weapon.mustBuy && (
-                            <span className="rounded-md border border-orange-400/50 bg-orange-950/90 px-2 py-0.5 text-[10px] font-extrabold uppercase text-orange-200">
+                            <span className="font-stat border border-[#e07a32]/60 bg-[#2e170c] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#f7c594]">
                               ▲ Must Buy
                             </span>
                           )}
                           {weapon.winOnly && (
-                            <span className="rounded-md border border-amber-400/50 bg-amber-950/90 px-2 py-0.5 text-[10px] font-extrabold uppercase text-amber-200">
+                            <span className="hanko-stamp -rotate-2 px-1.5 py-0.5 text-[9px] font-black uppercase">
                               * Win Only
                             </span>
                           )}
                           {weapon.creatorOnly && (
-                            <span className="rounded-md border border-yellow-300/60 bg-yellow-950/90 px-2 py-0.5 text-[10px] font-extrabold uppercase text-yellow-200">
+                            <span className="font-stat border border-[#e8be5a]/70 bg-[#2e230d] px-1.5 py-0.5 text-[10px] font-extrabold uppercase text-[#f7de88]">
                               ● Creator Only
                             </span>
                           )}
                         </div>
 
-                        <p className="mt-2 text-xs text-[#c7bdb3]">{weapon.description}</p>
+                        <p className="mt-2 text-xs text-[#cfc3ae]">{weapon.description}</p>
 
                         {/* Signature Technique Tactical Loop Callout */}
-                        <div className="mt-2 flex items-start gap-1.5 rounded-lg border border-amber-400/25 bg-[#1c1411] px-2.5 py-1.5 text-[11px] leading-snug text-amber-100">
+                        <div className="font-stat mt-2 flex items-start gap-1.5 border-l-2 border-[#d9a438] bg-[#1c1510] px-2.5 py-1.5 text-[11px] leading-snug text-[#f4ead5]">
                           <Sparkles
-                            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400"
+                            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#e8be5a]"
                             aria-hidden="true"
                           />
                           <span>
-                            <strong className="font-black uppercase tracking-wide text-amber-300">
+                            <strong className="font-extrabold uppercase tracking-wide text-[#e8be5a]">
                               Technique:{' '}
                             </strong>
                             {WEAPON_SIGNATURE_TECHNIQUES[weapon.id]}
                           </span>
                         </div>
 
-                        <div className="mt-2 flex flex-wrap gap-2 text-[11px] font-bold text-[#a89f96]">
+                        <div className="font-stat mt-2 flex flex-wrap gap-2 text-[11px] font-bold text-[#b4a68e]">
                           <span>Range: {weapon.range}</span>
                           <span>·</span>
                           <span>CD: {weapon.cooldown.toFixed(2)}s</span>
                           {weapon.aoeRadius > 0 && (
                             <>
                               <span>·</span>
-                              <span className="text-orange-300">Blast: {weapon.aoeRadius}</span>
+                              <span className="text-[#f2994a]">Blast: {weapon.aoeRadius}</span>
                             </>
                           )}
                           {weapon.projectileCount > 1 && (
                             <>
                               <span>·</span>
-                              <span className="text-amber-300">
+                              <span className="text-[#e8be5a]">
                                 {weapon.projectileCount}x Stars
                               </span>
                             </>
@@ -649,10 +648,10 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                               setArmoryPreviewWeapon?.(isPreviewing ? null : weapon.id);
                             }}
                             aria-pressed={isPreviewing}
-                            className={`hidden min-h-[44px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border text-[11px] font-extrabold uppercase tracking-wider transition-colors lg:flex ${FOCUS_RING} ${
+                            className={`font-stat hidden min-h-[44px] w-full cursor-pointer items-center justify-center gap-1.5 border text-[11px] font-extrabold uppercase tracking-wider transition-colors lg:flex ${FOCUS_RING} ${
                               isPreviewing
-                                ? 'border-sky-300 bg-sky-950/90 text-sky-200'
-                                : 'border-sky-400/40 bg-[#131b22] text-sky-200 hover:border-sky-300'
+                                ? 'border-[#58b8d6] bg-[#112530] text-[#a8e2f7]'
+                                : 'border-[#58b8d6]/40 bg-[#131d23] text-[#9ad5ea] hover:border-[#58b8d6]'
                             }`}
                           >
                             <Eye className="h-3.5 w-3.5" />
@@ -660,7 +659,7 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                           </button>
                         )}
                         {equipped ? (
-                          <div className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-amber-400/60 bg-amber-500/15 text-xs font-black uppercase text-amber-300">
+                          <div className="font-stat flex min-h-[44px] items-center justify-center gap-1.5 border border-[#e8be5a]/70 bg-[#2e2112] text-xs font-extrabold uppercase tracking-wider text-[#e8be5a]">
                             <Check className="h-4 w-4" />
                             Equipped
                           </div>
@@ -675,25 +674,25 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                                 true,
                               );
                             }}
-                            className={`min-h-[44px] w-full cursor-pointer rounded-lg border border-white/20 bg-[#251d21] text-xs font-extrabold uppercase tracking-wider text-white hover:border-amber-400/60 hover:bg-[#32262c] ${FOCUS_RING}`}
+                            className={`font-stat min-h-[44px] w-full cursor-pointer border border-[#d9a438]/40 bg-[#251d17] text-xs font-extrabold uppercase tracking-wider text-[#f4ead5] hover:border-[#e8be5a] hover:bg-[#31251c] ${FOCUS_RING}`}
                           >
                             Equip
                           </button>
                         ) : weapon.creatorOnly ? (
-                          <div className="flex min-h-[44px] flex-col items-center justify-center rounded-lg border border-yellow-500/30 bg-[#1c1810] px-2 text-center text-[11px] font-bold text-yellow-300/90">
+                          <div className="font-stat flex min-h-[44px] flex-col items-center justify-center border border-[#e8be5a]/35 bg-[#1f1a10] px-2 text-center text-[11px] font-bold text-[#f7de88]">
                             <span className="flex items-center gap-1">
                               <Crown className="h-3.5 w-3.5" />● Creator Exclusive
                             </span>
-                            <span className="text-[9px] text-yellow-200/75">
+                            <span className="text-[9px] text-[#c4b59c]">
                               Switch to Acer (Creator) Profile on Title
                             </span>
                           </div>
                         ) : weapon.winOnly ? (
-                          <div className="flex min-h-[44px] flex-col items-center justify-center rounded-lg border border-amber-500/30 bg-[#1c1610] px-2 text-center text-[11px] font-bold text-amber-300/90">
+                          <div className="font-stat flex min-h-[44px] flex-col items-center justify-center border border-[#d9a438]/35 bg-[#1d1610] px-2 text-center text-[11px] font-bold text-[#e8be5a]">
                             <span className="flex items-center gap-1">
                               <Lock className="h-3.5 w-3.5" />* Win Only
                             </span>
-                            <span className="text-[9px] text-amber-200/75">
+                            <span className="text-[9px] text-[#c4b59c]">
                               Win Tournament or Shadow King to Unlock
                             </span>
                           </div>
@@ -702,10 +701,10 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                             type="button"
                             disabled={!canAfford}
                             onClick={() => handleBuyWeapon(weapon.id, weapon.displayName)}
-                            className={`flex min-h-[44px] w-full flex-col items-center justify-center rounded-lg px-2 text-xs font-black uppercase tracking-wider ${FOCUS_RING} ${
+                            className={`font-stat flex min-h-[44px] w-full flex-col items-center justify-center px-2 text-xs font-extrabold uppercase tracking-wider ${FOCUS_RING} ${
                               canAfford
-                                ? 'crimson-cta cursor-pointer text-white'
-                                : 'cursor-not-allowed border border-white/10 bg-[#1a1518] text-[#9b8f88]'
+                                ? 'katana-cta cursor-pointer text-[#f8efd9]'
+                                : 'cursor-not-allowed border border-[#d9a438]/15 bg-[#191411] text-[#8d8070]'
                             }`}
                           >
                             <span className="flex items-center gap-1">
@@ -713,7 +712,7 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                               Buy {weapon.price.toLocaleString()} HB
                             </span>
                             {!canAfford && (
-                              <span className="text-[9px] font-bold text-red-300/90">
+                              <span className="text-[9px] font-bold text-[#e6736a]">
                                 Need +{deficit.toLocaleString()} HB
                               </span>
                             )}
@@ -737,34 +736,36 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                 return (
                   <div
                     key={ability.id}
-                    className={`flex flex-col justify-between rounded-xl border p-4 ${
+                    className={`flex flex-col justify-between border p-4 ${
                       equipped
-                        ? 'border-amber-400 bg-[#251a14]'
-                        : 'border-white/10 bg-[#161114]'
+                        ? 'border-2 border-[#e8be5a] bg-[#261b12]'
+                        : 'border-[#d9a438]/25 bg-[#1b1511]'
                     }`}
                   >
                     <div>
                       <div className="mb-2 flex items-center gap-2">
                         <span
-                          className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/20"
+                          className="flex h-9 w-9 items-center justify-center border border-[#f4ead5]/25"
                           style={{ backgroundColor: `${ability.colorHex}33` }}
                         >
                           <Flame className="h-5 w-5" style={{ color: ability.colorHex }} />
                         </span>
                         <div>
-                          <h3 className="text-base font-black text-white">{ability.name}</h3>
-                          <span className="text-[11px] font-bold text-[#a89f96]">
+                          <h3 className="font-woodblock text-base font-extrabold text-[#f4ead5]">
+                            {ability.name}
+                          </h3>
+                          <span className="font-stat text-[11px] font-bold text-[#b4a68e]">
                             {ability.hitsDamage} Hits · {ability.cooldown}s CD
                           </span>
                         </div>
                       </div>
 
-                      <p className="text-xs leading-relaxed text-[#c7bdb3]">
+                      <p className="text-xs leading-relaxed text-[#cfc3ae]">
                         {ability.description}
                       </p>
 
-                      <div className="mt-3 rounded-lg border border-white/10 bg-[#110d0f] p-2 text-[11px]">
-                        <span className="font-bold uppercase tracking-wider text-[#a89f96]">
+                      <div className="font-stat mt-3 border border-[#d9a438]/20 bg-[#120e0c] p-2 text-[11px]">
+                        <span className="font-bold uppercase tracking-wider text-[#b4a68e]">
                           Blocked By:{' '}
                         </span>
                         <span className="font-extrabold" style={{ color: counterPotion.colorHex }}>
@@ -775,7 +776,7 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
 
                     <div className="mt-4">
                       {equipped ? (
-                        <div className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-amber-400/60 bg-amber-500/15 text-xs font-black uppercase text-amber-300">
+                        <div className="font-stat flex min-h-[44px] items-center justify-center gap-1.5 border border-[#e8be5a]/70 bg-[#2e2112] text-xs font-extrabold uppercase tracking-wider text-[#e8be5a]">
                           <Check className="h-4 w-4" />
                           Equipped
                         </div>
@@ -783,7 +784,7 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                         <button
                           type="button"
                           onClick={() => handleEquipSpecial(ability.id, ability.name)}
-                          className={`crimson-cta min-h-[44px] w-full cursor-pointer rounded-lg text-xs font-black uppercase tracking-wider text-white ${FOCUS_RING}`}
+                          className={`katana-cta font-stat min-h-[44px] w-full cursor-pointer text-xs font-extrabold uppercase tracking-wider text-[#f8efd9] ${FOCUS_RING}`}
                         >
                           Select Special
                         </button>
@@ -798,8 +799,8 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
           {/* COUNTER POTIONS TAB */}
           {activeTab === 'potions' && (
             <div className="space-y-3">
-              <div className="rounded-xl border border-sky-400/30 bg-[#111922] px-3.5 py-2.5 text-xs text-sky-100">
-                <strong className="uppercase tracking-wider text-sky-300">
+              <div className="border-l-3 border-[#58b8d6] bg-[#112029] px-3.5 py-2.5 text-xs text-[#d6f0fa]">
+                <strong className="font-woodblock uppercase tracking-wider text-[#8fd9f2]">
                   Reactive Counter Rule:{' '}
                 </strong>
                 Drink the matching potion <strong>at the exact time</strong> an enemy casts their
@@ -816,47 +817,47 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                   return (
                     <div
                       key={potion.id}
-                      className="flex flex-col justify-between rounded-xl border border-white/10 bg-[#161114] p-4"
+                      className="flex flex-col justify-between border border-[#d9a438]/25 bg-[#1b1511] p-4"
                     >
                       <div>
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-2">
                             <span
-                              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/20"
+                              className="flex h-9 w-9 shrink-0 items-center justify-center border border-[#14100e]/40"
                               style={{ backgroundColor: potion.colorHex }}
                               title={`Hotkey [${potion.hotkey}]`}
                             >
                               {getPotionIcon(potion.id)}
                             </span>
                             <div>
-                              <h3 className="text-sm font-black text-white">
+                              <h3 className="font-woodblock text-sm font-extrabold text-[#f4ead5]">
                                 [{potion.hotkey}] {potion.name}
                               </h3>
-                              <span className="text-[11px] font-bold text-amber-300">
+                              <span className="font-stat text-[11px] font-bold text-[#e8be5a]">
                                 Stock: {profile.infinitePotions ? '∞ Unlimited' : stock}
                               </span>
                             </div>
                           </div>
                         </div>
 
-                        <div className="mt-3 rounded-lg border border-white/10 bg-[#110d0f] p-2 text-xs">
-                          <span className="font-bold uppercase tracking-wider text-[#a89f96]">
+                        <div className="font-stat mt-3 border border-[#d9a438]/20 bg-[#120e0c] p-2 text-xs">
+                          <span className="font-bold uppercase tracking-wider text-[#b4a68e]">
                             Blocks:{' '}
                           </span>
                           <span
-                            className="font-black uppercase"
+                            className="font-extrabold uppercase"
                             style={{ color: blocksAbility.colorHex }}
                           >
                             {blocksAbility.name}
                           </span>
                         </div>
 
-                        <p className="mt-2 text-xs text-[#c7bdb3]">{potion.description}</p>
+                        <p className="mt-2 text-xs text-[#cfc3ae]">{potion.description}</p>
                       </div>
 
                       <div className="mt-4">
                         {profile.infinitePotions ? (
-                          <div className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-emerald-400/35 bg-[#122018] px-2 text-[11px] font-black uppercase tracking-wide text-emerald-300">
+                          <div className="font-stat flex min-h-[44px] items-center justify-center gap-1.5 border border-[#479c73]/50 bg-[#12261d] px-2 text-[11px] font-extrabold uppercase tracking-wide text-[#9de3be]">
                             <Check className="h-3.5 w-3.5 shrink-0" />
                             <span>∞ Unlimited · Ready in Battle</span>
                           </div>
@@ -865,10 +866,10 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                             type="button"
                             disabled={!canAfford}
                             onClick={() => handleBuyPotion(potion.id, potion.name)}
-                            className={`flex min-h-[44px] w-full flex-col items-center justify-center rounded-lg px-2 text-xs font-black uppercase tracking-wider ${FOCUS_RING} ${
+                            className={`font-stat flex min-h-[44px] w-full flex-col items-center justify-center px-2 text-xs font-extrabold uppercase tracking-wider ${FOCUS_RING} ${
                               canAfford
-                                ? 'crimson-cta cursor-pointer text-white'
-                                : 'cursor-not-allowed border border-white/10 bg-[#1a1518] text-[#9b8f88]'
+                                ? 'katana-cta cursor-pointer text-[#f8efd9]'
+                                : 'cursor-not-allowed border border-[#d9a438]/15 bg-[#191411] text-[#8d8070]'
                             }`}
                           >
                             <span className="flex items-center gap-1">
@@ -876,7 +877,7 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                               Buy +1 ({potion.price} HB)
                             </span>
                             {!canAfford && (
-                              <span className="text-[9px] font-bold text-red-300/90">
+                              <span className="text-[9px] font-bold text-[#e6736a]">
                                 Need +{deficit.toLocaleString()} HB
                               </span>
                             )}

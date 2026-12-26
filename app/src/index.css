@@ -7,13 +7,24 @@
   --sal: env(safe-area-inset-left, 0px);
   --sar: env(safe-area-inset-right, 0px);
 
-  --bg-obsidian: #0c090a;
-  --bg-iron: #171315;
-  --border-iron: rgba(214, 180, 146, 0.2);
-  --crimson: #b91c1c;
-  --crimson-bright: #ef4444;
-  --bone: #f5efe6;
-  --ash: #a89f96;
+  /* Sumi-e Woodblock × Afro Samurai / Okami Palette */
+  --sumi-ink: #14100e;
+  --sumi-charcoal: #1e1815;
+  --washi-ivory: #f4ead5;
+  --washi-aged: #e3d3b1;
+  --vermilion: #cf2a1e;
+  --vermilion-bright: #e83b2c;
+  --gold-leaf: #d9a438;
+  --sage-ash: #b8aa92;
+
+  /* Backwards-compatible aliases */
+  --bg-obsidian: var(--sumi-ink);
+  --bg-iron: var(--sumi-charcoal);
+  --border-iron: rgba(217, 164, 56, 0.34);
+  --crimson: var(--vermilion);
+  --crimson-bright: var(--vermilion-bright);
+  --bone: var(--washi-ivory);
+  --ash: var(--sage-ash);
 }
 
 html,
@@ -25,13 +36,28 @@ body,
   margin: 0;
   padding: 0;
   overflow: hidden;
-  background-color: var(--bg-obsidian);
-  color: var(--bone);
-  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background-color: var(--sumi-ink);
+  color: var(--washi-ivory);
+  font-family: "Shippori Mincho", Georgia, "Times New Roman", serif;
   overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
   touch-action: manipulation;
+}
+
+/* Expressive Woodblock & Arcade Typography */
+.font-brush {
+  font-family: "Shojumaru", "Shippori Mincho", Georgia, serif;
+  letter-spacing: 0.04em;
+}
+
+.font-woodblock {
+  font-family: "Shippori Mincho", Georgia, "Times New Roman", serif;
+}
+
+.font-stat {
+  font-family: "Barlow Condensed", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  letter-spacing: 0.05em;
 }
 
 /* Native momentum touch scrolling for iOS/iPadOS menus & modals */
@@ -50,25 +76,119 @@ body,
   -webkit-touch-callout: none;
 }
 
-/* Solid dark iron surfaces — zero backdrop-filter over 60 FPS WebGL canvas */
+/* Sumi-e Woodblock Lacquer Panel — katana-cut diagonal bevels, subtle washi fiber grain, ZERO backdrop-filter */
+.woodblock-panel,
 .iron-panel {
-  background: linear-gradient(160deg, rgba(28, 22, 24, 0.94) 0%, rgba(16, 12, 14, 0.96) 100%);
-  border: 1px solid var(--border-iron);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  background-color: #16110f;
+  background-image:
+    radial-gradient(rgba(244, 234, 213, 0.045) 1px, transparent 0),
+    linear-gradient(155deg, rgba(34, 26, 22, 0.96) 0%, rgba(17, 13, 11, 0.98) 100%);
+  background-size: 14px 14px, 100% 100%;
+  border: 1.5px solid rgba(217, 164, 56, 0.44);
+  box-shadow:
+    inset 0 0 0 1px rgba(244, 234, 213, 0.06),
+    4px 6px 0 rgba(10, 7, 6, 0.72),
+    0 12px 28px rgba(0, 0, 0, 0.58);
+  clip-path: polygon(
+    0 0,
+    calc(100% - 12px) 0,
+    100% 12px,
+    100% 100%,
+    12px 100%,
+    0 calc(100% - 12px)
+  );
 }
 
+/* Aged Washi Parchment Card — warm paper contrast with charcoal sumi-ink lettering */
+.washi-card {
+  background-color: #ebe0c4;
+  background-image:
+    radial-gradient(rgba(20, 16, 14, 0.05) 1px, transparent 0),
+    linear-gradient(160deg, #f3ead3 0%, #e1d0ab 100%);
+  background-size: 12px 12px, 100% 100%;
+  color: #17120f;
+  border: 2px solid #2b2019;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 252, 240, 0.55),
+    3px 5px 0 rgba(14, 10, 8, 0.65);
+  clip-path: polygon(
+    0 0,
+    calc(100% - 10px) 0,
+    100% 10px,
+    100% 100%,
+    10px 100%,
+    0 calc(100% - 10px)
+  );
+}
+
+/* Vermilion Katana-Cut Slash CTA */
+.katana-cta,
 .crimson-cta {
-  background: linear-gradient(180deg, #dc2626 0%, #991b1b 100%);
-  border: 1px solid rgba(254, 202, 202, 0.28);
-  box-shadow: 0 8px 24px rgba(153, 27, 27, 0.45);
+  background: linear-gradient(175deg, #df3224 0%, #a61b12 100%);
+  border: 1.5px solid rgba(244, 214, 144, 0.62);
+  color: #fdf6e7;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 235, 190, 0.35),
+    3px 5px 0 rgba(12, 8, 6, 0.8),
+    0 8px 20px rgba(166, 27, 18, 0.42);
+  clip-path: polygon(
+    10px 0,
+    100% 0,
+    calc(100% - 10px) 100%,
+    0 100%
+  );
 }
 
+.katana-cta:hover,
 .crimson-cta:hover {
-  background: linear-gradient(180deg, #ef4444 0%, #b91c1c 100%);
+  background: linear-gradient(175deg, #ee3f30 0%, #bc2117 100%);
 }
 
+.katana-cta:active,
 .crimson-cta:active {
   transform: translateY(1px);
+}
+
+/* Authentic Slightly-Tilted Vermilion Japanese Hanko Seal Stamp */
+.hanko-stamp {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 7px;
+  font-family: "Shippori Mincho", Georgia, serif;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #ff5142;
+  background-color: rgba(207, 42, 30, 0.16);
+  border: 2px solid #d93022;
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px rgba(255, 120, 100, 0.2);
+  transform: rotate(-3deg);
+  line-height: 1.1;
+}
+
+/* Ragged Calligraphic Sumi-e Ink Brush Banner for Battle Start / KO / Parry */
+.ink-banner {
+  background: linear-gradient(
+    90deg,
+    rgba(16, 12, 10, 0.94) 0%,
+    rgba(24, 17, 15, 0.98) 50%,
+    rgba(16, 12, 10, 0.94) 100%
+  );
+  border-top: 2px solid #d9a438;
+  border-bottom: 2px solid #cf2a1e;
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.78),
+    inset 0 0 18px rgba(207, 42, 30, 0.18);
+  clip-path: polygon(
+    14px 0,
+    calc(100% - 6px) 0,
+    100% 22%,
+    calc(100% - 14px) 100%,
+    6px 100%,
+    0 78%
+  );
 }
 
 @media (prefers-reduced-motion: reduce) {

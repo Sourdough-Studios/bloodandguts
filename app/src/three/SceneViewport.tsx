@@ -1,6 +1,10 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { hapticsEngine } from '../audio/hapticsEngine';
 import { musicEngine } from '../audio/musicEngine';
 import { soundEngine } from '../audio/soundEngine';
@@ -28,7 +32,9 @@ import {
   type SamuraiRig,
 } from './models/samuraiRig';
 import { createProjectileMesh, type ProjectileModel } from './models/weapons3D';
+import { WoodblockInkPostShader } from './shaders/aaaShaders';
 import { createCombatVfx } from './vfx/combatVfx';
+import { createWeatherSystem, LIGHTING_PRESETS, type WeatherMood } from './weather/weatherSystem';
 
 export interface HudActionQueue {
   specialQueued: boolean;
@@ -65,60 +71,53 @@ const RIVAL_TRIM_PALETTE = [0xdc2626, 0x2563eb, 0xd97706, 0x9333ea, 0xe11d48, 0x
 interface MoodLightingPalette {
   sky: THREE.Color;
   fog: THREE.Color;
+  fogDensity: number;
   sun: THREE.Color;
   sunIntensity: number;
+  sunPos: THREE.Vector3;
   hemiSky: THREE.Color;
   hemiGround: THREE.Color;
   hemiIntensity: number;
   rim: THREE.Color;
   rimIntensity: number;
+  rimPos: THREE.Vector3;
+  environmentIntensity: number;
+  toneMappingExposure: number;
 }
 
+function buildMoodPalette(mood: WeatherMood): MoodLightingPalette {
+  const p = LIGHTING_PRESETS[mood];
+  return {
+    sky: new THREE.Color(p.skyHex),
+    fog: new THREE.Color(p.fogHex),
+    fogDensity: p.fogDensity,
+    sun: new THREE.Color(p.sunHex),
+    sunIntensity: p.sunIntensity,
+    sunPos: new THREE.Vector3(p.sunPos[0], p.sunPos[1], p.sunPos[2]),
+    hemiSky: new THREE.Color(p.hemiSkyHex),
+    hemiGround: new THREE.Color(p.hemiGroundHex),
+    hemiIntensity: p.hemiIntensity,
+    rim: new THREE.Color(p.rimHex),
+    rimIntensity: p.rimIntensity,
+    rimPos: new THREE.Vector3(p.rimPos[0], p.rimPos[1], p.rimPos[2]),
+    environmentIntensity: p.environmentIntensity,
+    toneMappingExposure: p.toneMappingExposure,
+  };
+}
+
+const WARM_TINT_PALETTES: Record<ArenaAtmosphere, THREE.Color> = {
+  day: new THREE.Color(0xfff4e0),
+  sunset: new THREE.Color(0xffd2a6),
+  twilight: new THREE.Color(0xc8d8ff),
+  shadow_king: new THREE.Color(0xffb0a8),
+};
+
+// Curated Ukiyo-e Woodblock × Lighting Director Presets (pre-allocated — zero per-frame allocations)
 const MOOD_PALETTES: Record<ArenaAtmosphere, MoodLightingPalette> = {
-  day: {
-    sky: new THREE.Color(0x9ec8e8),
-    fog: new THREE.Color(0xd8e6d5),
-    sun: new THREE.Color(0xfff0d4),
-    sunIntensity: 2.65,
-    hemiSky: new THREE.Color(0xc2e2ff),
-    hemiGround: new THREE.Color(0x3e6b2d),
-    hemiIntensity: 0.95,
-    rim: new THREE.Color(0x88b4e8),
-    rimIntensity: 0.85,
-  },
-  sunset: {
-    sky: new THREE.Color(0xf09b68),
-    fog: new THREE.Color(0xeac096),
-    sun: new THREE.Color(0xffc682),
-    sunIntensity: 2.75,
-    hemiSky: new THREE.Color(0xffd2a6),
-    hemiGround: new THREE.Color(0x5a4228),
-    hemiIntensity: 0.92,
-    rim: new THREE.Color(0xff9260),
-    rimIntensity: 1.05,
-  },
-  twilight: {
-    sky: new THREE.Color(0x20274a),
-    fog: new THREE.Color(0x313e6b),
-    sun: new THREE.Color(0xcfe0ff),
-    sunIntensity: 2.35,
-    hemiSky: new THREE.Color(0x829ce0),
-    hemiGround: new THREE.Color(0x223242),
-    hemiIntensity: 1.05,
-    rim: new THREE.Color(0x94beff),
-    rimIntensity: 1.2,
-  },
-  shadow_king: {
-    sky: new THREE.Color(0x2a1426),
-    fog: new THREE.Color(0x3c1824),
-    sun: new THREE.Color(0xff9c7a),
-    sunIntensity: 2.55,
-    hemiSky: new THREE.Color(0xb85b7a),
-    hemiGround: new THREE.Color(0x28181f),
-    hemiIntensity: 0.95,
-    rim: new THREE.Color(0xff607a),
-    rimIntensity: 1.1,
-  },
+  day: buildMoodPalette('day'),
+  sunset: buildMoodPalette('sunset'),
+  twilight: buildMoodPalette('twilight'),
+  shadow_king: buildMoodPalette('shadow_king'),
 };
 
 function modeToAtmosphere(mode: string): ArenaAtmosphere {
@@ -225,7 +224,7 @@ export function SceneViewport({
     const bgColor = MOOD_PALETTES.day.sky.clone();
     const fogColor = MOOD_PALETTES.day.fog.clone();
     scene.background = bgColor;
-    const fog = new THREE.FogExp2(fogColor.getHex(), 0.0085);
+    const fog = new THREE.FogExp2(fogColor.getHex(), 0.0072);
     scene.fog = fog;
 
     const width = Math.max(container.clientWidth, 1);
@@ -254,12 +253,29 @@ export function SceneViewport({
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
+    renderer.toneMappingExposure = 1.06;
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.touchAction = 'none';
     container.appendChild(renderer.domElement);
+
+    // ── Maxime Heckel / Okami Woodblock Ink-Edge & Washi Paper Post-Processing ──
+    const dpr0 = Math.min(window.devicePixelRatio || 1, 2);
+    const composer = new EffectComposer(renderer);
+    composer.setPixelRatio(dpr0);
+    composer.setSize(width, height);
+    const renderPass = new RenderPass(scene, camera);
+    const inkPass = new ShaderPass(WoodblockInkPostShader);
+    inkPass.uniforms.uResolution.value.set(width * dpr0, height * dpr0);
+    inkPass.uniforms.uEdgeStrength.value = 0.65;
+    inkPass.uniforms.uPaperStrength.value = 0.045;
+    inkPass.uniforms.uVignetteStrength.value = 0.22;
+    (inkPass.uniforms.uWarmTint.value as THREE.Color).copy(WARM_TINT_PALETTES.day);
+    const outputPass = new OutputPass();
+    composer.addPass(renderPass);
+    composer.addPass(inkPass);
+    composer.addPass(outputPass);
 
     // PMREM environment for metallic armor/weapons (dispose RoomEnvironment immediately after baking)
     const pmrem = new THREE.PMREMGenerator(renderer);
@@ -298,11 +314,17 @@ export function SceneViewport({
     rimLight.position.set(-20, 14, -18);
     scene.add(rimLight);
 
-    // ── Flat Grasslands Arena & Combat VFX ────────────────────────────────────
+    // ── Flat Grasslands Arena, Combat VFX & Dynamic Weather ───────────────────
     const arena = createGrasslandsArena();
     scene.add(arena.group);
 
     const vfx = createCombatVfx(scene);
+    const weather = createWeatherSystem(scene);
+    const baseBgColor = MOOD_PALETTES.day.sky.clone();
+    const baseFogColor = MOOD_PALETTES.day.fog.clone();
+    const lightningColorTmp = new THREE.Color();
+    let baseHemiIntensity = MOOD_PALETTES.day.hemiIntensity;
+    let baseRimIntensity = MOOD_PALETTES.day.rimIntensity;
 
     // ── Showcase Samurai Group (Title / Armory) ───────────────────────────────
     const showcaseGroup = new THREE.Group();
@@ -803,6 +825,7 @@ export function SceneViewport({
       const w = Math.max(container.clientWidth, 1);
       const h = Math.max(container.clientHeight, 1);
       const asp = w / h;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       camera.aspect = asp;
       camera.updateProjectionMatrix();
       orthoCam.left = -orthoHalfH * asp;
@@ -810,7 +833,11 @@ export function SceneViewport({
       orthoCam.top = orthoHalfH;
       orthoCam.bottom = -orthoHalfH;
       orthoCam.updateProjectionMatrix();
+      renderer.setPixelRatio(dpr);
       renderer.setSize(w, h, false);
+      composer.setPixelRatio(dpr);
+      composer.setSize(w, h);
+      inkPass.uniforms.uResolution.value.set(w * dpr, h * dpr);
     });
     resizeObserver.observe(container);
 
@@ -851,6 +878,7 @@ export function SceneViewport({
     let victoryCelebrated = false;
     let shakeTrauma = 0;
     let cameraPunch = 0;
+    let postImpactFlash = 0;
     let impactFlashAlpha = 0;
     let impactFlashColor = 'rgba(220, 38, 38, 0.48)';
     let lastHitPulseTimer = 0;
@@ -935,6 +963,7 @@ export function SceneViewport({
           vfx.spawnAnimeCrossFlash(vfxOriginA, 0xffd700, 1.55);
           vfx.spawnBloodSplatter(vfxOriginA, true);
           spawnPopup(ev.x, 2.05, ev.z, 'RIPOSTE!', '#fef08a', '#eab308', 1.26, 0.9);
+          postImpactFlash = Math.max(postImpactFlash, 0.95);
           shakeTrauma = Math.min(1, shakeTrauma + 0.62);
         } else if (ev.type === 'hit') {
           const attacker = match.fighters.find((f) => f.id === ev.attackerId);
@@ -1076,6 +1105,7 @@ export function SceneViewport({
           vfxOriginA.y = 1.3;
           vfxOriginA.z = ev.z;
           vfx.spawnPerfectParry(vfxOriginA);
+          postImpactFlash = Math.max(postImpactFlash, 1.0);
           shakeTrauma = Math.min(1, shakeTrauma + 0.48);
         } else if (ev.type === 'guard_break') {
           soundEngine.playGuardBreak();
@@ -1095,6 +1125,7 @@ export function SceneViewport({
           vfxOriginA.z = ev.z;
           vfx.spawnGuardShatter(vfxOriginA);
           arena.addBlastImpulse(ev.x, ev.z, 6.0, 1.35);
+          postImpactFlash = Math.max(postImpactFlash, 0.85);
           shakeTrauma = Math.min(1, shakeTrauma + 0.62);
         } else if (ev.type === 'weapon_clash') {
           soundEngine.playWeaponClash();
@@ -1113,6 +1144,7 @@ export function SceneViewport({
           vfxOriginA.y = 1.3;
           vfxOriginA.z = ev.z;
           vfx.spawnWeaponClash(vfxOriginA);
+          postImpactFlash = Math.max(postImpactFlash, 0.75);
           shakeTrauma = Math.min(1, shakeTrauma + 0.42);
         } else if (ev.type === 'last_hit_tension') {
           soundEngine.playLastHitHeartbeat();
@@ -1130,6 +1162,7 @@ export function SceneViewport({
           vfxOriginA.z = ev.z;
           vfx.spawnRageTransition(vfxOriginA);
           arena.addBlastImpulse(ev.x, ev.z, 12.0, 2.4);
+          weather.triggerLightningFlash(0xff2a1f);
           cameraPunch = 1.0;
           shakeTrauma = Math.min(1, shakeTrauma + 0.85);
           onInterplayCalloutRef.current?.({
@@ -1210,6 +1243,7 @@ export function SceneViewport({
           vfx.spawnKoShockwave(vfxOriginA, 0xef4444);
           vfx.spawnBloodSplatter({ x: ev.x, y: 1.25, z: ev.z }, true);
           arena.addBlastImpulse(ev.x, ev.z, 9.0, 1.85);
+          postImpactFlash = Math.max(postImpactFlash, 1.0);
           koThudTimer = 0.48;
           koThudX = ev.x;
           koThudZ = ev.z;
@@ -1442,10 +1476,11 @@ export function SceneViewport({
       const store = useGameStore.getState();
       const { phase, viewMode, showWireframe, cameraResetNonce, activeMatch, matchNonce } = store;
 
-      // Sync wireframe toggle across arena & rigs
+      // Sync wireframe toggle across arena, weather & rigs
       if (showWireframe !== lastWireframe) {
         lastWireframe = showWireframe;
         arena.setWireframe(showWireframe);
+        weather.setWireframe(showWireframe);
         showcaseRig?.setWireframe(showWireframe);
         for (const rig of fighterRigs.values()) {
           rig.setWireframe(showWireframe);
@@ -1459,25 +1494,61 @@ export function SceneViewport({
         battleZoom = 1.0;
       }
 
-      // Smooth 4-Mode Dynamic Grasslands Atmosphere (1v1 Day / FFA Sunset / Tournament Twilight / Shadow King Eclipse)
+      // Smooth 4-Mode Dynamic Grasslands Atmosphere & Lighting Director Presets
       const activeModeForMood = phase === 'battle' && activeMatch ? activeMatch.mode : store.selectedMode;
       const desiredAtmosphere = modeToAtmosphere(activeModeForMood);
       if (desiredAtmosphere !== lastAtmosphere) {
         lastAtmosphere = desiredAtmosphere;
         arena.setAtmosphere(desiredAtmosphere);
+        weather.setMood(desiredAtmosphere);
       }
       const moodTarget = MOOD_PALETTES[desiredAtmosphere];
       const moodAlpha = 1 - Math.exp(-4.2 * dt);
-      bgColor.lerp(moodTarget.sky, moodAlpha);
-      fogColor.lerp(moodTarget.fog, moodAlpha);
-      fog.color.copy(fogColor);
+      baseBgColor.lerp(moodTarget.sky, moodAlpha);
+      baseFogColor.lerp(moodTarget.fog, moodAlpha);
+      fog.density += (moodTarget.fogDensity - fog.density) * moodAlpha;
       sunLight.color.lerp(moodTarget.sun, moodAlpha);
       sunLight.intensity += (moodTarget.sunIntensity - sunLight.intensity) * moodAlpha;
+      sunLight.position.lerp(moodTarget.sunPos, moodAlpha);
       hemiLight.color.lerp(moodTarget.hemiSky, moodAlpha);
       hemiLight.groundColor.lerp(moodTarget.hemiGround, moodAlpha);
-      hemiLight.intensity += (moodTarget.hemiIntensity - hemiLight.intensity) * moodAlpha;
+      baseHemiIntensity += (moodTarget.hemiIntensity - baseHemiIntensity) * moodAlpha;
       rimLight.color.lerp(moodTarget.rim, moodAlpha);
-      rimLight.intensity += (moodTarget.rimIntensity - rimLight.intensity) * moodAlpha;
+      rimLight.position.lerp(moodTarget.rimPos, moodAlpha);
+      baseRimIntensity += (moodTarget.rimIntensity - baseRimIntensity) * moodAlpha;
+      scene.environmentIntensity +=
+        (moodTarget.environmentIntensity - scene.environmentIntensity) * moodAlpha;
+      renderer.toneMappingExposure +=
+        (moodTarget.toneMappingExposure - renderer.toneMappingExposure) * moodAlpha;
+
+      // Update dynamic weather (volumetric god-rays, Hiroshige rain + ripples, mist, petals/ash, sheet-lightning)
+      const weatherFocus =
+        phase === 'battle' && activeMatch
+          ? activeMatch.fighters.find((f) => f.isPlayer) ?? activeMatch.fighters[0]
+          : null;
+      const weatherDt = pausedRef.current || store.paused ? 0 : dt;
+      const weatherResult = weather.update(
+        elapsed,
+        weatherDt,
+        weatherFocus ? weatherFocus.x : 0,
+        weatherFocus ? weatherFocus.z : 0,
+      );
+
+      const flashAmt = store.reducedMotion ? 0 : weatherResult.lightningFlash;
+      if (flashAmt > 0.005) {
+        lightningColorTmp.setHex(weatherResult.lightningColor);
+        bgColor.copy(baseBgColor).lerp(lightningColorTmp, flashAmt * 0.36);
+        fogColor.copy(baseFogColor).lerp(lightningColorTmp, flashAmt * 0.36);
+        fog.color.copy(fogColor);
+        hemiLight.intensity = baseHemiIntensity + flashAmt * 1.55;
+        rimLight.intensity = baseRimIntensity + flashAmt * 2.35;
+      } else {
+        bgColor.copy(baseBgColor);
+        fogColor.copy(baseFogColor);
+        fog.color.copy(fogColor);
+        hemiLight.intensity = baseHemiIntensity;
+        rimLight.intensity = baseRimIntensity;
+      }
 
       // Update grasslands swaying grass & motes
       arena.update(elapsed, dt);
@@ -1496,10 +1567,11 @@ export function SceneViewport({
           rebuildBattleRigs(activeMatch, showWireframe);
         }
 
-        // Shadow King arrival roar once at match intro start
+        // Shadow King arrival roar + crimson sheet-lightning once at match intro start
         if (activeMatch.mode === 'shadow_king' && activeMatch.phase === 'intro' && !bossIntroRoared) {
           bossIntroRoared = true;
           soundEngine.playBossIntroRoar();
+          weather.triggerLightningFlash(0xff2a1f);
         }
 
         // Victory celebration golden confetti/petal burst + slow hero orbit
@@ -2111,7 +2183,21 @@ export function SceneViewport({
         clearAllPopups();
       }
 
-      renderer.render(scene, activeCam);
+      // Update Woodblock Ink-Edge & Washi Paper post-processing uniforms (zero allocations)
+      if (postImpactFlash > 0.001 && !store.reducedMotion) {
+        postImpactFlash = Math.max(0, postImpactFlash - dt * 5.2);
+      } else if (store.reducedMotion) {
+        postImpactFlash = 0;
+      }
+      inkPass.uniforms.uTime.value = elapsed;
+      inkPass.uniforms.uImpactFlash.value = store.reducedMotion ? 0 : postImpactFlash;
+      (inkPass.uniforms.uWarmTint.value as THREE.Color).lerp(
+        WARM_TINT_PALETTES[desiredAtmosphere],
+        moodAlpha,
+      );
+
+      renderPass.camera = activeCam;
+      composer.render();
 
       frameCount++;
       statsTimer += dt;
@@ -2173,8 +2259,10 @@ export function SceneViewport({
       aimOuterMat.dispose();
       aimBlastGeo.dispose();
       aimBlastMat.dispose();
+      weather.dispose();
       vfx.dispose();
       arena.dispose();
+      composer.dispose();
       envRT.dispose();
       renderer.dispose();
       delete (window as unknown as { __bgRenderInfo?: unknown }).__bgRenderInfo;
@@ -2206,7 +2294,7 @@ export function SceneViewport({
               indicatorElsRef.current[idx] = el;
             }}
             style={{ display: 'none' }}
-            className="absolute left-0 top-0 items-center gap-1 rounded-full border-2 bg-[#140e10]/90 px-2 py-0.5 text-[10px] font-black tracking-wider shadow-lg"
+            className="font-stat absolute left-0 top-0 items-center gap-1 border-2 bg-[#14100e]/95 px-2 py-0.5 text-[10px] font-extrabold tracking-wider shadow-[2px_3px_0_rgba(0,0,0,0.8)]"
           >
             <span className="inline-block text-xs leading-none">➤</span>
             <span />
@@ -2219,7 +2307,7 @@ export function SceneViewport({
               popupElsRef.current[idx] = el;
             }}
             style={{ display: 'none', willChange: 'transform, opacity' }}
-            className="absolute left-0 top-0 items-center justify-center rounded-full border bg-[#120b0d]/92 px-2 py-0.5 text-[11px] font-black uppercase tracking-[0.12em] shadow-[0_3px_12px_rgba(0,0,0,0.85)]"
+            className="font-brush absolute left-0 top-0 items-center justify-center border-2 bg-[#14100e]/95 px-2.5 py-0.5 text-[11px] uppercase tracking-[0.08em] shadow-[3px_4px_0_rgba(0,0,0,0.85)]"
           />
         ))}
       </div>

@@ -49,7 +49,7 @@ export interface BattleHudProps {
 }
 
 const FOCUS_RING =
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-1 focus-visible:ring-offset-[#0c090a]';
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8be5a] focus-visible:ring-offset-1 focus-visible:ring-offset-[#120e0c]';
 
 const FIRST_BATTLE_TIP_KEY = 'bloodandguts_tips_seen_v1';
 
@@ -75,11 +75,11 @@ function markFirstBattleTipSeen(): void {
 function getPotionIcon(potionId: PotionId, className = 'h-3.5 w-3.5 shrink-0') {
   switch (potionId) {
     case 'flame_resistance_potion':
-      return <Flame className={`${className} text-orange-400`} aria-hidden="true" />;
+      return <Flame className={`${className} text-[#f27138]`} aria-hidden="true" />;
     case 'water_bottle':
-      return <Droplets className={`${className} text-sky-400`} aria-hidden="true" />;
+      return <Droplets className={`${className} text-[#58b8d6]`} aria-hidden="true" />;
     case 'gold_resistance_potion':
-      return <Shield className={`${className} text-amber-300`} aria-hidden="true" />;
+      return <Shield className={`${className} text-[#e8be5a]`} aria-hidden="true" />;
   }
 }
 
@@ -99,12 +99,12 @@ const HitPipBar: React.FC<{
       {pips.map((filled, idx) => (
         <span
           key={idx}
-          className={`flex-1 rounded-[2px] border transition-colors ${
+          className={`flex-1 -skew-x-12 border transition-colors ${
             compact ? 'h-1.5 sm:h-2' : 'h-2.5 sm:h-3'
           }`}
           style={{
-            backgroundColor: filled ? fillColor : '#241c1f',
-            borderColor: filled ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.08)',
+            backgroundColor: filled ? fillColor : '#261e19',
+            borderColor: filled ? 'rgba(244,234,213,0.45)' : 'rgba(217,164,56,0.14)',
           }}
         />
       ))}
@@ -127,16 +127,16 @@ const EnemyCard: React.FC<{
 
   return (
     <div
-      className={`rounded-xl border ${compact ? 'px-2 py-1' : 'px-2.5 py-1.5'} ${
+      className={`border ${compact ? 'px-2 py-1' : 'px-2.5 py-1.5'} ${
         !enemy.alive
-          ? 'border-white/5 bg-[#120d0f]/75 opacity-55'
+          ? 'border-[#d9a438]/10 bg-[#14100e]/75 opacity-55'
           : isLastHit
-            ? `${reducedMotion ? '' : 'animate-pulse '}border-2 border-amber-300 bg-[#2e0910]/96 shadow-xl`
+            ? `${reducedMotion ? '' : 'animate-pulse '}border-2 border-[#e8be5a] bg-[#2e0c0c]/96 shadow-xl`
             : isBossEnraged
-              ? `${reducedMotion ? '' : 'animate-pulse '}border-2 border-red-400 bg-[#2d070f]/96 shadow-xl`
+              ? `${reducedMotion ? '' : 'animate-pulse '}border-2 border-[#e0382b] bg-[#2b0a0c]/96 shadow-xl`
               : isBoss
-                ? 'border-red-500/85 bg-[#1f0b10]/95 shadow-lg'
-                : 'border-white/15 bg-[#151013]/94'
+                ? 'woodblock-panel border-[#cf2a1e]/85 bg-[#210c0d]/95'
+                : 'woodblock-panel'
       }`}
     >
       <div
@@ -144,33 +144,39 @@ const EnemyCard: React.FC<{
           compact ? 'text-[10px]' : 'text-[11px] sm:text-xs'
         }`}
       >
-        <div className="flex min-w-0 items-center gap-1.5 font-extrabold text-white">
+        <div className="flex min-w-0 items-center gap-1.5 font-extrabold text-[#f4ead5]">
           {isBoss ? (
             <Skull
-              className={`h-3.5 w-3.5 shrink-0 ${isBossEnraged ? 'text-amber-300' : 'text-red-400'}`}
+              className={`h-3.5 w-3.5 shrink-0 ${isBossEnraged ? 'text-[#e8be5a]' : 'text-[#e0382b]'}`}
             />
           ) : (
             <span
-              className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/40"
+              className="h-2.5 w-2.5 shrink-0 border border-[#f4ead5]/45"
               style={{ backgroundColor: armor.material.primaryHex }}
             />
           )}
-          <span className="truncate uppercase leading-tight">
+          <span className="font-woodblock truncate uppercase leading-tight">
             {isBoss ? `SHADOW KING (${enemy.displayName})` : enemy.displayName}
           </span>
           {isLastHit ? (
-            <span className="shrink-0 rounded border border-amber-300 bg-red-700 px-1.5 py-0 text-[9px] font-black uppercase tracking-wider text-amber-200">
+            <span className="hanko-stamp shrink-0 -rotate-2 px-1.5 py-0 text-[9px] font-black uppercase tracking-wider">
               LAST HIT!
             </span>
           ) : isBossEnraged ? (
-            <span className="shrink-0 rounded border border-amber-300/80 bg-red-700 px-1.5 py-0 text-[9px] font-black uppercase tracking-wider text-amber-200">
+            <span className="hanko-stamp shrink-0 -rotate-2 px-1.5 py-0 text-[9px] font-black uppercase tracking-wider">
               PHASE II · RAGE
             </span>
           ) : null}
         </div>
         <span
-          className={`shrink-0 font-black ${
-            !enemy.alive ? 'text-red-400' : isBossEnraged ? 'text-amber-200' : isBoss ? 'text-red-300' : 'text-[#c7bdb3]'
+          className={`font-stat shrink-0 font-black ${
+            !enemy.alive
+              ? 'text-[#e0382b]'
+              : isBossEnraged
+                ? 'text-[#f7d894]'
+                : isBoss
+                  ? 'text-[#f2958d]'
+                  : 'text-[#cfc3ae]'
           }`}
         >
           {enemy.alive
@@ -181,11 +187,11 @@ const EnemyCard: React.FC<{
       <HitPipBar
         hitsRemaining={enemy.hitsRemaining}
         maxHits={enemy.maxHits}
-        fillColor={isBossEnraged ? '#f97316' : isBoss ? '#ef4444' : '#f97316'}
+        fillColor={isBossEnraged ? '#e67e22' : isBoss ? '#cf2a1e' : '#df6a2e'}
         compact={compact || (!isBoss && !mirrored)}
       />
       {mirrored && (
-        <div className="mt-1 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#a89f96]">
+        <div className="font-stat mt-1 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#b4a68e]">
           <span className="truncate">{armor.name} Armor</span>
           <span>Rival</span>
         </div>
@@ -290,7 +296,7 @@ export const BattleHud: React.FC<BattleHudProps> = ({
 
   const activeCounterTimer = player.activeCounterTimer;
 
-  // Read Iteration 1 + Phase 1 samurai interplay fields gracefully
+  // Read samurai interplay fields gracefully
   const extPlayer = player as FighterHudSummary & {
     guardStamina?: number;
     maxGuardStamina?: number;
@@ -309,7 +315,7 @@ export const BattleHud: React.FC<BattleHudProps> = ({
   const isStaggered = (extPlayer.staggerTimer ?? 0) > 0.05;
   const riposteReady = Boolean(extPlayer.riposteReady);
 
-  // Deduplicate interplayCallout against BattleOverlays active banner so we NEVER show two stacked banners
+  // Deduplicate interplayCallout against BattleOverlays active banner
   const activeStoreBanner = banners.length > 0 ? banners[banners.length - 1] : null;
   const showFallbackInterplayCallout = Boolean(
     interplayCallout &&
@@ -371,30 +377,30 @@ export const BattleHud: React.FC<BattleHudProps> = ({
         {/* TOP HUD ROW */}
         <div className="flex flex-col gap-1.5">
           <div className="flex flex-wrap items-start justify-between gap-1.5 sm:gap-2">
-            {/* Top-Left: Player Fighter Card */}
+            {/* Top-Left: Player Fighter Woodblock Card */}
             <div className="pointer-events-auto flex w-full max-w-[195px] flex-col gap-1 sm:max-w-[300px]">
               <div
-                className={`iron-panel rounded-xl px-2.5 py-1.5 sm:px-3 sm:py-2 ${
+                className={`woodblock-panel px-2.5 py-1.5 sm:px-3 sm:py-2 ${
                   playerLastHit
-                    ? `${reducedMotion ? '' : 'animate-pulse '}border-2 border-red-400 bg-[#2a090e]/95`
+                    ? `${reducedMotion ? '' : 'animate-pulse '}border-2 border-[#cf2a1e] bg-[#2a0b0c]/95`
                     : ''
                 }`}
               >
                 <div className="mb-1 flex items-center justify-between gap-1.5">
                   <div className="flex min-w-0 items-center gap-1.5">
-                    <span className="truncate text-xs font-black uppercase leading-tight tracking-wide text-white sm:text-sm">
+                    <span className="font-woodblock truncate text-xs font-extrabold uppercase leading-tight tracking-wide text-[#f4ead5] sm:text-sm">
                       {player.displayName}
                     </span>
                     <span
-                      className="shrink-0 rounded px-1.5 py-0.5 text-[9px] font-black uppercase text-black sm:text-[10px]"
+                      className="font-stat shrink-0 border border-black/40 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-[#14100e] sm:text-[10px]"
                       style={{ backgroundColor: playerPos.badgeColor }}
                     >
                       {playerPos.label}
                     </span>
                   </div>
                   <span
-                    className={`shrink-0 text-[11px] font-black sm:text-xs ${
-                      playerLastHit ? 'text-amber-300' : 'text-emerald-300'
+                    className={`font-stat shrink-0 text-[11px] font-black sm:text-xs ${
+                      playerLastHit ? 'text-[#e8be5a]' : 'text-[#89dca8]'
                     }`}
                   >
                     {playerLastHit ? 'LAST HIT!' : `${player.hitsRemaining}/${player.maxHits} HITS`}
@@ -404,10 +410,10 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                 <HitPipBar
                   hitsRemaining={player.hitsRemaining}
                   maxHits={player.maxHits}
-                  fillColor={player.hitsRemaining <= 2 ? '#ef4444' : '#10b981'}
+                  fillColor={player.hitsRemaining <= 2 ? '#cf2a1e' : '#3fb97e'}
                 />
 
-                {/* 3 Guard Stamina Pips + FLOW xN Combo Badge */}
+                {/* 3 Guard Stamina Pips + FLOW xN / RIPOSTE Stamp */}
                 <div className="mt-1.5 flex items-center justify-between gap-2">
                   <div
                     className="flex items-center gap-1"
@@ -416,10 +422,10 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                     <Shield
                       className={`h-3 w-3 shrink-0 ${
                         isStaggered
-                          ? 'text-red-400'
+                          ? 'text-[#e0382b]'
                           : isGuarding
-                            ? 'text-cyan-300'
-                            : 'text-sky-400/80'
+                            ? 'text-[#7be2fa]'
+                            : 'text-[#58b8d6]/85'
                       }`}
                       aria-hidden="true"
                     />
@@ -430,16 +436,16 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                         return (
                           <span
                             key={i}
-                            className={`h-1.5 w-4 rounded-sm border transition-colors sm:w-5 ${
+                            className={`h-1.5 w-4 -skew-x-12 border transition-colors sm:w-5 ${
                               isStaggered
-                                ? 'border-red-500/60 bg-red-950'
+                                ? 'border-[#e0382b]/60 bg-[#361010]'
                                 : filled
                                   ? isGuarding
-                                    ? 'border-cyan-200 bg-cyan-300'
-                                    : 'border-sky-300/70 bg-sky-400'
+                                    ? 'border-[#b3f1ff] bg-[#7be2fa]'
+                                    : 'border-[#8fd9f2]/75 bg-[#58b8d6]'
                                   : partial
-                                    ? 'border-sky-400/40 bg-sky-900'
-                                    : 'border-white/10 bg-[#211a1d]'
+                                    ? 'border-[#58b8d6]/40 bg-[#183847]'
+                                    : 'border-[#d9a438]/15 bg-[#221b17]'
                             }`}
                           />
                         );
@@ -448,30 +454,30 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                   </div>
 
                   {riposteReady ? (
-                    <span className="shrink-0 animate-pulse rounded-md border border-cyan-300 bg-cyan-950 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-cyan-200 shadow">
+                    <span className="font-stat shrink-0 animate-pulse border border-[#7be2fa] bg-[#102d3a] px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#c5f4ff]">
                       RIPOSTE!
                     </span>
                   ) : flowCombo >= 2 ? (
-                    <span className="shrink-0 rounded-md border border-amber-300/80 bg-gradient-to-r from-amber-600 to-red-700 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-white shadow">
+                    <span className="hanko-stamp shrink-0 -rotate-2 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider">
                       FLOW x{flowCombo}
                     </span>
                   ) : isStaggered ? (
-                    <span className="shrink-0 rounded bg-red-950 px-1.5 py-0.5 text-[9px] font-black uppercase text-red-300">
+                    <span className="font-stat shrink-0 border border-[#cf2a1e]/60 bg-[#30100e] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#f59c95]">
                       BROKEN!
                     </span>
                   ) : null}
                 </div>
 
-                <div className="mt-1 flex items-center justify-between gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#a89f96]">
+                <div className="font-stat mt-1 flex items-center justify-between gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#b4a68e]">
                   <span className="flex items-center gap-1 truncate">
                     <span
-                      className="h-2 w-2 shrink-0 rounded-full border border-white/40"
+                      className="h-2 w-2 shrink-0 border border-[#f4ead5]/45"
                       style={{ backgroundColor: playerArmor.material.primaryHex }}
                     />
                     {playerArmor.name}
                   </span>
                   {player.activeCounterPotion && (
-                    <span className="flex shrink-0 items-center gap-1 rounded bg-sky-950/90 px-1.5 py-0.5 text-[9px] font-black text-sky-200 border border-sky-400/50">
+                    <span className="flex shrink-0 items-center gap-1 border border-[#58b8d6]/55 bg-[#10242e] px-1.5 py-0.5 text-[9px] font-black text-[#a8e2f7]">
                       {getPotionIcon(player.activeCounterPotion, 'h-2.5 w-2.5 shrink-0')}
                       <span>
                         {POTIONS[player.activeCounterPotion].shortName}
@@ -484,18 +490,18 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                 </div>
               </div>
 
-              {/* Optional Acer Ally Mini Card with ALLY badge + Hit Pip Bar */}
+              {/* Optional Acer Ally Mini Card */}
               {matchHud.allyAcer && (
-                <div className="iron-panel rounded-lg border-amber-400/50 px-2.5 py-1 text-[10px]">
+                <div className="woodblock-panel border-[#e8be5a]/55 px-2.5 py-1 text-[10px]">
                   <div className="mb-0.5 flex items-center justify-between gap-1.5">
-                    <div className="flex min-w-0 items-center gap-1 font-extrabold text-amber-200">
-                      <Crown className="h-3 w-3 shrink-0 text-amber-400" />
-                      <span className="rounded bg-amber-400 px-1 py-0 text-[9px] font-black uppercase text-black">
+                    <div className="font-woodblock flex min-w-0 items-center gap-1 font-extrabold text-[#f7de9c]">
+                      <Crown className="h-3 w-3 shrink-0 text-[#e8be5a]" />
+                      <span className="font-stat bg-[#e8be5a] px-1 py-0 text-[9px] font-black uppercase text-[#14100e]">
                         ALLY
                       </span>
                       <span className="truncate">Acer ({matchHud.allyAcer.displayName})</span>
                     </div>
-                    <span className="shrink-0 font-black text-amber-300">
+                    <span className="font-stat shrink-0 font-black text-[#e8be5a]">
                       {matchHud.allyAcer.alive
                         ? `${matchHud.allyAcer.hitsRemaining}/${matchHud.allyAcer.maxHits}`
                         : 'KO'}
@@ -504,43 +510,42 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                   <HitPipBar
                     hitsRemaining={matchHud.allyAcer.hitsRemaining}
                     maxHits={matchHud.allyAcer.maxHits}
-                    fillColor="#facc15"
+                    fillColor="#e8be5a"
                     compact
                   />
                 </div>
               )}
             </div>
 
-            {/* Top-Center: Mode / Round + Enemies Left OR Mirrored 1v1 Center Pill + LAST HIT! Climax Badge */}
+            {/* Top-Center: Mode / Round + Enemies Left OR Mirrored 1v1 Center Seal */}
             <div
-              className={`iron-panel pointer-events-auto order-3 mx-auto flex items-center gap-2 rounded-xl px-2.5 py-1 text-[11px] sm:order-2 sm:px-3 sm:py-1.5 sm:text-xs ${
-                lastHitTension ? 'border-amber-300/80 bg-[#2a0a0e]/95' : ''
+              className={`woodblock-panel pointer-events-auto order-3 mx-auto flex items-center gap-2 px-2.5 py-1 text-[11px] sm:order-2 sm:px-3 sm:py-1.5 sm:text-xs ${
+                lastHitTension ? 'border-[#e8be5a] bg-[#2a0c0c]/95' : ''
               }`}
             >
-              <span className="font-black uppercase tracking-wider text-amber-300">
+              <span className="font-woodblock font-extrabold uppercase tracking-wider text-[#e8be5a]">
                 {matchHud.mode === 'tournament' && tournament
                   ? `${tournament.roundName} · R${tournament.round}/3`
                   : modeSpec.shortName}
               </span>
-              <span className="h-3 w-px bg-white/15" />
+              <span className="h-3 w-px bg-[#d9a438]/30" />
               {lastHitTension ? (
                 <span
                   className={`${
                     reducedMotion ? '' : 'animate-pulse '
-                  }rounded bg-red-700 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-200`}
+                  }hanko-stamp -rotate-2 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider`}
                 >
                   LAST HIT!
                 </span>
               ) : (
-                <span className="font-extrabold text-[#f5efe6]">
+                <span className="font-stat font-extrabold uppercase tracking-wider text-[#f4ead5]">
                   {isMirroredDuel ? 'VS' : `Enemies Left: ${aliveEnemiesCount}`}
                 </span>
               )}
             </div>
 
-            {/* Top-Right: Mirrored P2 Card (Desktop 1v1) + Controls Cluster (View, Mute, Pause/Settings) */}
+            {/* Top-Right: Mirrored P2 Card (Desktop 1v1) + Controls Cluster */}
             <div className="pointer-events-auto order-2 flex items-start gap-1.5 sm:order-3">
-              {/* Desktop 1v1 Mirrored Opponent Card */}
               {isMirroredDuel && (
                 <div className="hidden w-[240px] lg:block">
                   <EnemyCard
@@ -561,7 +566,7 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                   }}
                   title="Cycle Camera View Mode (V)"
                   aria-label={`Camera view mode ${viewLabel}, tap to switch`}
-                  className={`iron-panel flex min-h-[44px] cursor-pointer items-center gap-1 rounded-xl px-2.5 text-xs font-black uppercase tracking-wider text-amber-300 transition-colors hover:border-amber-400/60 ${FOCUS_RING}`}
+                  className={`woodblock-panel font-stat flex min-h-[44px] cursor-pointer items-center gap-1 px-2.5 text-xs font-extrabold uppercase tracking-wider text-[#e8be5a] transition-colors hover:border-[#e8be5a] ${FOCUS_RING}`}
                 >
                   <Eye className="h-4 w-4 shrink-0" />
                   <span>{touchActive ? viewLabel : `[V] ${viewLabel}`}</span>
@@ -581,10 +586,10 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                   }}
                   aria-label={muted ? 'Unmute audio' : 'Mute audio'}
                   aria-pressed={muted}
-                  className={`iron-panel flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-xl text-[#f5efe6] hover:border-amber-400/50 ${FOCUS_RING}`}
+                  className={`woodblock-panel flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center text-[#f4ead5] hover:border-[#e8be5a]/70 ${FOCUS_RING}`}
                 >
                   {muted ? (
-                    <VolumeX className="h-4 w-4 text-red-400" />
+                    <VolumeX className="h-4 w-4 text-[#e0382b]" />
                   ) : (
                     <Volume2 className="h-4 w-4" />
                   )}
@@ -595,7 +600,7 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                   onClick={() => togglePause(!paused)}
                   aria-label="Pause and Settings"
                   aria-expanded={paused}
-                  className={`iron-panel flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center gap-1 rounded-xl px-2.5 text-xs font-extrabold uppercase text-[#f5efe6] hover:border-amber-400/60 ${FOCUS_RING}`}
+                  className={`woodblock-panel font-stat flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center gap-1 px-2.5 text-xs font-extrabold uppercase tracking-wider text-[#f4ead5] hover:border-[#e8be5a]/70 ${FOCUS_RING}`}
                 >
                   <Pause className="h-4 w-4" />
                   <span className="hidden md:inline">Menu</span>
@@ -640,24 +645,27 @@ export const BattleHud: React.FC<BattleHudProps> = ({
             </div>
           )}
 
-          {/* First-Battle Micro-Tip Pill (brand-new players only, auto-dismisses after 8s or on tap) */}
+          {/* First-Battle Micro-Tip Scroll Strip (brand-new players only) */}
           {showFirstTip && matchHud.phase === 'fighting' && !alert && (
             <div
               role="status"
               onClick={dismissFirstTip}
-              className="pointer-events-auto mx-auto flex max-w-md cursor-pointer items-center gap-1.5 rounded-full border border-amber-400/50 bg-[#161013]/92 px-3 py-1 text-center text-[10px] font-bold text-amber-100 shadow-lg transition-opacity hover:border-amber-300 sm:text-[11px]"
+              className="woodblock-panel font-stat pointer-events-auto mx-auto flex max-w-md cursor-pointer items-center gap-1.5 border-[#d9a438]/60 px-3 py-1 text-center text-[10px] font-bold text-[#f4ead5] transition-opacity hover:border-[#e8be5a] sm:text-[11px]"
             >
               <span>
                 Tap ATK 3× for Finisher · Hold ATK to Break Guard · Time Guard for Perfect Parry!
               </span>
-              <span className="shrink-0 text-[9px] font-black uppercase text-amber-300/80" aria-hidden="true">
+              <span
+                className="shrink-0 text-[9px] font-black uppercase text-[#e8be5a]"
+                aria-hidden="true"
+              >
                 ✕
               </span>
             </div>
           )}
         </div>
 
-        {/* Deduplicated Non-Blocking Top-Center Interplay Callout (fallback only if not already shown in BattleOverlays) */}
+        {/* Deduplicated Non-Blocking Top-Center Sumi-e Callout */}
         {showFallbackInterplayCallout && interplayCallout && (
           <div
             key={interplayCallout.id}
@@ -666,21 +674,21 @@ export const BattleHud: React.FC<BattleHudProps> = ({
             className="pointer-events-none fixed inset-x-0 top-[18%] z-30 flex flex-col items-center px-4 text-center"
           >
             <div
-              className={`rounded-xl border-2 px-5 py-2 shadow-2xl ${
+              className={`ink-banner px-6 py-2.5 shadow-2xl ${
                 interplayCallout.kind === 'boss_rage'
-                  ? 'border-red-400 bg-[#2e060d]/95 text-amber-200'
+                  ? 'border-[#e0382b] text-[#f7d894]'
                   : interplayCallout.kind === 'parry'
-                    ? 'border-cyan-300 bg-[#0b2333]/92 text-cyan-200'
+                    ? 'border-[#7be2fa] text-[#c5f4ff]'
                     : interplayCallout.kind === 'guard_break'
-                      ? 'border-orange-400 bg-[#2d1208]/92 text-amber-200'
-                      : 'border-amber-200 bg-[#201912]/92 text-white'
+                      ? 'border-[#f2994a] text-[#f7d894]'
+                      : 'border-[#e8be5a] text-[#f4ead5]'
               }`}
             >
-              <div className="text-lg font-black uppercase tracking-[0.16em] sm:text-2xl">
+              <div className="font-brush text-xl uppercase tracking-[0.12em] sm:text-3xl">
                 {interplayCallout.text}
               </div>
               {interplayCallout.subtext && (
-                <div className="text-[10px] font-extrabold uppercase tracking-widest opacity-90">
+                <div className="font-stat text-[11px] font-extrabold uppercase tracking-widest opacity-90">
                   {interplayCallout.subtext}
                 </div>
               )}
@@ -690,28 +698,28 @@ export const BattleHud: React.FC<BattleHudProps> = ({
 
         {/* BOTTOM HUD: Urgent Incoming Special Alert + Desktop Action/Potion Bar */}
         <div className={`flex flex-col items-center gap-2 ${touchActive ? 'mb-44' : ''}`}>
-          {/* High-Contrast Urgent Counter Alert (flips to COUNTER ARMED! once matching potion drunk) */}
+          {/* High-Contrast Urgent Counter Alert */}
           {alert && player.alive && requiredPotionSpec && (
             <div
               role="alert"
-              className={`w-full max-w-md rounded-xl border-2 px-3.5 py-2 text-center shadow-lg ${
+              className={`w-full max-w-md border-2 px-3.5 py-2 text-center shadow-xl ${
                 counterAlreadyArmed
-                  ? 'border-sky-300 bg-[#0b2434]/95'
-                  : 'animate-pulse border-amber-300 bg-[#2b0c0c]/95'
+                  ? 'border-[#58b8d6] bg-[#0e232e]/96'
+                  : 'animate-pulse border-[#e8be5a] bg-[#2c0b0a]/96'
               }`}
             >
-              <div className="flex items-center justify-center gap-2 text-xs font-black uppercase tracking-wider sm:text-sm">
+              <div className="font-woodblock flex items-center justify-center gap-2 text-xs font-extrabold uppercase tracking-wider sm:text-sm">
                 {counterAlreadyArmed ? (
                   <>
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-sky-300" />
-                    <span className="text-sky-200">
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-[#7be2fa]" />
+                    <span className="text-[#a8e2f7]">
                       COUNTER ARMED! ({requiredPotionSpec.shortName} vs {alert.abilityName})
                     </span>
                   </>
                 ) : (
                   <>
-                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-300" />
-                    <span className="text-amber-200">
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-[#e8be5a]" />
+                    <span className="text-[#f7de9c]">
                       {alert.abilityName} —{' '}
                       {touchActive
                         ? `TAP ${requiredPotionSpec.shortName.toUpperCase()}!`
@@ -720,12 +728,12 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                   </>
                 )}
               </div>
-              <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-black/60">
+              <div className="mt-1.5 h-2 w-full overflow-hidden bg-black/65">
                 <div
                   className={`h-full transition-[width] duration-75 ${
                     counterAlreadyArmed
-                      ? 'bg-gradient-to-r from-sky-300 to-emerald-400'
-                      : 'bg-gradient-to-r from-amber-300 to-red-500'
+                      ? 'bg-gradient-to-r from-[#58b8d6] to-[#47b881]'
+                      : 'bg-gradient-to-r from-[#e8be5a] to-[#cf2a1e]'
                   }`}
                   style={{
                     width: `${Math.max(
@@ -738,28 +746,28 @@ export const BattleHud: React.FC<BattleHudProps> = ({
             </div>
           )}
 
-          {/* Action Bar: Dash + Special Ability + 3 Reactive Counter Potions (Desktop / non-touch only) */}
+          {/* Action Bar: Guard, Heavy, Dash, Special Ability + 3 Reactive Counter Potions (Desktop only) */}
           {!touchActive && (
             <>
               <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
                 {/* Guard / Parry Indicator */}
                 <div
-                  className={`iron-panel hidden min-h-[50px] min-w-[92px] items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-left lg:flex ${
+                  className={`woodblock-panel font-stat hidden min-h-[50px] min-w-[92px] items-center gap-1.5 px-2.5 py-1.5 text-left lg:flex ${
                     isGuarding
-                      ? 'border-cyan-300 bg-[#0f2b3b] text-cyan-100'
+                      ? 'border-[#7be2fa] bg-[#102b38] text-[#c5f4ff]'
                       : guardStamina >= 1
-                        ? 'border-cyan-400/45 bg-[#121c24] text-white'
-                        : 'border-red-500/40 bg-[#1e1013] text-red-300'
+                        ? 'border-[#58b8d6]/45 text-[#f4ead5]'
+                        : 'border-[#cf2a1e]/50 bg-[#241010] text-[#f59c95]'
                   }`}
                 >
-                  <Shield className="h-4 w-4 shrink-0 text-cyan-300" />
+                  <Shield className="h-4 w-4 shrink-0 text-[#58b8d6]" />
                   <div>
-                    <div className="text-[10px] font-black uppercase tracking-wider">[F/RMB]</div>
+                    <div className="text-[10px] font-extrabold uppercase tracking-wider">[F/RMB]</div>
                     <div className="text-[10px] font-bold">
                       {isGuarding ? (
-                        <span className="text-cyan-200">GUARD</span>
+                        <span className="text-[#7be2fa]">GUARD</span>
                       ) : (
-                        <span className="text-sky-300">PARRY</span>
+                        <span className="text-[#9ad5ea]">PARRY</span>
                       )}
                     </div>
                   </div>
@@ -767,22 +775,22 @@ export const BattleHud: React.FC<BattleHudProps> = ({
 
                 {/* Heavy Guard-Break Indicator */}
                 <div
-                  className={`iron-panel hidden min-h-[50px] min-w-[86px] items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-left lg:flex ${
+                  className={`woodblock-panel font-stat hidden min-h-[50px] min-w-[86px] items-center gap-1.5 px-2.5 py-1.5 text-left lg:flex ${
                     isHeavyWindup
-                      ? 'border-amber-300 bg-[#361b0a] text-amber-200'
+                      ? 'border-[#e8be5a] bg-[#361c0b] text-[#f7de9c]'
                       : attackReady
-                        ? 'border-orange-400/45 bg-[#211510] text-white'
-                        : 'border-white/10 bg-[#141012]/90 text-[#8a807a]'
+                        ? 'border-[#e07a32]/55 text-[#f4ead5]'
+                        : 'border-[#d9a438]/15 text-[#8d8070]'
                   }`}
                 >
-                  <Zap className="h-4 w-4 shrink-0 text-orange-400" />
+                  <Zap className="h-4 w-4 shrink-0 text-[#f2994a]" />
                   <div>
-                    <div className="text-[10px] font-black uppercase tracking-wider">[R]</div>
+                    <div className="text-[10px] font-extrabold uppercase tracking-wider">[R]</div>
                     <div className="text-[10px] font-bold">
                       {isHeavyWindup ? (
-                        <span className="text-amber-300">BREAK!</span>
+                        <span className="text-[#e8be5a]">BREAK!</span>
                       ) : (
-                        <span className="text-orange-300">HEAVY</span>
+                        <span className="text-[#f2994a]">HEAVY</span>
                       )}
                     </div>
                   </div>
@@ -790,20 +798,20 @@ export const BattleHud: React.FC<BattleHudProps> = ({
 
                 {/* Dash Cooldown Indicator */}
                 <div
-                  className={`iron-panel flex min-h-[50px] min-w-[92px] items-center gap-2 rounded-xl border px-2.5 py-2 text-left ${
+                  className={`woodblock-panel font-stat flex min-h-[50px] min-w-[92px] items-center gap-2 px-2.5 py-2 text-left ${
                     dashReady
-                      ? 'border-sky-400/50 bg-[#121c24] text-white'
-                      : 'border-white/10 bg-[#141012]/90 text-[#8a807a]'
+                      ? 'border-[#58b8d6]/50 text-[#f4ead5]'
+                      : 'border-[#d9a438]/15 text-[#8d8070]'
                   }`}
                 >
                   <Wind
-                    className={`h-4 w-4 shrink-0 ${dashReady ? 'text-sky-300' : 'text-[#6b635e]'}`}
+                    className={`h-4 w-4 shrink-0 ${dashReady ? 'text-[#58b8d6]' : 'text-[#6e6459]'}`}
                   />
                   <div>
-                    <div className="text-[10px] font-black uppercase tracking-wider">[Shift]</div>
+                    <div className="text-[10px] font-extrabold uppercase tracking-wider">[Shift]</div>
                     <div className="text-[10px] font-bold">
                       {dashReady ? (
-                        <span className="text-sky-300">DASH</span>
+                        <span className="text-[#9ad5ea]">DASH</span>
                       ) : (
                         <span>{player.dashCooldown.toFixed(1)}s</span>
                       )}
@@ -816,30 +824,30 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                   type="button"
                   disabled={!specialReady}
                   onClick={() => onTriggerSpecial?.()}
-                  className={`iron-panel flex min-h-[50px] min-w-[136px] items-center gap-2 rounded-xl border px-3 py-2 text-left transition-colors ${FOCUS_RING} ${
+                  className={`woodblock-panel font-stat flex min-h-[50px] min-w-[136px] items-center gap-2 px-3 py-2 text-left transition-colors ${FOCUS_RING} ${
                     specialReady
-                      ? 'cursor-pointer border-amber-400/80 bg-[#271812] text-white hover:border-amber-300'
-                      : 'cursor-not-allowed border-white/10 bg-[#141012]/90 text-[#8a807a]'
+                      ? 'cursor-pointer border-[#e8be5a]/85 bg-[#291810] text-[#f4ead5] hover:border-[#e8be5a]'
+                      : 'cursor-not-allowed border-[#d9a438]/15 text-[#8d8070]'
                   }`}
                 >
                   <span
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/20"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center border border-[#f4ead5]/25"
                     style={{
-                      backgroundColor: specialReady ? `${playerSpecial.colorHex}44` : '#1f191c',
+                      backgroundColor: specialReady ? `${playerSpecial.colorHex}44` : '#1f1916',
                     }}
                   >
                     <Flame
                       className="h-4 w-4"
-                      style={{ color: specialReady ? playerSpecial.colorHex : '#6b635e' }}
+                      style={{ color: specialReady ? playerSpecial.colorHex : '#6e6459' }}
                     />
                   </span>
                   <div className="min-w-0">
-                    <div className="truncate text-[11px] font-black uppercase tracking-wider">
+                    <div className="truncate text-[11px] font-extrabold uppercase tracking-wider">
                       [E] {playerSpecial.name}
                     </div>
                     <div className="text-[10px] font-bold">
                       {specialReady ? (
-                        <span className="text-amber-300">READY</span>
+                        <span className="text-[#e8be5a]">READY</span>
                       ) : (
                         <span>{player.specialCooldown.toFixed(1)}s</span>
                       )}
@@ -864,34 +872,34 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                         type="button"
                         disabled={isDisabled}
                         onClick={() => onDrinkPotion?.(potion.id)}
-                        className={`flex min-h-[50px] min-w-[116px] flex-col justify-center rounded-xl border px-2.5 py-1.5 text-left transition-all ${FOCUS_RING} ${
+                        className={`font-stat flex min-h-[50px] min-w-[116px] flex-col justify-center border px-2.5 py-1.5 text-left transition-all ${FOCUS_RING} ${
                           isDimmedBySpotlight ? 'opacity-35' : 'opacity-100'
                         } ${
                           isActiveShield
-                            ? 'cursor-default border-2 border-sky-300 bg-[#102533] text-sky-100'
+                            ? 'cursor-default border-2 border-[#58b8d6] bg-[#102530] text-[#c5f4ff]'
                             : isUrgent
-                              ? 'scale-105 cursor-pointer border-2 border-amber-300 bg-[#3a1d0c] text-white shadow-lg'
+                              ? 'scale-105 cursor-pointer border-2 border-[#e8be5a] bg-[#3a1c0b] text-[#f8efd9] shadow-lg'
                               : hasStock && player.alive
-                                ? 'iron-panel cursor-pointer text-[#f5efe6] hover:border-amber-400/60'
-                                : 'cursor-not-allowed border-white/5 bg-[#120e10]/80 text-[#6e6661]'
+                                ? 'woodblock-panel cursor-pointer text-[#f4ead5] hover:border-[#e8be5a]/70'
+                                : 'cursor-not-allowed border-[#d9a438]/10 bg-[#14100e]/80 text-[#72685d]'
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-1 text-[11px] font-black">
+                        <div className="flex items-center justify-between gap-1 text-[11px] font-extrabold">
                           <span className="flex items-center gap-1 truncate">
                             {getPotionIcon(potion.id, 'h-3.5 w-3.5 shrink-0')}
                             [{potion.hotkey}] {potion.shortName}
                           </span>
-                          <span className="shrink-0 text-[10px] text-amber-300">
+                          <span className="shrink-0 text-[10px] text-[#e8be5a]">
                             {player.infinitePotions ? '∞' : `x${count}`}
                           </span>
                         </div>
                         <div className="mt-0.5 truncate text-[9px] font-bold uppercase tracking-wider">
                           {isActiveShield ? (
-                            <span className="text-sky-300">COUNTER ARMED!</span>
+                            <span className="text-[#7be2fa]">COUNTER ARMED!</span>
                           ) : isUrgent ? (
-                            <span className="text-amber-300">DRINK NOW!</span>
+                            <span className="text-[#e8be5a]">DRINK NOW!</span>
                           ) : (
-                            <span className="text-[#a89f96]">
+                            <span className="text-[#b4a68e]">
                               vs {SPECIAL_ABILITIES[potion.countersAbility].name}
                             </span>
                           )}
@@ -903,7 +911,7 @@ export const BattleHud: React.FC<BattleHudProps> = ({
               </div>
 
               {/* Desktop Controls Hint */}
-              <div className="hidden items-center gap-2.5 rounded-lg bg-[#0d090b]/85 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#a89f96] md:flex">
+              <div className="font-stat hidden items-center gap-2.5 border border-[#d9a438]/20 bg-[#120e0c]/90 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#b4a68e] md:flex">
                 <span>WASD Move</span>
                 <span>·</span>
                 <span>Click/Space Strike</span>
@@ -925,26 +933,26 @@ export const BattleHud: React.FC<BattleHudProps> = ({
         </div>
       </div>
 
-      {/* Combat Pause & Settings Modal (Houses Dev Wireframe Toggle, Accessibility, Touch Toggle, Controls, Exit) */}
+      {/* Combat Pause & Settings Modal — Woodblock Scroll Menu */}
       {paused && (
         <div
-          className="fixed inset-x-0 top-0 z-50 flex h-[100dvh] max-h-[100dvh] items-center justify-center bg-[#090607]/85 p-3 sm:p-4"
+          className="fixed inset-x-0 top-0 z-50 flex h-[100dvh] max-h-[100dvh] items-center justify-center bg-[#0c0907]/88 p-3 sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Battle Menu and Settings"
         >
           <div
-            className="iron-panel max-h-[calc(100dvh-1.5rem)] w-full max-w-sm overflow-y-auto overscroll-y-contain rounded-2xl border border-amber-400/40 p-5"
+            className="woodblock-panel max-h-[calc(100dvh-1.5rem)] w-full max-w-sm overflow-y-auto overscroll-y-contain p-5"
             style={{
               touchAction: 'pan-y',
               WebkitOverflowScrolling: 'touch',
               paddingBottom: 'max(2rem, calc(var(--sab) + 1.5rem))',
             }}
           >
-            <h2 className="text-center text-xl font-black uppercase tracking-[0.16em] text-amber-300">
+            <h2 className="font-brush text-center text-2xl uppercase tracking-[0.12em] text-[#e8be5a]">
               Battle Menu
             </h2>
-            <p className="mt-1 text-center text-xs text-[#a89f96]">
+            <p className="font-stat mt-1 text-center text-xs text-[#b4a68e]">
               Press Escape anytime to resume
             </p>
 
@@ -952,25 +960,25 @@ export const BattleHud: React.FC<BattleHudProps> = ({
               <button
                 type="button"
                 onClick={() => togglePause(false)}
-                className={`crimson-cta flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl text-sm font-black uppercase tracking-widest text-white ${FOCUS_RING}`}
+                className={`katana-cta font-brush flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 text-base uppercase tracking-widest text-[#f8efd9] ${FOCUS_RING}`}
               >
                 <Play className="h-4 w-4" />
                 Resume Battle
               </button>
 
-              {/* Audio & Haptics Controls (Music Volume, SFX Volume, Haptics On/Off) */}
-              <div className="rounded-xl border border-white/12 bg-[#161013] p-3">
-                <div className="mb-2 text-[10px] font-black uppercase tracking-[0.16em] text-amber-300">
+              {/* Audio & Haptics Controls */}
+              <div className="border border-[#d9a438]/25 bg-[#1a1410] p-3">
+                <div className="font-woodblock mb-2 text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#e8be5a]">
                   Audio &amp; Haptics
                 </div>
 
-                <label className="flex min-h-[44px] flex-col justify-center gap-1">
-                  <div className="flex items-center justify-between text-[11px] font-extrabold uppercase text-[#f5efe6]">
+                <label className="font-stat flex min-h-[44px] flex-col justify-center gap-1">
+                  <div className="flex items-center justify-between text-[11px] font-extrabold uppercase text-[#f4ead5]">
                     <span className="flex items-center gap-1.5">
-                      <Music className="h-3.5 w-3.5 text-amber-400" />
+                      <Music className="h-3.5 w-3.5 text-[#e8be5a]" />
                       Music Volume
                     </span>
-                    <span className="text-amber-300">{Math.round(musicVolume * 100)}%</span>
+                    <span className="text-[#e8be5a]">{Math.round(musicVolume * 100)}%</span>
                   </div>
                   <input
                     type="range"
@@ -980,17 +988,17 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                     value={Math.round(musicVolume * 100)}
                     onChange={(e) => setMusicVolume?.(Number(e.target.value) / 100)}
                     aria-label="Music Volume"
-                    className="h-2 w-full cursor-pointer accent-amber-400"
+                    className="h-2 w-full cursor-pointer accent-[#d9a438]"
                   />
                 </label>
 
-                <label className="mt-1 flex min-h-[44px] flex-col justify-center gap-1">
-                  <div className="flex items-center justify-between text-[11px] font-extrabold uppercase text-[#f5efe6]">
+                <label className="font-stat mt-1 flex min-h-[44px] flex-col justify-center gap-1">
+                  <div className="flex items-center justify-between text-[11px] font-extrabold uppercase text-[#f4ead5]">
                     <span className="flex items-center gap-1.5">
-                      <Volume2 className="h-3.5 w-3.5 text-amber-400" />
+                      <Volume2 className="h-3.5 w-3.5 text-[#e8be5a]" />
                       SFX Volume
                     </span>
-                    <span className="text-amber-300">{Math.round(sfxVolume * 100)}%</span>
+                    <span className="text-[#e8be5a]">{Math.round(sfxVolume * 100)}%</span>
                   </div>
                   <input
                     type="range"
@@ -1000,7 +1008,7 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                     value={Math.round(sfxVolume * 100)}
                     onChange={(e) => setSfxVolume?.(Number(e.target.value) / 100)}
                     aria-label="SFX Volume"
-                    className="h-2 w-full cursor-pointer accent-amber-400"
+                    className="h-2 w-full cursor-pointer accent-[#d9a438]"
                   />
                 </label>
 
@@ -1011,13 +1019,13 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                     setHapticsEnabled?.(!hapticsEnabled);
                   }}
                   aria-pressed={hapticsEnabled}
-                  className={`mt-1.5 flex min-h-[44px] w-full cursor-pointer items-center justify-between rounded-xl border border-white/15 bg-[#1d1519] px-3 text-xs font-extrabold uppercase text-[#f5efe6] hover:border-amber-400/50 ${FOCUS_RING}`}
+                  className={`font-stat mt-1.5 flex min-h-[44px] w-full cursor-pointer items-center justify-between border border-[#d9a438]/25 bg-[#1d1612] px-3 text-xs font-extrabold uppercase text-[#f4ead5] hover:border-[#e8be5a]/65 ${FOCUS_RING}`}
                 >
                   <span className="flex items-center gap-2">
-                    <Vibrate className="h-4 w-4 text-amber-400" />
+                    <Vibrate className="h-4 w-4 text-[#e8be5a]" />
                     Tactile Haptics
                   </span>
-                  <span className={hapticsEnabled ? 'text-emerald-300' : 'text-[#a89f96]'}>
+                  <span className={hapticsEnabled ? 'text-[#89dca8]' : 'text-[#b4a68e]'}>
                     {hapticsEnabled ? 'ON' : 'OFF'}
                   </span>
                 </button>
@@ -1030,13 +1038,13 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                   toggleTouchControls();
                 }}
                 aria-pressed={showTouchControls}
-                className={`flex min-h-[44px] w-full cursor-pointer items-center justify-between rounded-xl border border-white/15 bg-[#1a1316] px-3.5 text-xs font-extrabold uppercase text-[#f5efe6] hover:border-amber-400/50 ${FOCUS_RING}`}
+                className={`font-stat flex min-h-[44px] w-full cursor-pointer items-center justify-between border border-[#d9a438]/25 bg-[#1b1511] px-3.5 text-xs font-extrabold uppercase text-[#f4ead5] hover:border-[#e8be5a]/65 ${FOCUS_RING}`}
               >
                 <span className="flex items-center gap-2">
-                  <Gamepad2 className="h-4 w-4 text-amber-400" />
+                  <Gamepad2 className="h-4 w-4 text-[#e8be5a]" />
                   On-Screen Touch Controls
                 </span>
-                <span className="text-amber-300">{showTouchControls ? 'ON' : 'AUTO'}</span>
+                <span className="text-[#e8be5a]">{showTouchControls ? 'ON' : 'AUTO'}</span>
               </button>
 
               <button
@@ -1046,10 +1054,10 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                   toggleHighContrast();
                 }}
                 aria-pressed={highContrast}
-                className={`flex min-h-[44px] w-full cursor-pointer items-center justify-between rounded-xl border border-white/15 bg-[#1a1316] px-3.5 text-xs font-extrabold uppercase text-[#f5efe6] hover:border-amber-400/50 ${FOCUS_RING}`}
+                className={`font-stat flex min-h-[44px] w-full cursor-pointer items-center justify-between border border-[#d9a438]/25 bg-[#1b1511] px-3.5 text-xs font-extrabold uppercase text-[#f4ead5] hover:border-[#e8be5a]/65 ${FOCUS_RING}`}
               >
                 <span>High-Contrast / Color-Blind HUD</span>
-                <span className="text-amber-300">{highContrast ? 'ON' : 'OFF'}</span>
+                <span className="text-[#e8be5a]">{highContrast ? 'ON' : 'OFF'}</span>
               </button>
 
               <button
@@ -1059,10 +1067,10 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                   toggleReducedMotion();
                 }}
                 aria-pressed={reducedMotion}
-                className={`flex min-h-[44px] w-full cursor-pointer items-center justify-between rounded-xl border border-white/15 bg-[#1a1316] px-3.5 text-xs font-extrabold uppercase text-[#f5efe6] hover:border-amber-400/50 ${FOCUS_RING}`}
+                className={`font-stat flex min-h-[44px] w-full cursor-pointer items-center justify-between border border-[#d9a438]/25 bg-[#1b1511] px-3.5 text-xs font-extrabold uppercase text-[#f4ead5] hover:border-[#e8be5a]/65 ${FOCUS_RING}`}
               >
                 <span>Reduced Camera Shake / Motion</span>
-                <span className="text-amber-300">{reducedMotion ? 'ON' : 'OFF'}</span>
+                <span className="text-[#e8be5a]">{reducedMotion ? 'ON' : 'OFF'}</span>
               </button>
 
               <button
@@ -1072,17 +1080,17 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                   toggleWireframe();
                 }}
                 aria-pressed={showWireframe}
-                className={`flex min-h-[44px] w-full cursor-pointer items-center justify-between rounded-xl border border-white/15 bg-[#1a1316] px-3.5 text-xs font-extrabold uppercase text-[#f5efe6] hover:border-amber-400/50 ${FOCUS_RING}`}
+                className={`font-stat flex min-h-[44px] w-full cursor-pointer items-center justify-between border border-[#d9a438]/25 bg-[#1b1511] px-3.5 text-xs font-extrabold uppercase text-[#f4ead5] hover:border-[#e8be5a]/65 ${FOCUS_RING}`}
               >
                 <span className="flex items-center gap-2">
-                  <Grid3X3 className="h-4 w-4 text-[#a89f96]" />
+                  <Grid3X3 className="h-4 w-4 text-[#b4a68e]" />
                   Wireframe Debug (Dev)
                 </span>
-                <span className="text-amber-300">{showWireframe ? 'ON' : 'OFF'}</span>
+                <span className="text-[#e8be5a]">{showWireframe ? 'ON' : 'OFF'}</span>
               </button>
 
-              <div className="rounded-xl border border-white/10 bg-[#130f11] p-3 text-[11px] text-[#c7bdb3]">
-                <div className="mb-1 font-black uppercase tracking-wider text-amber-300">
+              <div className="washi-card font-stat p-3 text-[11px] font-bold text-[#2b2019]">
+                <div className="font-woodblock mb-1 font-extrabold uppercase tracking-wider text-[#9c1d13]">
                   Quick Controls
                 </div>
                 <p>WASD / Arrows: Move · Click / Space: Quick Strike · Shift: Dash</p>
@@ -1097,7 +1105,7 @@ export const BattleHud: React.FC<BattleHudProps> = ({
               <button
                 type="button"
                 onClick={handleExit}
-                className={`mt-1 flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-red-500/45 bg-[#241013] text-xs font-extrabold uppercase tracking-wider text-red-200 hover:border-red-400 ${FOCUS_RING}`}
+                className={`font-stat mt-1 flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-2 border border-[#cf2a1e]/60 bg-[#2a100e] text-xs font-extrabold uppercase tracking-wider text-[#f5b4ae] hover:border-[#e0382b] ${FOCUS_RING}`}
               >
                 <LogOut className="h-4 w-4" />
                 Exit to Title Screen

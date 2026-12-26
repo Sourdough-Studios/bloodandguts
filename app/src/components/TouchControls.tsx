@@ -46,11 +46,11 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 function getPotionIcon(potionId: PotionId) {
   switch (potionId) {
     case 'flame_resistance_potion':
-      return <Flame className="h-3.5 w-3.5 shrink-0 text-orange-400" aria-hidden="true" />;
+      return <Flame className="h-3.5 w-3.5 shrink-0 text-[#f27138]" aria-hidden="true" />;
     case 'water_bottle':
-      return <Droplets className="h-3.5 w-3.5 shrink-0 text-sky-400" aria-hidden="true" />;
+      return <Droplets className="h-3.5 w-3.5 shrink-0 text-[#58b8d6]" aria-hidden="true" />;
     case 'gold_resistance_potion':
-      return <Shield className="h-3.5 w-3.5 shrink-0 text-amber-300" aria-hidden="true" />;
+      return <Shield className="h-3.5 w-3.5 shrink-0 text-[#e8be5a]" aria-hidden="true" />;
   }
 }
 
@@ -192,11 +192,11 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
 
     if (stickKnobRef.current) {
       stickKnobRef.current.style.boxShadow = sprinting
-        ? '0 0 18px rgba(251, 191, 36, 0.88), inset 0 0 8px rgba(254, 240, 138, 0.6)'
+        ? '0 0 18px rgba(232, 190, 90, 0.9), inset 0 0 8px rgba(247, 222, 156, 0.65)'
         : '';
-      stickKnobRef.current.style.borderColor = sprinting ? '#fef08a' : '';
+      stickKnobRef.current.style.borderColor = sprinting ? '#f7de9c' : '';
     }
-    base.style.borderColor = sprinting ? 'rgba(251, 191, 36, 0.88)' : '';
+    base.style.borderColor = sprinting ? 'rgba(232, 190, 90, 0.9)' : '';
 
     if (mag < DEADZONE) {
       inputRef.current.moveX = 0;
@@ -225,7 +225,6 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
     <div
       className="pointer-events-none fixed inset-x-0 bottom-0 z-25 flex items-end justify-between"
       style={{
-        /* Lifted cleanly above iOS home indicator while hugging bottom corners so center stays 100% open for player samurai */
         paddingBottom: isShortViewport
           ? 'max(0.65rem, var(--sab))'
           : isNarrowViewport
@@ -235,7 +234,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
         paddingRight: 'max(0.65rem, var(--sar))',
       }}
     >
-      {/* Left-Thumb Virtual Movement Joystick */}
+      {/* Left-Thumb Lacquer & Brass Virtual Movement Joystick */}
       <div
         ref={stickBaseRef}
         onPointerDown={(e) => {
@@ -263,20 +262,20 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
           WebkitUserSelect: 'none',
           WebkitTouchCallout: 'none',
         }}
-        className={`pointer-events-auto relative flex touch-none select-none items-center justify-center rounded-full border-2 border-amber-400/50 bg-[#140f12]/82 shadow-xl ${
+        className={`pointer-events-auto relative flex touch-none select-none items-center justify-center rounded-full border-2 border-[#d9a438]/60 bg-[#14100d]/88 shadow-xl ${
           isShortViewport ? 'h-[100px] w-[100px]' : 'h-[120px] w-[120px]'
         }`}
       >
-        <div className="pointer-events-none h-12 w-12 rounded-full border border-white/10" />
+        <div className="pointer-events-none h-12 w-12 rounded-full border border-[#d9a438]/25" />
         <div
           ref={stickKnobRef}
-          className={`pointer-events-none absolute rounded-full border-2 border-amber-300/85 bg-gradient-to-b from-red-600 to-red-900 shadow-lg ${
+          className={`pointer-events-none absolute rounded-full border-2 border-[#e8be5a] bg-gradient-to-b from-[#cf2a1e] to-[#7d150e] shadow-lg ${
             isShortViewport ? 'h-[42px] w-[42px]' : 'h-[50px] w-[50px]'
           }`}
         />
       </div>
 
-      {/* Right-Side 7-Button Streamlined Cluster (3 Potions + BLK + SPEC + DASH + Hold-Heavy ATK) */}
+      {/* Right-Side 7-Button Lacquer & Brass Medallion Cluster */}
       <div
         ref={actionsClusterRef}
         style={{
@@ -287,7 +286,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
         }}
         className="pointer-events-auto flex flex-col items-end select-none touch-none"
       >
-        {/* Contextual Counter-Potion Strip — compact 46px icon+stock pills on narrow phones (<430px) so center stays 100% clear */}
+        {/* Woodblock Charm Counter-Potion Strip */}
         <div
           className={`${isShortViewport || isNarrowViewport ? 'mb-1.5 gap-1' : 'mb-2.5 gap-1.5'} flex items-center`}
           role="group"
@@ -316,23 +315,23 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                   inputRef.current.potionQueued = pot.id;
                 }}
                 aria-label={`Drink ${pot.name}`}
-                className={`flex min-h-[44px] flex-col items-center justify-center rounded-xl border text-[10px] font-black leading-tight transition-[transform,opacity,filter] duration-75 active:scale-[0.92] active:brightness-125 active:ring-2 active:ring-white/80 ${
+                className={`font-stat flex min-h-[44px] flex-col items-center justify-center border text-[10px] font-extrabold leading-tight transition-[transform,opacity,filter] duration-75 active:scale-[0.92] active:brightness-125 active:ring-2 active:ring-[#f4ead5]/80 ${
                   isNarrowViewport ? 'w-[46px] min-w-[44px] px-1 py-1' : 'min-w-[56px] px-1.5 py-1'
                 } ${isDimmedBySpotlight ? 'opacity-35' : 'opacity-100'} ${
                   isActiveShield
-                    ? 'border-2 border-sky-300 bg-[#0e2433] text-sky-200'
+                    ? 'border-2 border-[#58b8d6] bg-[#102530] text-[#c5f4ff]'
                     : isUrgent
-                      ? 'scale-105 animate-pulse border-2 border-amber-300 bg-[#3d1c0a] text-white shadow-lg'
+                      ? 'scale-105 animate-pulse border-2 border-[#e8be5a] bg-[#3d1c0a] text-[#f8efd9] shadow-lg'
                       : hasStock
-                        ? 'border-white/25 bg-[#181216]/92 text-white'
-                        : 'border-white/5 bg-[#120e10]/70 text-[#6e6661]'
+                        ? 'border-[#d9a438]/45 bg-[#17120f]/94 text-[#f4ead5]'
+                        : 'border-[#d9a438]/12 bg-[#14100d]/75 text-[#72685d]'
                 }`}
               >
                 <div className="flex items-center gap-1">
                   {getPotionIcon(pot.id)}
                   {!isNarrowViewport && <span>{shortLabel}</span>}
                 </div>
-                <span className="mt-0.5 text-[9px] text-amber-300">
+                <span className="mt-0.5 text-[9px] text-[#e8be5a]">
                   {isActiveShield ? 'ON' : player?.infinitePotions ? '∞' : `x${count}`}
                 </span>
               </button>
@@ -340,7 +339,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
           })}
         </div>
 
-        {/* Upper Row: BLK (Hold Guard/Parry) + SPEC (HVY removed — now Hold ATK!) */}
+        {/* Upper Row: BLK (Guard/Parry) + SPEC */}
         <div className={`${isShortViewport ? 'mb-1.5' : 'mb-2'} flex items-center gap-2.5`}>
           <button
             type="button"
@@ -359,15 +358,15 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             }}
             aria-label="Guard and Perfect Parry"
             aria-pressed={guardActiveUi}
-            className={`flex flex-col items-center justify-center rounded-full border text-[10px] font-black uppercase transition-[transform,filter] duration-75 active:scale-[0.92] active:brightness-125 active:ring-2 active:ring-white/85 ${
+            className={`font-stat flex flex-col items-center justify-center rounded-full border-2 text-[10px] font-extrabold uppercase transition-[transform,filter] duration-75 active:scale-[0.92] active:brightness-125 active:ring-2 active:ring-[#f4ead5]/85 ${
               isShortViewport ? 'h-[48px] w-[48px]' : 'h-[54px] w-[54px]'
             } ${
               guardActiveUi
-                ? 'border-2 border-cyan-300 bg-[#0f2c3d] text-cyan-100 shadow-lg ring-2 ring-cyan-200/80'
-                : 'border-cyan-400/55 bg-[#121d26]/92 text-cyan-200'
+                ? 'border-[#7be2fa] bg-[#102e3e] text-[#c5f4ff] shadow-lg ring-2 ring-[#7be2fa]/80'
+                : 'border-[#58b8d6]/70 bg-[#121e26]/94 text-[#a8e2f7]'
             }`}
           >
-            <Shield className="h-4 w-4 text-cyan-300" />
+            <Shield className="h-4 w-4 text-[#7be2fa]" />
             <span>Blk</span>
           </button>
 
@@ -380,12 +379,12 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               inputRef.current.specialQueued = true;
             }}
             aria-label="Special Ability"
-            className={`flex flex-col items-center justify-center rounded-full border text-[10px] font-black uppercase transition-[transform,filter] duration-75 active:scale-[0.92] active:brightness-125 active:ring-2 active:ring-white/85 ${
+            className={`font-stat flex flex-col items-center justify-center rounded-full border-2 text-[10px] font-extrabold uppercase transition-[transform,filter] duration-75 active:scale-[0.92] active:brightness-125 active:ring-2 active:ring-[#f4ead5]/85 ${
               isShortViewport ? 'h-[50px] w-[50px]' : 'h-[56px] w-[56px]'
             } ${
               specialReady
-                ? 'border-amber-300 bg-gradient-to-b from-amber-600 to-amber-900 text-white shadow-lg'
-                : 'border-white/10 bg-[#151114]/85 text-[#7c736d]'
+                ? 'border-[#e8be5a] bg-gradient-to-b from-[#b87b1e] to-[#6e3d0c] text-[#f8efd9] shadow-lg'
+                : 'border-[#d9a438]/20 bg-[#17120f]/88 text-[#837768]'
             }`}
           >
             <Flame className="h-4 w-4" />
@@ -404,15 +403,15 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               inputRef.current.dashQueued = true;
             }}
             aria-label="Dash"
-            className={`mb-1 flex flex-col items-center justify-center rounded-full border text-[10px] font-black uppercase transition-[transform,filter] duration-75 active:scale-[0.92] active:brightness-125 active:ring-2 active:ring-white/85 ${
+            className={`font-stat mb-1 flex flex-col items-center justify-center rounded-full border-2 text-[10px] font-extrabold uppercase transition-[transform,filter] duration-75 active:scale-[0.92] active:brightness-125 active:ring-2 active:ring-[#f4ead5]/85 ${
               isShortViewport ? 'h-[48px] w-[48px]' : 'h-[54px] w-[54px]'
             } ${
               dashReady
-                ? 'border-sky-400/60 bg-[#162029]/92 text-[#f5efe6]'
-                : 'border-white/10 bg-[#151114]/85 text-[#7c736d]'
+                ? 'border-[#d9a438]/65 bg-[#1b1511]/94 text-[#f4ead5]'
+                : 'border-[#d9a438]/15 bg-[#16120f]/88 text-[#837768]'
             }`}
           >
-            <Wind className="h-4 w-4 text-sky-300" />
+            <Wind className="h-4 w-4 text-[#e8be5a]" />
             <span>{dashReady ? 'Dash' : `${player?.dashCooldown.toFixed(0) ?? ''}s`}</span>
           </button>
 
@@ -436,17 +435,17 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               stopAtkChargeRing();
             }}
             aria-label="Attack (Tap Quick Strike, Hold Heavy Guard-Break)"
-            className={`crimson-cta relative flex flex-col items-center justify-center rounded-full text-white transition-[transform,filter] duration-75 active:scale-[0.92] active:brightness-125 ${
+            className={`relative flex flex-col items-center justify-center rounded-full border-2 border-[#e8be5a] bg-gradient-to-b from-[#cf2a1e] to-[#7f1610] text-[#f8efd9] shadow-xl transition-[transform,filter] duration-75 active:scale-[0.92] active:brightness-125 ${
               isShortViewport ? 'h-[66px] w-[66px]' : 'h-[74px] w-[74px]'
             } ${
               heavyChargedUi
-                ? 'ring-2 ring-amber-200 shadow-[0_0_20px_rgba(251,191,36,0.75)]'
+                ? 'ring-2 ring-[#f7de9c] shadow-[0_0_20px_rgba(232,190,90,0.8)]'
                 : atkHeldUi
-                  ? 'ring-2 ring-white/85'
-                  : 'ring-1 ring-amber-300/45'
+                  ? 'ring-2 ring-[#f4ead5]/85'
+                  : 'ring-1 ring-[#d9a438]/50'
             }`}
           >
-            {/* Tactile 0 -> 220ms Hold-to-Heavy Circular Progress Ring (zero per-frame React re-renders) */}
+            {/* Tactile 0 -> 180ms Hold-to-Heavy Circular Progress Ring */}
             <svg
               aria-hidden="true"
               viewBox="0 0 76 76"
@@ -458,7 +457,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                 cy="38"
                 r={RING_RADIUS}
                 fill="none"
-                stroke={heavyChargedUi ? '#fef08a' : '#f59e0b'}
+                stroke={heavyChargedUi ? '#f7de9c' : '#e8be5a'}
                 strokeWidth="4"
                 strokeLinecap="round"
                 strokeDasharray={RING_CIRCUMFERENCE}
@@ -467,12 +466,12 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               />
             </svg>
             <Swords className={isShortViewport ? 'h-5 w-5' : 'h-6 w-6'} />
-            <span className="text-[11px] font-black uppercase leading-none">
+            <span className="font-brush text-[11px] uppercase leading-none">
               {heavyChargedUi ? 'Heavy!' : 'Atk'}
             </span>
             <span
-              className={`mt-0.5 text-[7px] font-black uppercase tracking-wider ${
-                heavyChargedUi ? 'text-yellow-200' : 'text-amber-200/90'
+              className={`font-stat mt-0.5 text-[7px] font-extrabold uppercase tracking-wider ${
+                heavyChargedUi ? 'text-[#f7de9c]' : 'text-[#f4ead5]/90'
               }`}
             >
               {heavyChargedUi ? 'Break!' : 'Hold=Hvy'}

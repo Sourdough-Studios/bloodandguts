@@ -46,7 +46,7 @@ const VIEW_MODES: readonly { id: ViewMode; label: string; hint: string }[] = [
 ];
 
 const FOCUS_RING =
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-1 focus-visible:ring-offset-[#0c090a]';
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8be5a] focus-visible:ring-offset-1 focus-visible:ring-offset-[#120e0c]';
 
 function getModeIcon(mode: CombatMode) {
   switch (mode) {
@@ -64,11 +64,11 @@ function getModeIcon(mode: CombatMode) {
 function getPotionIcon(potionId: PotionId) {
   switch (potionId) {
     case 'flame_resistance_potion':
-      return <Flame className="h-3.5 w-3.5 shrink-0 text-orange-400" aria-hidden="true" />;
+      return <Flame className="h-3.5 w-3.5 shrink-0 text-[#f27138]" aria-hidden="true" />;
     case 'water_bottle':
-      return <Droplets className="h-3.5 w-3.5 shrink-0 text-sky-400" aria-hidden="true" />;
+      return <Droplets className="h-3.5 w-3.5 shrink-0 text-[#58b8d6]" aria-hidden="true" />;
     case 'gold_resistance_potion':
-      return <Shield className="h-3.5 w-3.5 shrink-0 text-amber-300" aria-hidden="true" />;
+      return <Shield className="h-3.5 w-3.5 shrink-0 text-[#e8be5a]" aria-hidden="true" />;
   }
 }
 
@@ -176,25 +176,25 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
   const renderProfileAndModeCards = () => (
     <>
-      {/* Profile Switcher */}
-      <div className="iron-panel rounded-2xl p-2.5 sm:p-3">
-        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5 sm:mb-2">
-          <div className="flex items-center gap-1.5">
-            <span className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-amber-300/90">
+      {/* Profile Switcher — Woodblock Scroll Panel */}
+      <div className="woodblock-panel p-2.5 sm:p-3">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 border-b border-[#d9a438]/25 pb-1.5">
+          <div className="flex items-center gap-2">
+            <span className="font-woodblock text-xs font-extrabold uppercase tracking-[0.14em] text-[#e8be5a]">
               Warrior Profile
             </span>
-            <span className="rounded border border-amber-400/45 bg-amber-950/80 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-200">
+            <span className="hanko-stamp -rotate-2 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider">
               {masteryTitle}
             </span>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="font-stat flex flex-wrap items-center gap-1.5">
             {tournamentWins > 0 && (
               <span
                 title={`Tournament Championships: ${tournamentWins} · Best Streak: ${bestWinStreak}`}
                 aria-label={`${tournamentWins} Tournament Championships`}
-                className="inline-flex items-center gap-1 rounded-full border border-amber-400/60 bg-amber-950/90 px-2 py-0.5 text-[10px] font-black text-amber-200"
+                className="inline-flex items-center gap-1 border border-[#d9a438]/65 bg-[#2a1d0f] px-1.5 py-0.5 text-[10px] font-bold text-[#f4ead5]"
               >
-                <Trophy className="h-3 w-3 text-amber-400" aria-hidden="true" />
+                <Trophy className="h-3 w-3 text-[#e8be5a]" aria-hidden="true" />
                 <span>{tournamentWins}</span>
               </span>
             )}
@@ -202,25 +202,25 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               <span
                 title={`Shadow King Defeats: ${shadowKingWins} · Best Streak: ${bestWinStreak}`}
                 aria-label={`${shadowKingWins} Shadow King Defeats`}
-                className="inline-flex items-center gap-1 rounded-full border border-red-500/65 bg-red-950/90 px-2 py-0.5 text-[10px] font-black text-red-200"
+                className="inline-flex items-center gap-1 border border-[#cf2a1e]/70 bg-[#2b0f0e] px-1.5 py-0.5 text-[10px] font-bold text-[#f4d2cc]"
               >
-                <Skull className="h-3 w-3 text-red-400" aria-hidden="true" />
+                <Skull className="h-3 w-3 text-[#e64638]" aria-hidden="true" />
                 <span>{shadowKingWins}</span>
               </span>
             )}
             {winStreak >= 2 && (
               <span
                 title={`Current Win Streak: ${winStreak} · Best Streak: ${bestWinStreak}`}
-                className="inline-flex items-center gap-0.5 rounded-full border border-orange-400/65 bg-orange-950/90 px-2 py-0.5 text-[10px] font-black text-amber-200"
+                className="inline-flex items-center gap-0.5 border border-[#e07a32]/70 bg-[#2e170c] px-1.5 py-0.5 text-[10px] font-bold text-[#f7d8a8]"
               >
                 🔥 {winStreak} Streak
               </span>
             )}
             <span
               title={bestWinStreak > 0 ? `Best Win Streak: ${bestWinStreak}` : undefined}
-              className="text-[11px] font-semibold text-[#a89f96]"
+              className="text-[11px] font-semibold tracking-wide text-[#c4b59c]"
             >
-              Wins: {profile.wins} · KOs: {profile.kos}
+              Wins {profile.wins} · KOs {profile.kos}
             </span>
           </div>
         </div>
@@ -247,38 +247,40 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 }}
                 aria-pressed={isActive}
                 aria-label={`${p.label} ${pos.maxHits} Hits`}
-                className={`flex min-h-[46px] cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-colors ${FOCUS_RING} ${
+                className={`flex min-h-[46px] cursor-pointer items-center justify-between gap-2 border-l-3 px-3 py-1.5 text-left transition-colors ${FOCUS_RING} ${
                   isActive
                     ? isCreator
-                      ? 'border-amber-400 bg-[#2b2010] text-amber-100'
-                      : 'border-red-500/80 bg-[#291418] text-white'
-                    : 'border-white/10 bg-[#161114] text-[#c7bdb3] hover:border-white/25 hover:bg-[#1f181c]'
+                      ? 'border-l-[#e8be5a] border-y border-r border-[#d9a438]/60 bg-[#281e12] text-[#f8efd9]'
+                      : 'border-l-[#cf2a1e] border-y border-r border-[#cf2a1e]/55 bg-[#261210] text-[#f8efd9]'
+                    : 'border-l-[#5a4a3a] border-y border-r border-[#d9a438]/15 bg-[#181310] text-[#cfc3ae] hover:border-l-[#d9a438] hover:bg-[#221a15]'
                 }`}
               >
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 text-xs font-extrabold sm:text-sm">
-                    {isCreator && <Crown className="h-3.5 w-3.5 shrink-0 text-amber-400" />}
-                    <span className="truncate">{p.label}</span>
+                  <div className="flex items-center gap-1.5">
+                    {isCreator && <Crown className="h-3.5 w-3.5 shrink-0 text-[#e8be5a]" />}
+                    <span className="font-woodblock truncate text-xs font-extrabold sm:text-sm">
+                      {p.label}
+                    </span>
                     <span
-                      className={`rounded px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider ${
+                      className={`font-stat px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider ${
                         pid === 'normal'
-                          ? 'border border-emerald-500/40 bg-emerald-950 text-emerald-300'
+                          ? 'border border-[#479c73]/50 bg-[#12261d] text-[#9de3be]'
                           : pid === 'peter_admin'
-                            ? 'border border-sky-500/40 bg-sky-950 text-sky-300'
-                            : 'border border-amber-400/50 bg-amber-950 text-amber-300'
+                            ? 'border border-[#58a4c9]/50 bg-[#11222c] text-[#a5dcf5]'
+                            : 'hanko-stamp -rotate-2'
                       }`}
                     >
                       {roleBadge}
                     </span>
                   </div>
-                  <div className="truncate text-[11px] text-[#a89f96]">
+                  <div className="font-stat truncate text-[11px] text-[#b4a68e]">
                     {isCreator
                       ? 'Golden Crown · Shurikens · Gold Shot · ∞ HB'
                       : p.subtitle}
                   </div>
                 </div>
                 <span
-                  className="shrink-0 rounded-md px-2 py-0.5 text-[11px] font-black uppercase tracking-wide text-black"
+                  className="font-stat shrink-0 border border-black/40 px-2 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-[#120e0c]"
                   style={{ backgroundColor: pos.badgeColor }}
                 >
                   {pos.maxHits} Hits
@@ -289,13 +291,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </div>
       </div>
 
-      {/* Combat Mode Selector */}
-      <div className="iron-panel rounded-2xl p-2.5 sm:p-3">
-        <div className="mb-1.5 flex items-center justify-between sm:mb-2">
-          <span className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-amber-300/90">
+      {/* Combat Mode Selector — Woodblock Panel */}
+      <div className="woodblock-panel p-2.5 sm:p-3">
+        <div className="mb-2 flex items-center justify-between border-b border-[#d9a438]/25 pb-1">
+          <span className="font-woodblock text-xs font-extrabold uppercase tracking-[0.14em] text-[#e8be5a]">
             Combat Mode
           </span>
-          <span className="text-[11px] text-[#a89f96]">4 Modes</span>
+          <span className="font-stat text-[11px] uppercase tracking-wider text-[#b4a68e]">
+            4 Arenas
+          </span>
         </div>
         <div className="grid grid-cols-2 gap-1.5">
           {COMBAT_MODE_LIST.map((m) => {
@@ -309,26 +313,28 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   setMode(m.id);
                 }}
                 aria-pressed={active}
-                className={`flex min-h-[48px] cursor-pointer flex-col justify-center rounded-xl border px-2.5 py-1.5 text-left transition-colors lg:min-h-[52px] lg:py-2 ${FOCUS_RING} ${
+                className={`flex min-h-[48px] cursor-pointer flex-col justify-center border-l-3 px-2.5 py-1.5 text-left transition-colors lg:min-h-[52px] ${FOCUS_RING} ${
                   active
-                    ? 'border-amber-400/80 bg-[#2a1619] text-white'
-                    : 'border-white/10 bg-[#161114] text-[#c7bdb3] hover:border-white/25 hover:bg-[#1f181c]'
+                    ? 'border-l-[#cf2a1e] border-y border-r border-[#d9a438]/60 bg-[#291512] text-[#f8efd9]'
+                    : 'border-l-[#4d4033] border-y border-r border-[#d9a438]/15 bg-[#181310] text-[#cfc3ae] hover:border-l-[#d9a438] hover:bg-[#221a15]'
                 }`}
               >
-                <div className="flex items-center gap-1.5 text-xs font-extrabold">
-                  <span className={active ? 'text-amber-400' : 'text-red-400'}>
+                <div className="font-woodblock flex items-center gap-1.5 text-xs font-extrabold">
+                  <span className={active ? 'text-[#e8be5a]' : 'text-[#cf2a1e]'}>
                     {getModeIcon(m.id)}
                   </span>
                   <span className="truncate">{m.shortName}</span>
                 </div>
-                <p className="mt-0.5 line-clamp-1 text-[10px] text-[#a89f96]">{m.rewardHint}</p>
+                <p className="font-stat mt-0.5 line-clamp-1 text-[10px] text-[#b4a68e]">
+                  {m.rewardHint}
+                </p>
               </button>
             );
           })}
         </div>
 
         {/* Optional Team with Acer (Creator) Toggle */}
-        <div className="mt-2 border-t border-white/10 pt-2">
+        <div className="mt-2 border-t border-[#d9a438]/20 pt-2">
           <button
             type="button"
             disabled={activeProfileId === 'acer_creator'}
@@ -337,30 +343,30 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               setAllyAcer(!allyAcer);
             }}
             aria-pressed={allyAcer}
-            className={`flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs transition-colors ${FOCUS_RING} ${
+            className={`flex min-h-[44px] w-full items-center justify-between gap-2 border px-3 py-1.5 text-left text-xs transition-colors ${FOCUS_RING} ${
               activeProfileId === 'acer_creator'
-                ? 'cursor-not-allowed border-white/5 bg-[#141012] text-[#7c736d]'
+                ? 'cursor-not-allowed border-[#d9a438]/10 bg-[#15110e] text-[#7a6f60]'
                 : allyAcer
-                  ? 'cursor-pointer border-amber-400/80 bg-[#29200f] text-amber-100'
-                  : 'cursor-pointer border-white/10 bg-[#161114] text-[#c7bdb3] hover:border-amber-400/40'
+                  ? 'cursor-pointer border-[#e8be5a]/75 bg-[#292011] text-[#f8efd9]'
+                  : 'cursor-pointer border-[#d9a438]/20 bg-[#181310] text-[#cfc3ae] hover:border-[#d9a438]/55'
             }`}
           >
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 font-extrabold">
-                <Crown className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+              <div className="font-woodblock flex items-center gap-1.5 font-extrabold">
+                <Crown className="h-3.5 w-3.5 shrink-0 text-[#e8be5a]" />
                 <span className="truncate">Team with Acer (Creator)</span>
               </div>
-              <div className="truncate text-[10px] text-[#a89f96]">
+              <div className="font-stat truncate text-[10px] text-[#b4a68e]">
                 {activeProfileId === 'acer_creator'
                   ? 'You are already playing as Acer (Creator)!'
                   : 'Last one standing or last one standing with Acer wins'}
               </div>
             </div>
             <span
-              className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
+              className={`font-stat shrink-0 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${
                 allyAcer && activeProfileId !== 'acer_creator'
-                  ? 'bg-amber-400 text-black'
-                  : 'bg-[#2a2226] text-[#a89f96]'
+                  ? 'bg-[#e8be5a] text-[#14100e]'
+                  : 'bg-[#2a221c] text-[#b4a68e]'
               }`}
             >
               {allyAcer && activeProfileId !== 'acer_creator' ? 'ON' : 'OFF'}
@@ -373,7 +379,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
   return (
     <>
-      {/* Main Title Overlay — Non-scrolling fixed frame with 55%+ wide-open center for the 3D Samurai */}
+      {/* Main Title Overlay — Non-scrolling fixed frame with 55%+ wide-open center for the Sumi-e 3D Samurai */}
       <div
         className="pointer-events-none fixed inset-x-0 top-0 z-20 flex h-[100dvh] max-h-[100dvh] flex-col justify-between overflow-hidden"
         style={{
@@ -383,18 +389,19 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           paddingRight: 'max(0.6rem, var(--sar))',
         }}
       >
-        {/* Top Bar: Title Emblem + 3D/2.5D/2D Toggle + Hydrobucks + Mute */}
+        {/* Top Bar: Woodblock Title Emblem + 3D/2.5D/2D View Pill + Interactive HB + Mute */}
         <header className="pointer-events-auto flex shrink-0 flex-wrap items-center justify-between gap-1.5 sm:gap-2">
-          <div className="iron-panel flex min-w-0 items-center gap-2 rounded-xl px-2.5 py-1.5 sm:gap-3 sm:px-4 sm:py-2">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-amber-400/40 bg-gradient-to-br from-red-700 to-red-950 text-amber-300 shadow-inner sm:h-10 sm:w-10">
+          <div className="woodblock-panel flex min-w-0 items-center gap-2.5 px-3 py-1.5 sm:gap-3 sm:px-4 sm:py-2">
+            {/* Vermilion Hanko Seal Crest */}
+            <div className="hanko-stamp flex h-8 w-8 shrink-0 -rotate-3 items-center justify-center sm:h-10 sm:w-10">
               <Swords className="h-4 w-4 sm:h-5 sm:w-5" />
             </div>
             <div className="min-w-0">
-              <h1 className="truncate text-sm font-black tracking-[0.1em] text-[#f5efe6] sm:text-2xl sm:tracking-[0.14em]">
-                BLOOD <span className="text-red-500">&amp;</span> GUTS
+              <h1 className="font-brush truncate text-base tracking-[0.06em] text-[#f4ead5] sm:text-2xl">
+                BLOOD <span className="text-[#e0382b]">&amp;</span> GUTS
               </h1>
-              <p className="hidden truncate text-[10px] font-semibold uppercase tracking-[0.12em] text-amber-300/85 sm:block sm:text-[11px]">
-                By Acer Stanley · 3D Samurai Arena
+              <p className="font-woodblock hidden truncate text-[10px] font-bold uppercase tracking-[0.14em] text-[#d9a438] sm:block sm:text-[11px]">
+                By Acer Stanley · Sumi-e Samurai Arena
               </p>
             </div>
           </div>
@@ -402,12 +409,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           <div className="flex items-center gap-1.5 sm:gap-2">
             {/* 3-Way View Mode Pill (3D | 2.5D | 2D) */}
             <div
-              className="iron-panel flex items-center gap-0.5 rounded-xl p-0.5 sm:gap-1 sm:p-1"
+              className="woodblock-panel flex items-center gap-0.5 p-0.5 sm:gap-1 sm:p-1"
               role="group"
               aria-label="Camera View Mode"
             >
-              <span className="hidden items-center gap-1 px-2 text-[11px] font-bold uppercase tracking-wider text-[#a89f96] sm:flex">
-                <Eye className="h-3.5 w-3.5 text-amber-400" />
+              <span className="font-stat hidden items-center gap-1 px-2 text-[11px] font-bold uppercase tracking-wider text-[#b4a68e] sm:flex">
+                <Eye className="h-3.5 w-3.5 text-[#d9a438]" />
                 View
               </span>
               {VIEW_MODES.map((vm) => {
@@ -422,10 +429,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     }}
                     title={vm.hint}
                     aria-pressed={active}
-                    className={`min-h-[44px] min-w-[44px] cursor-pointer rounded-lg px-2 text-[11px] font-extrabold tracking-wide transition-colors sm:px-2.5 sm:text-xs ${FOCUS_RING} ${
+                    className={`font-stat min-h-[44px] min-w-[44px] cursor-pointer px-2 text-xs font-extrabold tracking-wider transition-colors sm:px-2.5 ${FOCUS_RING} ${
                       active
-                        ? 'border border-amber-300/60 bg-gradient-to-b from-red-600 to-red-800 text-white shadow'
-                        : 'border border-transparent bg-[#1c1518] text-[#c7bdb3] hover:bg-[#2a2024] hover:text-white'
+                        ? 'border border-[#e8be5a]/75 bg-[#b82318] text-[#f8efd9]'
+                        : 'border border-transparent bg-[#1d1713] text-[#c4b59c] hover:bg-[#2a211b] hover:text-[#f4ead5]'
                     }`}
                   >
                     {vm.label}
@@ -448,13 +455,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   ? 'Infinite Hydrobucks — Open Shop'
                   : `${profile.hydrobucks.toLocaleString()} Hydrobucks — Open Shop`
               }
-              className={`iron-panel flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl px-2.5 text-xs font-extrabold text-amber-300 transition-all hover:border-amber-400/60 hover:bg-[#241b14] active:scale-95 sm:gap-2 sm:px-3 sm:text-sm ${FOCUS_RING}`}
+              className={`woodblock-panel font-stat flex min-h-[44px] cursor-pointer items-center gap-1.5 px-2.5 text-xs font-extrabold text-[#e8be5a] transition-all hover:border-[#e8be5a]/75 hover:bg-[#261c14] active:scale-95 sm:gap-2 sm:px-3 sm:text-sm ${FOCUS_RING}`}
             >
-              <Coins className="h-3.5 w-3.5 shrink-0 text-amber-400 sm:h-4 sm:w-4" />
+              <Coins className="h-3.5 w-3.5 shrink-0 text-[#e8be5a] sm:h-4 sm:w-4" />
               <span>
                 {profile.infiniteHydrobucks ? '∞' : profile.hydrobucks.toLocaleString()}
               </span>
-              <span className="text-[10px] font-bold uppercase tracking-wider text-amber-200/80 sm:text-[11px]">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#d9a438]/85 sm:text-[11px]">
                 HB
               </span>
             </button>
@@ -474,10 +481,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               }}
               aria-label={muted ? 'Unmute audio' : 'Mute audio'}
               aria-pressed={muted}
-              className={`iron-panel flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-xl text-[#f5efe6] transition-colors hover:border-amber-400/50 hover:text-amber-300 ${FOCUS_RING}`}
+              className={`woodblock-panel flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center text-[#f4ead5] transition-colors hover:border-[#e8be5a]/65 hover:text-[#e8be5a] ${FOCUS_RING}`}
             >
               {muted ? (
-                <VolumeX className="h-4 w-4 text-red-400 sm:h-5 sm:w-5" />
+                <VolumeX className="h-4 w-4 text-[#e0382b] sm:h-5 sm:w-5" />
               ) : (
                 <Volume2 className="h-4 w-4 sm:h-5 sm:w-5" />
               )}
@@ -485,59 +492,63 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           </div>
         </header>
 
-        {/* DESKTOP (lg+): Open center with Left & Right side-rails */}
+        {/* DESKTOP (lg+): Open center with Left & Right Woodblock Rails */}
         {isDesktop ? (
           <div className="flex flex-1 flex-row items-end justify-between gap-3">
             {/* Left Column: Profile Switcher + Combat Mode Selector */}
-            <section className="pointer-events-auto flex w-full max-w-[350px] shrink-0 flex-col gap-2.5 xl:max-w-[395px]">
+            <section className="pointer-events-auto flex w-full max-w-[355px] shrink-0 flex-col gap-2.5 xl:max-w-[400px]">
               {renderProfileAndModeCards()}
             </section>
 
-            {/* Right Column: Current Fighter Loadout Summary + Big CTAs */}
-            <section className="pointer-events-auto flex w-full max-w-[335px] shrink-0 flex-col gap-2.5 xl:max-w-[375px]">
-              <div className="iron-panel rounded-2xl p-3.5">
-                <div className="mb-2 flex items-start justify-between gap-2">
+            {/* Right Column: Current Fighter Loadout Summary + Katana CTAs */}
+            <section className="pointer-events-auto flex w-full max-w-[340px] shrink-0 flex-col gap-2.5 xl:max-w-[380px]">
+              <div className="woodblock-panel p-3.5">
+                <div className="mb-2 flex items-start justify-between gap-2 border-b border-[#d9a438]/25 pb-2">
                   <div className="min-w-0 flex-1">
-                    <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-amber-300/90">
+                    <span className="font-stat text-[10px] font-bold uppercase tracking-[0.18em] text-[#d9a438]">
                       Your Weapon Is Your Name
                     </span>
-                    <h2 className="break-words text-2xl font-black uppercase leading-tight tracking-wider text-white">
+                    <h2 className="font-brush break-words text-2xl uppercase leading-tight tracking-wider text-[#f4ead5]">
                       {weaponSpec.displayName}
                     </h2>
-                    <p className="mt-0.5 text-[10px] text-[#a89f96]">
+                    <p className="font-stat mt-0.5 text-[11px] text-[#b4a68e]">
                       Equip a weapon in the Armory to change your fighter name.
                     </p>
                   </div>
                   <span
-                    className="shrink-0 rounded-lg px-2.5 py-1 text-xs font-black uppercase tracking-wide text-black"
-                    style={{ backgroundColor: positionSpec.badgeColor }}
+                    className="hanko-stamp shrink-0 -rotate-3 px-2 py-1 text-[11px] font-black uppercase tracking-wider"
+                    style={
+                      profile.position === 'creator'
+                        ? { backgroundColor: '#b8860b', borderColor: '#fef08a', color: '#14100e' }
+                        : undefined
+                    }
                   >
                     {positionSpec.label} · {positionSpec.maxHits} Hits
                   </span>
                 </div>
 
-                {/* Loadout Grid */}
+                {/* Loadout Grid — Aged Washi Parchment Cards with Sumi-Ink Lettering */}
                 <div className="grid grid-cols-2 gap-2 text-xs">
-                  <div className="rounded-xl border border-white/10 bg-[#151013] p-2.5">
-                    <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#a89f96]">
-                      <Shield className="h-3.5 w-3.5 text-amber-400" />
+                  <div className="washi-card p-2.5">
+                    <div className="font-stat flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-[#5a4633]">
+                      <Shield className="h-3.5 w-3.5 text-[#9c1d13]" />
                       Armor Tier
                     </div>
-                    <div className="mt-1 flex items-center gap-2 font-extrabold text-white">
+                    <div className="font-woodblock mt-1 flex items-center gap-2 font-extrabold text-[#17120f]">
                       <span
-                        className="h-3 w-3 shrink-0 rounded-full border border-white/40"
+                        className="h-3 w-3 shrink-0 border border-[#17120f]/60"
                         style={{ backgroundColor: armorSpec.material.primaryHex }}
                       />
                       <span className="truncate">{armorSpec.name}</span>
                     </div>
                   </div>
 
-                  <div className="rounded-xl border border-white/10 bg-[#151013] p-2.5">
-                    <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#a89f96]">
-                      <Sparkles className="h-3.5 w-3.5 text-amber-400" />
+                  <div className="washi-card p-2.5">
+                    <div className="font-stat flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-[#5a4633]">
+                      <Sparkles className="h-3.5 w-3.5 text-[#9c1d13]" />
                       Special Move
                     </div>
-                    <div className="mt-1 flex items-center gap-1.5 font-extrabold text-white">
+                    <div className="font-woodblock mt-1 flex items-center gap-1.5 font-extrabold text-[#17120f]">
                       <Flame
                         className="h-3.5 w-3.5 shrink-0"
                         style={{ color: specialSpec.colorHex }}
@@ -547,23 +558,23 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   </div>
                 </div>
 
-                {/* Counter Potion Stock Preview */}
-                <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#151013] px-2.5 py-2 text-[11px]">
-                  <span className="shrink-0 font-bold uppercase tracking-wider text-[#a89f96]">
+                {/* Counter Potion Stock Preview — Aged Washi Paper Strip */}
+                <div className="washi-card font-stat mt-2 flex items-center justify-between gap-2 px-2.5 py-2 text-[11px]">
+                  <span className="shrink-0 font-extrabold uppercase tracking-wider text-[#5a4633]">
                     Potions
                   </span>
                   <div className="flex flex-wrap items-center justify-end gap-2.5">
                     {POTION_LIST.map((pot) => (
                       <span
                         key={pot.id}
-                        className="flex items-center gap-1 font-bold text-[#f5efe6]"
+                        className="flex items-center gap-1 font-bold text-[#17120f]"
                         title={`${pot.name} — blocks ${SPECIAL_ABILITIES[pot.countersAbility].name}`}
                       >
                         {getPotionIcon(pot.id)}
-                        <span className="text-[10px] text-[#c7bdb3]">
+                        <span className="text-[10px] font-bold text-[#4a3928]">
                           {getPotionMicroLabel(pot.id)}
                         </span>
-                        <span className="font-black text-amber-300">
+                        <span className="font-black text-[#9c1d13]">
                           {profile.infinitePotions ? '∞' : profile.potions[pot.id] ?? 0}
                         </span>
                       </span>
@@ -571,12 +582,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   </div>
                 </div>
 
-                {/* Primary CTAs */}
+                {/* Primary Katana-Cut CTAs */}
                 <div className="mt-3 flex flex-col gap-2">
                   <button
                     type="button"
                     onClick={handleStart}
-                    className={`crimson-cta flex min-h-[52px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-4 text-base font-black uppercase tracking-[0.14em] text-white transition-transform ${FOCUS_RING}`}
+                    className={`katana-cta font-brush flex min-h-[52px] w-full cursor-pointer items-center justify-center gap-2 px-4 text-lg uppercase tracking-[0.1em] text-[#f8efd9] transition-transform ${FOCUS_RING}`}
                   >
                     <Swords className="h-5 w-5 shrink-0" />
                     <span>Enter Battle</span>
@@ -585,14 +596,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   <button
                     type="button"
                     onClick={handleArmory}
-                    className={`flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl border bg-[#231a14] px-4 text-sm font-extrabold uppercase tracking-[0.12em] text-amber-200 transition-colors hover:border-amber-300 hover:bg-[#2f2218] ${
-                      hasUnseenArmoryUnlock ? 'border-amber-300' : 'border-amber-400/50'
+                    className={`font-woodblock flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 border bg-[#221912] px-4 text-sm font-extrabold uppercase tracking-[0.12em] text-[#e8be5a] transition-colors hover:border-[#e8be5a] hover:bg-[#2d2117] ${
+                      hasUnseenArmoryUnlock ? 'border-[#e8be5a]' : 'border-[#d9a438]/55'
                     } ${FOCUS_RING}`}
                   >
-                    <ShoppingBag className="h-4 w-4 shrink-0 text-amber-400" />
+                    <ShoppingBag className="h-4 w-4 shrink-0 text-[#e8be5a]" />
                     <span>Armory &amp; Shop</span>
                     {hasUnseenArmoryUnlock && (
-                      <span className="shrink-0 rounded-full bg-amber-400 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-black">
+                      <span className="hanko-stamp shrink-0 -rotate-3 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider">
                         NEW
                       </span>
                     )}
@@ -602,31 +613,31 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             </section>
           </div>
         ) : (
-          /* MOBILE / TABLET (< 1024px): Compact Bottom Dock — 55%+ Open 3D Samurai, ZERO scrolling needed to Enter Battle! */
+          /* MOBILE / TABLET (< 1024px): Compact Woodblock Bottom Dock — 55%+ Open 3D Samurai, ZERO scrolling needed to Enter Battle! */
           <section className="pointer-events-auto mx-auto w-full max-w-xl shrink-0">
-            <div className="iron-panel flex flex-col gap-2 rounded-2xl p-2.5 sm:p-3">
+            <div className="woodblock-panel flex flex-col gap-2 p-2.5 sm:p-3">
               {/* Row 1: Compact Active Loadout & Mode Summary + Change Mode/Profile Button */}
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="truncate text-sm font-black uppercase tracking-wider text-white sm:text-base">
+                    <span className="font-brush truncate text-base uppercase tracking-wider text-[#f4ead5] sm:text-lg">
                       {weaponSpec.displayName}
                     </span>
                     <span
-                      className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-black uppercase text-black"
+                      className="font-stat shrink-0 border border-black/40 px-1.5 py-0.5 text-[10px] font-extrabold uppercase text-[#14100e]"
                       style={{ backgroundColor: positionSpec.badgeColor }}
                     >
                       {positionSpec.label} · {positionSpec.maxHits} Hits
                     </span>
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded border border-amber-400/40 bg-[#261719] px-1.5 py-0.5 text-[10px] font-extrabold text-amber-200">
+                    <span className="font-stat inline-flex shrink-0 items-center gap-1 border border-[#d9a438]/45 bg-[#261513] px-1.5 py-0.5 text-[10px] font-bold text-[#f4ead5]">
                       {getModeIcon(selectedMode)}
                       <span>{modeSpec.shortName}</span>
                     </span>
                   </div>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] font-bold text-[#b8aea4]">
+                  <div className="font-stat mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] font-bold text-[#c4b59c]">
                     <span className="inline-flex items-center gap-1">
                       <span
-                        className="h-2 w-2 rounded-full border border-white/40"
+                        className="h-2 w-2 border border-[#f4ead5]/50"
                         style={{ backgroundColor: armorSpec.material.primaryHex }}
                       />
                       {armorSpec.name}
@@ -636,7 +647,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     {allyAcer && activeProfileId !== 'acer_creator' && (
                       <>
                         <span>·</span>
-                        <span className="text-amber-300">+ Acer Ally</span>
+                        <span className="text-[#e8be5a]">+ Acer Ally</span>
                       </>
                     )}
                   </div>
@@ -649,19 +660,19 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     setDrawerOpen(true);
                   }}
                   aria-expanded={drawerOpen}
-                  className={`flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-amber-400/50 bg-[#21171b] px-3 text-[11px] font-black uppercase tracking-wider text-amber-200 hover:border-amber-300 ${FOCUS_RING}`}
+                  className={`font-stat flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 border border-[#d9a438]/55 bg-[#221814] px-3 text-[11px] font-extrabold uppercase tracking-wider text-[#e8be5a] hover:border-[#e8be5a] ${FOCUS_RING}`}
                 >
-                  <SlidersHorizontal className="h-4 w-4 shrink-0 text-amber-400" />
+                  <SlidersHorizontal className="h-4 w-4 shrink-0 text-[#e8be5a]" />
                   <span>Mode / Profile</span>
                 </button>
               </div>
 
-              {/* Row 2: Primary CTAs ALWAYS Visible at Bottom with ZERO Scrolling */}
+              {/* Row 2: Primary Katana-Cut CTAs ALWAYS Visible at Bottom with ZERO Scrolling */}
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={handleStart}
-                  className={`crimson-cta flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-black uppercase tracking-[0.1em] text-white transition-transform sm:text-sm ${FOCUS_RING}`}
+                  className={`katana-cta font-brush flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap px-2.5 text-xs uppercase tracking-[0.04em] text-[#f8efd9] transition-transform sm:text-sm sm:tracking-[0.08em] ${FOCUS_RING}`}
                 >
                   <Swords className="h-4 w-4 shrink-0" />
                   <span>Enter Battle</span>
@@ -670,14 +681,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 <button
                   type="button"
                   onClick={handleArmory}
-                  className={`flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border bg-[#231a14] px-3 text-xs font-extrabold uppercase tracking-[0.08em] text-amber-200 transition-colors hover:border-amber-300 hover:bg-[#2f2218] sm:text-sm ${
-                    hasUnseenArmoryUnlock ? 'border-amber-300' : 'border-amber-400/50'
+                  className={`font-stat flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-1.5 border bg-[#221912] px-2.5 text-sm font-extrabold uppercase tracking-[0.06em] text-[#e8be5a] transition-colors hover:border-[#e8be5a] hover:bg-[#2d2117] ${
+                    hasUnseenArmoryUnlock ? 'border-[#e8be5a]' : 'border-[#d9a438]/55'
                   } ${FOCUS_RING}`}
                 >
-                  <ShoppingBag className="h-4 w-4 shrink-0 text-amber-400" />
-                  <span className="truncate">Armory &amp; Shop</span>
+                  <ShoppingBag className="h-4 w-4 shrink-0 text-[#e8be5a]" />
+                  <span className="sm:hidden">Armory</span>
+                  <span className="hidden sm:inline">Armory &amp; Shop</span>
                   {hasUnseenArmoryUnlock && (
-                    <span className="shrink-0 rounded-full bg-amber-400 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-black">
+                    <span className="hanko-stamp shrink-0 -rotate-3 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider">
                       NEW
                     </span>
                   )}
@@ -691,7 +703,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       {/* Mobile Mode & Profile Drawer (100% pointer-events-auto + native iOS pan-y scrolling) */}
       {!isDesktop && drawerOpen && (
         <div
-          className="fixed inset-x-0 top-0 z-40 flex h-[100dvh] max-h-[100dvh] items-end justify-center bg-[#090607]/85 p-2 sm:items-center sm:p-4"
+          className="fixed inset-x-0 top-0 z-40 flex h-[100dvh] max-h-[100dvh] items-end justify-center bg-[#0c0907]/88 p-2 sm:items-center sm:p-4"
           style={{
             paddingTop: 'max(0.75rem, var(--sat))',
             paddingBottom: 'max(0.75rem, var(--sab))',
@@ -702,14 +714,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           aria-modal="true"
           aria-label="Choose Warrior Profile and Combat Mode"
         >
-          <div className="iron-panel flex max-h-[calc(100dvh-1.5rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-amber-400/40">
+          <div className="woodblock-panel flex max-h-[calc(100dvh-1.5rem)] w-full max-w-lg flex-col overflow-hidden">
             {/* Drawer Header */}
-            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#140e11] px-4 py-3">
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#d9a438]/30 bg-[#17110e] px-4 py-3">
               <div className="min-w-0">
-                <h2 className="text-base font-black uppercase tracking-[0.14em] text-[#f5efe6]">
+                <h2 className="font-brush text-base uppercase tracking-[0.1em] text-[#f4ead5]">
                   Profile &amp; Combat Mode
                 </h2>
-                <p className="truncate text-[11px] text-[#a89f96]">
+                <p className="font-stat truncate text-[11px] text-[#b4a68e]">
                   Switch warrior rank or battle mode
                 </p>
               </div>
@@ -720,7 +732,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   setDrawerOpen(false);
                 }}
                 aria-label="Close Profile and Mode Drawer"
-                className={`flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/15 bg-[#20181b] text-[#f5efe6] hover:border-amber-400 ${FOCUS_RING}`}
+                className={`flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center border border-[#d9a438]/30 bg-[#221914] text-[#f4ead5] hover:border-[#e8be5a] ${FOCUS_RING}`}
               >
                 <X className="h-5 w-5" />
               </button>
@@ -739,14 +751,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             </div>
 
             {/* Drawer Footer CTA */}
-            <div className="shrink-0 border-t border-white/10 bg-[#140e11] p-3">
+            <div className="shrink-0 border-t border-[#d9a438]/25 bg-[#17110e] p-3">
               <button
                 type="button"
                 onClick={() => {
                   handleClickSound();
                   setDrawerOpen(false);
                 }}
-                className={`crimson-cta flex min-h-[46px] w-full cursor-pointer items-center justify-center rounded-xl text-xs font-black uppercase tracking-[0.14em] text-white ${FOCUS_RING}`}
+                className={`katana-cta font-brush flex min-h-[46px] w-full cursor-pointer items-center justify-center text-sm uppercase tracking-[0.12em] text-[#f8efd9] ${FOCUS_RING}`}
               >
                 Done
               </button>
