@@ -36,6 +36,19 @@ type ArmoryTab = 'armor' | 'weapons' | 'specials' | 'potions';
 const FOCUS_RING =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-1 focus-visible:ring-offset-[#0c090a]';
 
+const WEAPON_SIGNATURE_TECHNIQUES: Record<WeaponId, string> = {
+  sword: '3rd Hit: Crescent Finisher · Extended Parry Riposte',
+  dagger: 'Blazing Flurry · Dash-Strike Shadow Flank',
+  spear: 'Outer-Tip Sweetspot (+Flow) · Halberd Sweep',
+  axe: 'Hold-ATK Unstoppable Poise · 360° Whirlwind',
+  bow: 'Hold-ATK Piercing Power-Shot',
+  crossbow: '2-Bolt Burst → Heavy 3rd · Dash-Reload',
+  grenade: '1-Bounce Blinking Fuse · Hold: Airburst',
+  grenade_launcher: 'Direct Shell · Hold: Cluster Mortar',
+  trident: '2 Thrusts → 3rd-Hit Piercing Surge',
+  shurikens: '3-Star Fan → 5-Star Ricochet Fan',
+};
+
 function getPotionIcon(potionId: PotionId) {
   switch (potionId) {
     case 'flame_resistance_potion':
@@ -591,6 +604,20 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                         </div>
 
                         <p className="mt-2 text-xs text-[#c7bdb3]">{weapon.description}</p>
+
+                        {/* Signature Technique Tactical Loop Callout */}
+                        <div className="mt-2 flex items-start gap-1.5 rounded-lg border border-amber-400/25 bg-[#1c1411] px-2.5 py-1.5 text-[11px] leading-snug text-amber-100">
+                          <Sparkles
+                            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400"
+                            aria-hidden="true"
+                          />
+                          <span>
+                            <strong className="font-black uppercase tracking-wide text-amber-300">
+                              Technique:{' '}
+                            </strong>
+                            {WEAPON_SIGNATURE_TECHNIQUES[weapon.id]}
+                          </span>
+                        </div>
 
                         <div className="mt-2 flex flex-wrap gap-2 text-[11px] font-bold text-[#a89f96]">
                           <span>Range: {weapon.range}</span>

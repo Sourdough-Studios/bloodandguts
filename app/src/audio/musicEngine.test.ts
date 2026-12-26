@@ -180,12 +180,19 @@ describe('musicEngine', () => {
     expect(mockCtx._nodes.compressors.length).toBe(1);
     expect(mockCtx._nodes.compressors[0].connect).toHaveBeenCalledWith(mockCtx.destination);
 
-    // 1. Title theme
+    // 1. Title theme (advance across 4 bars so Koto, Shakuhachi, and 4th-bar Furin wind-chime all fire)
     engine.setContext({ state: 'title' });
-    mockCtx.currentTime += 0.5;
-    vi.advanceTimersByTime(100);
+    for (let i = 0; i < 65; i++) {
+      mockCtx.currentTime += 0.18;
+      vi.advanceTimersByTime(60);
+    }
     const afterTitle = mockCtx._nodes.oscillators.length;
-    expect(afterTitle).toBeGreaterThan(0);
+    expect(afterTitle).toBeGreaterThan(20);
+    // Verify high crystalline Furin wind-chime frequencies (>= 2300 Hz) fired on bar 4
+    const furinScheduled = mockCtx._nodes.oscillators.some((osc) =>
+      osc.frequency.setValueAtTime.mock.calls.some(([freq]) => typeof freq === 'number' && freq >= 2300)
+    );
+    expect(furinScheduled).toBe(true);
 
     // 2. Battle theme with Flow >= 3 + LAST HIT double-time Taiko
     engine.setContext({ state: 'battle', flowCount: 5, lastHitTension: true });

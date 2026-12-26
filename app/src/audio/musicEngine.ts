@@ -377,6 +377,21 @@ export function createMusicEngine(options: MusicEngineOptions = {}): MusicEngine
     scheduleNoise(audioCtx, dest, time, 0.85, gain * 0.24, 0.14, 'bandpass', freq * 2.2, freq * 1.7, 3.2);
   };
 
+  const playFurinChime = (audioCtx: AudioContext, dest: AudioNode, time: number): void => {
+    // Delicate whisper-quiet Japanese glass/iron wind-chime (Furin) crystalline shimmer
+    const chimes: Array<{ offset: number; freq: number; dur: number; gain: number }> = [
+      { offset: 0.0, freq: 1760.0, dur: 1.05, gain: 0.038 },
+      { offset: 0.11, freq: 2349.32, dur: 0.88, gain: 0.028 },
+      { offset: 0.25, freq: 2489.02, dur: 0.95, gain: 0.024 },
+    ];
+    chimes.forEach(({ offset, freq, dur, gain }, i) => {
+      const t = time + offset;
+      scheduleTone(audioCtx, dest, 'sine', freq, freq * 1.002, t, dur, gain, 0.004, undefined, i === 1 ? 5 : -4);
+      // Soft glass overtone shimmer
+      scheduleTone(audioCtx, dest, 'sine', freq * 2.756, freq * 2.752, t, dur * 0.42, gain * 0.35, 0.003);
+    });
+  };
+
   const playShamisen = (audioCtx: AudioContext, dest: AudioNode, time: number, freq: number, gain: number): void => {
     // Percussive rhythmic Shamisen pluck (filtered sawtooth, zero raw square)
     scheduleTone(audioCtx, dest, 'sawtooth', freq, freq * 0.996, time, 0.24, gain, 0.003, {
@@ -462,6 +477,10 @@ export function createMusicEngine(options: MusicEngineOptions = {}): MusicEngine
       const fluteNote = TITLE_FLUTE_SEQ[idx];
       if (fluteNote > 0 && Math.floor(step / 16) % 2 === 0) {
         playShakuhachi(audioCtx, dest, time, fluteNote, 0.11);
+      }
+      // Delicate whisper-quiet Japanese wind-chime (Furin) shimmer every 4th bar
+      if (idx === 12 && Math.floor(step / 16) % 4 === 3) {
+        playFurinChime(audioCtx, dest, time);
       }
       return;
     }
