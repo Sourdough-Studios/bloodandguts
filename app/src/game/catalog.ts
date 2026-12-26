@@ -620,7 +620,10 @@ export function createDefaultProfiles(): Record<ProfileId, ProfileState> {
       wins: 0,
       kos: 0,
       shadowKingDefeats: 0,
+      shadowKingWins: 0,
       tournamentWins: 0,
+      winStreak: 0,
+      bestWinStreak: 0,
     },
     peter_admin: {
       id: 'peter_admin',
@@ -645,7 +648,10 @@ export function createDefaultProfiles(): Record<ProfileId, ProfileState> {
       wins: 0,
       kos: 0,
       shadowKingDefeats: 0,
+      shadowKingWins: 0,
       tournamentWins: 0,
+      winStreak: 0,
+      bestWinStreak: 0,
     },
     acer_creator: {
       id: 'acer_creator',
@@ -670,7 +676,10 @@ export function createDefaultProfiles(): Record<ProfileId, ProfileState> {
       wins: 0,
       kos: 0,
       shadowKingDefeats: 0,
+      shadowKingWins: 0,
       tournamentWins: 0,
+      winStreak: 0,
+      bestWinStreak: 0,
     },
   };
 }
@@ -695,4 +704,29 @@ export function isTierShopBuyable(tierId: TierId): boolean {
 export function isWeaponShopBuyable(weaponId: WeaponId): boolean {
   const weapon = WEAPONS[weaponId];
   return Boolean(weapon.mustBuy) && !weapon.winOnly && !weapon.creatorOnly;
+}
+
+export function calculateWinStreakBonus(winStreak: number, infiniteHydrobucks = false): number {
+  if (infiniteHydrobucks || winStreak < 2) return 0;
+  return Math.min(150, 25 * (winStreak - 1));
+}
+
+export function getSamuraiMasteryTitle(
+  profile: Pick<
+    ProfileState,
+    'id' | 'wins' | 'tournamentWins' | 'shadowKingWins' | 'shadowKingDefeats' | 'bestWinStreak'
+  >,
+): string {
+  if (profile.id === 'acer_creator') return 'The Creator';
+  const skWins = Math.max(profile.shadowKingWins ?? 0, profile.shadowKingDefeats ?? 0);
+  const tWins = profile.tournamentWins ?? 0;
+  const wins = profile.wins ?? 0;
+  const bestStreak = profile.bestWinStreak ?? 0;
+
+  if (wins >= 15 || (skWins >= 3 && tWins >= 2)) return 'Eternal Legend';
+  if (wins >= 10 || skWins >= 2 || tWins >= 2) return 'Grand Shogun';
+  if (wins >= 6 || skWins >= 1 || tWins >= 1) return 'Crimson Master';
+  if (wins >= 3 || bestStreak >= 3) return 'Dojo Duelist';
+  if (wins >= 1) return 'Blade Disciple';
+  return 'Ronin';
 }

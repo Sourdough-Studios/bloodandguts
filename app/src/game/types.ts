@@ -139,7 +139,10 @@ export interface ProfileState {
   wins: number;
   kos: number;
   shadowKingDefeats: number;
+  shadowKingWins: number;
   tournamentWins: number;
+  winStreak: number;
+  bestWinStreak: number;
 }
 
 export interface CombatModeSpec {
@@ -304,6 +307,8 @@ export interface PrizeDrop {
   styleRank?: 'S' | 'A' | 'B';
   styleBonusHb?: number;
   highlights?: MatchCombatStats;
+  winStreak?: number;
+  streakBonus?: number;
 }
 
 export interface TournamentEntry {

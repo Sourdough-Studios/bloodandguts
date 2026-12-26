@@ -15,7 +15,7 @@ import {
   Trophy,
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
-import { POTIONS, TIERS, WEAPONS } from '../game/catalog';
+import { POTIONS, TIERS, WEAPONS, getSamuraiMasteryTitle } from '../game/catalog';
 import type { PotionId } from '../game/types';
 import { useGameStore } from '../store/gameStore';
 
@@ -159,8 +159,13 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
         styleRank?: 'S' | 'A' | 'B';
         styleBonusHb?: number;
         highlights?: CombatHighlights;
+        winStreak?: number;
+        streakBonus?: number;
       })
     | null;
+  const winStreak = extPrize?.winStreak ?? profile.winStreak ?? 0;
+  const streakBonus = extPrize?.streakBonus ?? 0;
+  const masteryTitle = getSamuraiMasteryTitle(profile);
   const highlights: CombatHighlights | null =
     extPrize?.highlights ??
     ((matchHud as (typeof matchHud & { combatStats?: CombatHighlights }) | null)?.combatStats ??
@@ -361,6 +366,24 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                 <p className="mt-1.5 text-xs font-bold uppercase tracking-wider text-[#c7bdb3]">
                   Winner: {matchHud.winnerNames.join(' & ')}
                 </p>
+              )}
+
+              {/* Samurai Mastery Title + Win-Streak Momentum Badge */}
+              {isVictory && (
+                <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-[#241a12] px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-200">
+                    <Crown className="h-3 w-3 text-amber-400" />
+                    {masteryTitle}
+                  </span>
+                  {winStreak >= 2 && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-orange-400/70 bg-gradient-to-r from-orange-900/90 to-red-900/90 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-100">
+                      🔥 {winStreak} WIN STREAK!
+                      {!profile.infiniteHydrobucks && streakBonus > 0
+                        ? ` (+${streakBonus} HB)`
+                        : ''}
+                    </span>
+                  )}
+                </div>
               )}
             </div>
 

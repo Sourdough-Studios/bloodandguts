@@ -8,8 +8,10 @@ import {
   TIERS,
   WEAPON_ORDER,
   WEAPONS,
+  calculateWinStreakBonus,
   createDefaultProfiles,
   getMaxHitsForPosition,
+  getSamuraiMasteryTitle,
   getWeaponDisplayName,
 } from './catalog';
 import {
@@ -22,7 +24,7 @@ import {
   triggerDrinkPotion,
   triggerSpecialAbility,
 } from './combatEngine';
-import { useGameStore } from '../store/gameStore';
+import { hydrateProfile, useGameStore } from '../store/gameStore';
 import type { CombatEvent, PlayerInput } from './types';
 
 const IDLE_INPUT: PlayerInput = {
@@ -846,5 +848,63 @@ describe('Game Store Shop & Profile Integrity', () => {
     expect(useGameStore.getState().armoryPreviewEvent?.kind).toBe('special_preview');
     expect(useGameStore.getState().armoryPreviewEvent?.abilityId).toBe('lava_rise');
     expect(useGameStore.getState().armoryPreviewEvent!.nonce).toBe(prevNonce + 1);
+  });
+
+  it('tracks win-streak momentum, caps streak bonus at +150 HB (0 for Creator), computes Samurai Mastery Titles, and safely hydrates legacy saves', () => {
+    // 1. Streak bonus curve & cap
+    expect(calculateWinStreakBonus(1, false)).toBe(0);
+    expect(calculateWinStreakBonus(2, false)).toBe(25);
+    expect(calculateWinStreakBonus(3, false)).toBe(50);
+    expect(calculateWinStreakBonus(7, false)).toBe(150);
+    expect(calculateWinStreakBonus(12, false)).toBe(150); // capped at +150 HB
+    expect(calculateWinStreakBonus(5, true)).toBe(0); // Creator ∞ gets 0
+
+    // 2. Samurai Mastery Title ladder
+    const defaults = createDefaultProfiles();
+    expect(getSamuraiMasteryTitle(defaults.normal)).toBe('Ronin');
+    expect(getSamuraiMasteryTitle({ ...defaults.normal, wins: 1 })).toBe('Blade Disciple');
+    expect(getSamuraiMasteryTitle({ ...defaults.normal, wins: 3 })).toBe('Dojo Duelist');
+    expect(getSamuraiMasteryTitle({ ...defaults.normal, wins: 6 })).toBe('Crimson Master');
+    expect(getSamuraiMasteryTitle({ ...defaults.normal, wins: 10 })).toBe('Grand Shogun');
+    expect(getSamuraiMasteryTitle({ ...defaults.normal, wins: 15 })).toBe('Eternal Legend');
+    expect(getSamuraiMasteryTitle(defaults.acer_creator)).toBe('The Creator');
+
+    // 3. Safe hydration of legacy saved profile missing winStreak/bestWinStreak/shadowKingWins
+    const legacyHydrated = hydrateProfile(defaults.normal, {
+      wins: 4,
+      shadowKingDefeats: 2,
+    });
+    expect(legacyHydrated.winStreak).toBe(0);
+    expect(legacyHydrated.bestWinStreak).toBe(0);
+    expect(legacyHydrated.shadowKingWins).toBe(2);
+    expect(legacyHydrated.wins).toBe(4);
+
+    // 4. Win-streak increment -> bonus -> reset on defeat in store
+    useGameStore.getState().resetProfiles();
+    const match1 = createMatch({ mode: '1v1', profile: useGameStore.getState().getActiveProfile() });
+    useGameStore.getState().handleCombatEvents(
+      [{ type: 'match_end', outcome: 'victory', winnerNames: ['Sword'], withAcer: false }],
+      match1,
+    );
+    expect(useGameStore.getState().getActiveProfile().winStreak).toBe(1);
+    expect(useGameStore.getState().lastPrize?.streakBonus).toBe(0);
+
+    const match2 = createMatch({ mode: '1v1', profile: useGameStore.getState().getActiveProfile() });
+    useGameStore.getState().handleCombatEvents(
+      [{ type: 'match_end', outcome: 'victory', winnerNames: ['Sword'], withAcer: false }],
+      match2,
+    );
+    expect(useGameStore.getState().getActiveProfile().winStreak).toBe(2);
+    expect(useGameStore.getState().getActiveProfile().bestWinStreak).toBe(2);
+    expect(useGameStore.getState().lastPrize?.winStreak).toBe(2);
+    expect(useGameStore.getState().lastPrize?.streakBonus).toBe(25);
+
+    const match3 = createMatch({ mode: '1v1', profile: useGameStore.getState().getActiveProfile() });
+    useGameStore.getState().handleCombatEvents(
+      [{ type: 'match_end', outcome: 'defeat', winnerNames: ['Bow'], withAcer: false }],
+      match3,
+    );
+    expect(useGameStore.getState().getActiveProfile().winStreak).toBe(0);
+    expect(useGameStore.getState().getActiveProfile().bestWinStreak).toBe(2);
   });
 });

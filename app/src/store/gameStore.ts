@@ -5,7 +5,9 @@ import {
   SPECIAL_ABILITIES,
   TIERS,
   WEAPONS,
+  calculateWinStreakBonus,
   createDefaultProfiles,
+  getSamuraiMasteryTitle,
 } from '../game/catalog';
 import {
   DASH_COOLDOWN,
@@ -36,6 +38,7 @@ import type {
 } from '../game/types';
 
 export type { GamePhase, RenderTelemetry, ViewMode } from '../game/types';
+export { calculateWinStreakBonus, getSamuraiMasteryTitle } from '../game/catalog';
 
 const STORAGE_KEY = 'bloodandguts_save_v1';
 
@@ -119,6 +122,39 @@ function clampUnit(v: number, fallback: number): number {
   return Math.min(1, Math.max(0, v));
 }
 
+export function hydrateProfile(
+  defaults: ProfileState,
+  saved?: Partial<ProfileState> | null,
+): ProfileState {
+  const merged: ProfileState = {
+    ...defaults,
+    ...(saved ?? {}),
+    potions: {
+      ...defaults.potions,
+      ...(saved?.potions ?? {}),
+    },
+    winStreak: typeof saved?.winStreak === 'number' && Number.isFinite(saved.winStreak)
+      ? Math.max(0, Math.floor(saved.winStreak))
+      : 0,
+    bestWinStreak:
+      typeof saved?.bestWinStreak === 'number' && Number.isFinite(saved.bestWinStreak)
+        ? Math.max(0, Math.floor(saved.bestWinStreak))
+        : 0,
+    tournamentWins:
+      typeof saved?.tournamentWins === 'number' && Number.isFinite(saved.tournamentWins)
+        ? Math.max(0, Math.floor(saved.tournamentWins))
+        : 0,
+    shadowKingWins:
+      typeof saved?.shadowKingWins === 'number' && Number.isFinite(saved.shadowKingWins)
+        ? Math.max(0, Math.floor(saved.shadowKingWins))
+        : typeof saved?.shadowKingDefeats === 'number' && Number.isFinite(saved.shadowKingDefeats)
+          ? Math.max(0, Math.floor(saved.shadowKingDefeats))
+          : 0,
+  };
+  merged.shadowKingDefeats = Math.max(merged.shadowKingDefeats ?? 0, merged.shadowKingWins);
+  return merged;
+}
+
 function loadPersistedSave(): PersistedSave | null {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return null;
@@ -127,12 +163,11 @@ function loadPersistedSave(): PersistedSave | null {
     const parsed = JSON.parse(raw) as Partial<PersistedSave>;
     const defaults = createDefaultProfiles();
     const mergedProfiles: Record<ProfileId, ProfileState> = {
-      normal: { ...defaults.normal, ...(parsed.profiles?.normal ?? {}) },
-      peter_admin: { ...defaults.peter_admin, ...(parsed.profiles?.peter_admin ?? {}) },
+      normal: hydrateProfile(defaults.normal, parsed.profiles?.normal),
+      peter_admin: hydrateProfile(defaults.peter_admin, parsed.profiles?.peter_admin),
       // Always enforce Creator perks on Acer's profile
       acer_creator: {
-        ...defaults.acer_creator,
-        ...(parsed.profiles?.acer_creator ?? {}),
+        ...hydrateProfile(defaults.acer_creator, parsed.profiles?.acer_creator),
         position: 'creator',
         infiniteHydrobucks: true,
         infinitePotions: true,
@@ -850,6 +885,10 @@ export const useGameStore = create<GameState>((set, get) => ({
         }
       } else if (ev.type === 'match_end') {
         if (ev.outcome === 'victory') {
+          const nextWinStreak = (profile.winStreak ?? 0) + 1;
+          const nextBestWinStreak = Math.max(profile.bestWinStreak ?? 0, nextWinStreak);
+          const streakBonus = calculateWinStreakBonus(nextWinStreak, profile.infiniteHydrobucks);
+
           const prize = generateVictoryPrize(
             match.mode,
             profile,
@@ -857,6 +896,8 @@ export const useGameStore = create<GameState>((set, get) => ({
             Math.random,
             match.combatStats,
           );
+          prize.winStreak = nextWinStreak;
+          prize.streakBonus = streakBonus;
           match.prize = prize;
           lastPrize = prize;
 
@@ -880,18 +921,25 @@ export const useGameStore = create<GameState>((set, get) => ({
             }
           }
 
+          const nextShadowKingWins =
+            match.mode === 'shadow_king'
+              ? (profile.shadowKingWins ?? profile.shadowKingDefeats ?? 0) + 1
+              : (profile.shadowKingWins ?? profile.shadowKingDefeats ?? 0);
+
           profile = {
             ...profile,
             hydrobucks: profile.infiniteHydrobucks
               ? profile.hydrobucks
-              : profile.hydrobucks + prize.hydrobucks + (prize.styleBonusHb ?? 0),
+              : profile.hydrobucks + prize.hydrobucks + (prize.styleBonusHb ?? 0) + streakBonus,
             unlockedArmors: nextArmors,
             unlockedWeapons: nextWeapons,
             unlockedWeaponTiers: nextWeaponTiers,
             potions: nextPotions,
             wins: profile.wins + 1,
-            shadowKingDefeats:
-              match.mode === 'shadow_king' ? profile.shadowKingDefeats + 1 : profile.shadowKingDefeats,
+            winStreak: nextWinStreak,
+            bestWinStreak: nextBestWinStreak,
+            shadowKingDefeats: nextShadowKingWins,
+            shadowKingWins: nextShadowKingWins,
             tournamentWins:
               match.mode === 'tournament' && match.tournamentRound === 3
                 ? profile.tournamentWins + 1
@@ -902,8 +950,14 @@ export const useGameStore = create<GameState>((set, get) => ({
           if (match.mode === 'tournament' && tournament) {
             tournament = advanceTournamentBracket(tournament, true);
           }
-        } else if (match.mode === 'tournament' && tournament) {
-          tournament = advanceTournamentBracket(tournament, false);
+        } else {
+          if ((profile.winStreak ?? 0) !== 0) {
+            profile = { ...profile, winStreak: 0 };
+            profileChanged = true;
+          }
+          if (match.mode === 'tournament' && tournament) {
+            tournament = advanceTournamentBracket(tournament, false);
+          }
         }
       }
     }

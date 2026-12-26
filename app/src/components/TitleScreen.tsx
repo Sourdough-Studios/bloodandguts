@@ -26,6 +26,7 @@ import {
   SPECIAL_ABILITIES,
   TIERS,
   WEAPONS,
+  getSamuraiMasteryTitle,
 } from '../game/catalog';
 import type { CombatMode, PotionId, ProfileId, ViewMode } from '../game/types';
 import { useGameStore } from '../store/gameStore';
@@ -139,6 +140,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   const specialSpec = SPECIAL_ABILITIES[profile.equippedSpecial];
   const positionSpec = POSITIONS_OF_POWER[profile.position];
   const modeSpec = COMBAT_MODES[selectedMode];
+  const winStreak = profile.winStreak ?? 0;
+  const masteryTitle = getSamuraiMasteryTitle(profile);
 
   const handleClickSound = () => {
     if (!muted) soundEngine.playUiClick();
@@ -168,13 +171,25 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     <>
       {/* Profile Switcher */}
       <div className="iron-panel rounded-2xl p-2.5 sm:p-3">
-        <div className="mb-1.5 flex items-center justify-between sm:mb-2">
-          <span className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-amber-300/90">
-            Warrior Profile
-          </span>
-          <span className="text-[11px] font-semibold text-[#a89f96]">
-            Wins: {profile.wins} · KOs: {profile.kos}
-          </span>
+        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5 sm:mb-2">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-amber-300/90">
+              Warrior Profile
+            </span>
+            <span className="rounded border border-amber-400/45 bg-amber-950/80 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-200">
+              {masteryTitle}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            {winStreak >= 2 && (
+              <span className="inline-flex items-center gap-0.5 rounded-full border border-orange-400/65 bg-orange-950/90 px-2 py-0.5 text-[10px] font-black text-amber-200">
+                🔥 {winStreak} Streak
+              </span>
+            )}
+            <span className="text-[11px] font-semibold text-[#a89f96]">
+              Wins: {profile.wins} · KOs: {profile.kos}
+            </span>
+          </div>
         </div>
         <div className="grid grid-cols-1 gap-1.5">
           {PROFILE_ORDER.map((pid) => {
