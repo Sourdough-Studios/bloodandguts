@@ -3,7 +3,7 @@
 > **Live Public URL:** https://bloodandguts.sourdough-studios.workers.dev  
 > **GitHub Repository:** https://github.com/Sourdough-Studios/bloodandguts (`origin/main`)  
 > **Quality Floor:** `npm run typecheck` **0 errors** · `npm test -- --run` **49/49 passing (7 test files)** · `npm run build` **0 errors** · **0 console/page errors** across all 6 tested viewports (`1280x800`, `1024x768`, `768x1024`, `390x664`, `375x600`, `844x390`).  
-> **AAA Veteran Judge Progression:** `9.52 / 10` (Initial Ship) → `9.75 / 10` (Phases 1–6) → `9.82 / 10` (Cycle 5) → `9.88 / 10` (Cycle 10) → Cycle 14 Re-Certification live.
+> **AAA Veteran Judge Progression:** `9.52 / 10` (Initial Ship) → `9.75 / 10` (Phases 1–6) → `9.82 / 10` (Cycle 5) → `9.88 / 10` (Cycle 10) → **`9.92 / 10` (Cycle 14)**.
 
 ---
 
@@ -48,8 +48,9 @@ Following the 20-Blind-Playtester Audit, real-device iPhone/iPad Safari fixes (z
 | **Cycle 10** | Tournament Ceremonial Shakuhachi Music Variation + non-blocking First-Battle Micro-Tip Pill (`bloodandguts_tips_seen_v1`) + full 6-viewport live milestone audit | `@audio-craft-critic` **9.95**, `@fun-ux-critic` **9.95**, **`@aaa-veteran-judge` 9.88 / 10** (`#259`) | `e860d77` |
 | **Cycle 11** | Armory "Try Before You Buy" live 3D preview of all 12 locked Armor Tiers & 10 Weapons (`Preview 3D` + `Reset`, ephemeral state auto-cleared on `closeArmory()`/`startBattle()`, `49/49` tests) | `@fun-ux-critic` **9.95 / 10** (`#265`) | `087a6aa` |
 | **Cycle 12** | Cinematic Final-KO slow-mo camera zoom (`~14%` pull + `-7°` FOV tighten) + `-8°` Perfect Parry/Riposte FOV snap (`reducedMotion`-safe) + 3-stage Tournament Round music crescendo (R1 124 → R2 129 → R3 Grand Final 135/144 BPM) | `@audio-craft-critic` **9.95**, `@fun-ux-critic` **9.95** (`#270`, `#272`) | `eba36bb` |
-| **Cycle 13** | 5 Weapon-Specific Heroic Idle Stances (Sword *Chudan-no-kamae*, Spear/Trident pike, Axe power stance, Bow/Crossbow archer, Shurikens/Grenade shinobi crouch) + accentuated `heavy_windup` coil + Sekiro-style weapon-tip parry glint (`0` extra draw calls) | `@model-art-critic` **9.95 / 10** (`#278`) | *(pushed w/ Cycle 13)* |
-| **Cycle 14** | Springy touch-control press compression & specular ring flash (`ATK`/`BLK`/`DASH`/`SPEC`/potions) + directional joystick sprint glow rim (>70% deflection) + `OVERNIGHT_LOG.md` morning briefing + Cycle 14 6-viewport Veteran re-certification | In QA / Veteran Gate | *(deploying w/ Cycle 14)* |
+| **Cycle 13** | 5 Weapon-Specific Heroic Idle Stances (Sword *Chudan-no-kamae*, Spear/Trident pike, Axe power stance, Bow/Crossbow archer, Shurikens/Grenade shinobi crouch) + accentuated `heavy_windup` coil + Sekiro-style weapon-tip parry glint (`0` extra draw calls) | `@model-art-critic` **9.95 / 10** (`#278`) | `1f0847b` |
+| **Cycle 14** | Springy touch-control press compression & specular ring flash (`ATK`/`BLK`/`DASH`/`SPEC`/potions) + directional joystick sprint glow rim (>70% deflection) + `OVERNIGHT_LOG.md` morning briefing + Cycle 14 6-viewport Veteran re-certification | `@fun-ux-critic` **9.95 / 10** (`#284`), **`@aaa-veteran-judge` 9.92 / 10** (`#286`) | `e7cec3b` |
+| **Cycle 15** | Tournament Champion & Shadow King Hall-of-Fame Trophy Tally (gold Trophy & crimson Skull counters + Best Streak tooltip on Desktop Warrior Profile & Mobile Mode/Profile drawer; iPhone `375x600`/`390x664` zero-scroll bottom dock untouched) | `@fun-ux-critic` `>= 9.95 / 10` Gate | *(deploying w/ Cycle 15)* |
 
 ---
 

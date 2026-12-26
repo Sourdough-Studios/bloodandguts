@@ -141,6 +141,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   const positionSpec = POSITIONS_OF_POWER[profile.position];
   const modeSpec = COMBAT_MODES[selectedMode];
   const winStreak = profile.winStreak ?? 0;
+  const bestWinStreak = profile.bestWinStreak ?? 0;
+  const tournamentWins = profile.tournamentWins ?? 0;
+  const shadowKingWins = profile.shadowKingWins ?? profile.shadowKingDefeats ?? 0;
   const masteryTitle = getSamuraiMasteryTitle(profile);
 
   const handleClickSound = () => {
@@ -180,13 +183,39 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               {masteryTitle}
             </span>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {tournamentWins > 0 && (
+              <span
+                title={`Tournament Championships: ${tournamentWins} · Best Streak: ${bestWinStreak}`}
+                aria-label={`${tournamentWins} Tournament Championships`}
+                className="inline-flex items-center gap-1 rounded-full border border-amber-400/60 bg-amber-950/90 px-2 py-0.5 text-[10px] font-black text-amber-200"
+              >
+                <Trophy className="h-3 w-3 text-amber-400" aria-hidden="true" />
+                <span>{tournamentWins}</span>
+              </span>
+            )}
+            {shadowKingWins > 0 && (
+              <span
+                title={`Shadow King Defeats: ${shadowKingWins} · Best Streak: ${bestWinStreak}`}
+                aria-label={`${shadowKingWins} Shadow King Defeats`}
+                className="inline-flex items-center gap-1 rounded-full border border-red-500/65 bg-red-950/90 px-2 py-0.5 text-[10px] font-black text-red-200"
+              >
+                <Skull className="h-3 w-3 text-red-400" aria-hidden="true" />
+                <span>{shadowKingWins}</span>
+              </span>
+            )}
             {winStreak >= 2 && (
-              <span className="inline-flex items-center gap-0.5 rounded-full border border-orange-400/65 bg-orange-950/90 px-2 py-0.5 text-[10px] font-black text-amber-200">
+              <span
+                title={`Current Win Streak: ${winStreak} · Best Streak: ${bestWinStreak}`}
+                className="inline-flex items-center gap-0.5 rounded-full border border-orange-400/65 bg-orange-950/90 px-2 py-0.5 text-[10px] font-black text-amber-200"
+              >
                 🔥 {winStreak} Streak
               </span>
             )}
-            <span className="text-[11px] font-semibold text-[#a89f96]">
+            <span
+              title={bestWinStreak > 0 ? `Best Win Streak: ${bestWinStreak}` : undefined}
+              className="text-[11px] font-semibold text-[#a89f96]"
+            >
               Wins: {profile.wins} · KOs: {profile.kos}
             </span>
           </div>
