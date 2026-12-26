@@ -18,10 +18,12 @@ import type {
   ActiveSpecialCast,
   ArenaPillar,
   AttackKind,
+  BountyId,
   CombatEvent,
   CombatMode,
   FighterState,
   IncomingSpecialAlert,
+  MatchBounty,
   MatchCombatStats,
   MatchState,
   PlayerInput,
@@ -77,6 +79,10 @@ export const GOLD_SHOT_BEAM_HALF_WIDTH = 2.6;
 export const BOSS_RING_COOLDOWN = 7.5;
 export const BOSS_RING_MAX_RADIUS = 16;
 export const BOSS_RING_SPEED = 11.5;
+export const FFA_STORM_START_SECONDS = 45;
+export const FFA_STORM_SHRINK_DURATION = 35;
+export const FFA_STORM_MIN_RADIUS = 8.5;
+export const FFA_STORM_TICK_INTERVAL = 3.0;
 
 function pointToSegmentDist(
   px: number,
@@ -112,6 +118,40 @@ export const ARENA_PILLARS: readonly ArenaPillar[] = [
   { x: -10.5, z: 0, radius: 1.15 },
   { x: 10.5, z: 0, radius: 1.15 },
 ] as const;
+
+const FFA_PILLARS: readonly ArenaPillar[] = [
+  { x: 0, z: -9.5, radius: 1.15 },
+  { x: -9.5, z: 6.5, radius: 1.15 },
+  { x: 9.5, z: 6.5, radius: 1.15 },
+] as const;
+
+const SHADOW_KING_PILLARS: readonly ArenaPillar[] = [
+  { x: -11.5, z: -2, radius: 1.15 },
+  { x: 11.5, z: -2, radius: 1.15 },
+] as const;
+
+export function getArenaPillarsForMode(mode: CombatMode): readonly ArenaPillar[] {
+  if (mode === 'ffa') return FFA_PILLARS;
+  if (mode === 'shadow_king') return SHADOW_KING_PILLARS;
+  return ARENA_PILLARS;
+}
+
+export const MATCH_BOUNTIES: readonly Omit<MatchBounty, 'completed'>[] = [
+  { id: 'parry_1', title: 'Land 1 Perfect Parry', rewardHb: 60 },
+  { id: 'wall_slam_1', title: 'Land 1 Wall or Pillar Slam', rewardHb: 70 },
+  { id: 'potion_counter_1', title: 'Block 1 Special with a Potion', rewardHb: 80 },
+  { id: 'zen_flow_5', title: 'Reach 5× Zen Overdrive Flow', rewardHb: 75 },
+] as const;
+
+function createMatchBounty(infiniteHydrobucks: boolean, rng: () => number): MatchBounty {
+  const picked = pickRandom(MATCH_BOUNTIES, rng);
+  return {
+    id: picked.id as BountyId,
+    title: picked.title,
+    rewardHb: infiniteHydrobucks ? 0 : picked.rewardHb,
+    completed: false,
+  };
+}
 
 function setFighterAction(
   fighter: FighterState,
@@ -221,12 +261,17 @@ function normalizeAngle(angle: number): number {
   return a;
 }
 
-function clampToArena(x: number, z: number, radius = ARENA_RADIUS - 1.1): { x: number; z: number } {
+function clampToArena(
+  x: number,
+  z: number,
+  radius = ARENA_RADIUS - 1.1,
+  pillars: readonly ArenaPillar[] = ARENA_PILLARS,
+): { x: number; z: number } {
   let cx = x;
   let cz = z;
-  // Push fighters cleanly outside the 2 mid-arena stone cover pillars
+  // Push fighters cleanly outside the active mode's stone/obsidian cover pillars
   const fighterClearance = 0.65;
-  for (const pillar of ARENA_PILLARS) {
+  for (const pillar of pillars) {
     const dx = cx - pillar.x;
     const dz = cz - pillar.z;
     const minDist = pillar.radius + fighterClearance;
@@ -319,6 +364,7 @@ function createFighter(params: {
     zenOverdrive: false,
     lastBreath: false,
     lastBreathTriggered: false,
+    stormTickTimer: 0,
     multiKillCount: 0,
     multiKillWindowTimer: 0,
     flowCount: 0,
@@ -661,6 +707,10 @@ export function createMatch(options: CreateMatchOptions): MatchState {
     mode,
     allyAcer,
     arenaRadius: ARENA_RADIUS,
+    pillars: getArenaPillarsForMode(mode),
+    stormActive: false,
+    stormRadius: ARENA_RADIUS,
+    bounty: createMatchBounty(profile.infiniteHydrobucks, rng),
     phase: 'intro',
     introTimer: INTRO_DURATION_SECONDS,
     introCountdown: 3,
@@ -1118,9 +1168,10 @@ function applyHitsToFighter(
       isHeavyStrike || attackKind === 'combo_3' || attackKind === 'parry_riposte';
 
     if (isSlamCapable && target.hitsRemaining > 0) {
-      // Check Pillar-Slam first
+      // Check Pillar-Slam first against active mode's pillars
+      const activePillars = state?.pillars ?? ARENA_PILLARS;
       let slammedPillar: ArenaPillar | null = null;
-      for (const pillar of ARENA_PILLARS) {
+      for (const pillar of activePillars) {
         const pdx = rawX - pillar.x;
         const pdz = rawZ - pillar.z;
         const minDist = pillar.radius + 0.65;
@@ -1160,7 +1211,7 @@ function applyHitsToFighter(
           reboundZ = nz * Math.max(0, arenaLimit - WALL_SLAM_REBOUND);
         }
 
-        const clampedRebound = clampToArena(reboundX, reboundZ);
+        const clampedRebound = clampToArena(reboundX, reboundZ, ARENA_RADIUS - 1.1, activePillars);
         target.x = clampedRebound.x;
         target.z = clampedRebound.z;
         target.skidTimer = Math.max(target.skidTimer, 0.4);
@@ -1186,7 +1237,7 @@ function applyHitsToFighter(
     }
 
     if (!didWallSlam) {
-      const pushed = clampToArena(rawX, rawZ);
+      const pushed = clampToArena(rawX, rawZ, ARENA_RADIUS - 1.1, state?.pillars ?? ARENA_PILLARS);
       target.x = pushed.x;
       target.z = pushed.z;
       if (kb >= 1.1) {
@@ -2244,15 +2295,19 @@ function updateAiFighter(
     moveX = dirX * 0.9 + strafeX * weave;
     moveZ = dirZ * 0.9 + strafeZ * weave;
   } else if (dist < preferredDist - 1.2 && (weapon.archetype !== 'melee' || ai.weaponId === 'spear')) {
-    // Marksman/Demoman pillar-hugging peek-and-kite bias toward nearest cover pillar!
+    // Marksman/Demoman pillar-hugging peek-and-kite bias toward nearest active cover pillar!
     let coverBiasX = 0;
     let coverBiasZ = 0;
-    if (weapon.archetype !== 'melee') {
-      const nearPillar =
-        Math.hypot(ai.x - ARENA_PILLARS[0].x, ai.z - ARENA_PILLARS[0].z) <
-        Math.hypot(ai.x - ARENA_PILLARS[1].x, ai.z - ARENA_PILLARS[1].z)
-          ? ARENA_PILLARS[0]
-          : ARENA_PILLARS[1];
+    if (weapon.archetype !== 'melee' && state.pillars.length > 0) {
+      let nearPillar = state.pillars[0];
+      let bestDist = Math.hypot(ai.x - nearPillar.x, ai.z - nearPillar.z);
+      for (let pi = 1; pi < state.pillars.length; pi += 1) {
+        const d = Math.hypot(ai.x - state.pillars[pi].x, ai.z - state.pillars[pi].z);
+        if (d < bestDist) {
+          bestDist = d;
+          nearPillar = state.pillars[pi];
+        }
+      }
       const pcx = nearPillar.x - ai.x;
       const pcz = nearPillar.z - ai.z;
       const pcd = Math.hypot(pcx, pcz);
@@ -2459,7 +2514,7 @@ function stepProjectiles(state: MatchState, dt: number, events: CombatEvent[]): 
 
     // Mid-Arena Cover Pillars physically block projectiles (with stone-spark impact or grenade blast!)
     let hitPillar = false;
-    for (const pillar of ARENA_PILLARS) {
+    for (const pillar of state.pillars) {
       const pdx = proj.x - pillar.x;
       const pdz = proj.z - pillar.z;
       const hitRad = pillar.radius + 0.25;
@@ -2907,6 +2962,75 @@ function stepBossRings(state: MatchState, dt: number, events: CombatEvent[]): vo
   state.bossRings = remaining;
 }
 
+function stepFfaStorm(state: MatchState, dt: number, events: CombatEvent[]): void {
+  if (state.mode !== 'ffa' || state.phase !== 'fighting') return;
+  if (state.elapsedTime < FFA_STORM_START_SECONDS) return;
+
+  state.stormActive = true;
+  const shrinkRate = (ARENA_RADIUS - FFA_STORM_MIN_RADIUS) / FFA_STORM_SHRINK_DURATION;
+  state.stormRadius = Math.max(FFA_STORM_MIN_RADIUS, state.stormRadius - shrinkRate * dt);
+
+  for (const f of state.fighters) {
+    if (!f.alive) continue;
+    const dist = Math.hypot(f.x, f.z);
+    if (dist > state.stormRadius) {
+      f.stormTickTimer += dt;
+      if (f.stormTickTimer >= FFA_STORM_TICK_INTERVAL) {
+        f.stormTickTimer -= FFA_STORM_TICK_INTERVAL;
+        // Inward storm knockback + 1 hit
+        const nx = dist > 0.001 ? -f.x / dist : 0;
+        const nz = dist > 0.001 ? -f.z / dist : 0;
+        const pushed = clampToArena(f.x + nx * 2.0, f.z + nz * 2.0, ARENA_RADIUS - 1.1, state.pillars);
+        f.x = pushed.x;
+        f.z = pushed.z;
+        f.skidTimer = Math.max(f.skidTimer, 0.3);
+        events.push({
+          type: 'storm_tick',
+          fighterId: f.id,
+          x: f.x,
+          z: f.z,
+          stormRadius: state.stormRadius,
+        });
+        applyHitsToFighter(
+          f,
+          1,
+          'storm',
+          'sword',
+          state.fighters,
+          events,
+          state,
+          f.x - nx,
+          f.z - nz,
+          true,
+          false,
+          true,
+        );
+      }
+    } else {
+      f.stormTickTimer = Math.max(0, f.stormTickTimer - dt * 0.5);
+    }
+  }
+}
+
+function checkMatchBounty(state: MatchState, events: CombatEvent[]): void {
+  const bounty = state.bounty;
+  if (!bounty || bounty.completed) return;
+  const stats = state.combatStats;
+  const done =
+    (bounty.id === 'parry_1' && stats.parries >= 1) ||
+    (bounty.id === 'wall_slam_1' && stats.wallSlams >= 1) ||
+    (bounty.id === 'potion_counter_1' && stats.potionCounters >= 1) ||
+    (bounty.id === 'zen_flow_5' && stats.maxFlow >= 5);
+  if (done) {
+    bounty.completed = true;
+    events.push({
+      type: 'bounty_complete',
+      title: bounty.title,
+      rewardHb: bounty.rewardHb,
+    });
+  }
+}
+
 function checkMatchEnd(state: MatchState): void {
   if (state.phase === 'ended' || state.phase === 'ko_finish') return;
 
@@ -3180,7 +3304,7 @@ export function stepMatch(
     }
 
     if (player.action === 'dash') {
-      const nextPos = clampToArena(player.x + player.vx * dt, player.z + player.vz * dt);
+      const nextPos = clampToArena(player.x + player.vx * dt, player.z + player.vz * dt, ARENA_RADIUS - 1.1, state.pillars);
       player.x = nextPos.x;
       player.z = nextPos.z;
     } else if (!playerLocked && inputMag > 0.05) {
@@ -3194,7 +3318,7 @@ export function stepMatch(
         lastBreathScale;
       player.vx = normX * speed;
       player.vz = normZ * speed;
-      const nextPos = clampToArena(player.x + player.vx * dt, player.z + player.vz * dt);
+      const nextPos = clampToArena(player.x + player.vx * dt, player.z + player.vz * dt, ARENA_RADIUS - 1.1, state.pillars);
       player.x = nextPos.x;
       player.z = nextPos.z;
       player.facingAngle = Math.atan2(normX, normZ);
@@ -3291,6 +3415,8 @@ export function stepMatch(
   stepSpecialCasts(state, dt, events);
   stepHazardZones(state, dt);
   stepBossRings(state, dt, events);
+  stepFfaStorm(state, dt, events);
+  checkMatchBounty(state, events);
 
   // Contested Center-Ring Spirit Orbs (FFA, Tournament, Shadow King): +1 Guard Stamina & +40% Special Charge!
   if (state.mode !== '1v1') {

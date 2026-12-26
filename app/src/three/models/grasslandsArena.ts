@@ -10,6 +10,12 @@ export const MOTE_COUNT = 120;
 
 export type ArenaAtmosphere = 'day' | 'sunset' | 'twilight' | 'shadow_king';
 
+export interface ArenaPillarSlot {
+  x: number;
+  z: number;
+  radius?: number;
+}
+
 export interface GrasslandsArena {
   group: THREE.Group;
   combatRadius: number;
@@ -18,6 +24,8 @@ export interface GrasslandsArena {
   wildflowers: THREE.InstancedMesh;
   motes: THREE.InstancedMesh;
   setAtmosphere: (mode: ArenaAtmosphere) => void;
+  /** Lead Gameplay 10x Phase 3: Update dynamic mode-distinct stone/obsidian shrine cover pillars (up to 3) */
+  setPillarLayout: (pillars: ReadonlyArray<ArenaPillarSlot>, style?: 'stone' | 'obsidian') => void;
   /** 4-slot radial blast wave impulse bending nearby pampas grass, wildflowers & maple/sakura petals */
   addBlastImpulse: (x: number, z: number, radius?: number, strength?: number) => void;
   update: (elapsedSeconds: number, dt?: number) => void;
@@ -840,90 +848,83 @@ function buildPlantedKatana(
 }
 
 /**
- * Weathered mid-arena stone shrine cover pillar (r ≈ 1.15, h ≈ 3.25) matching ARENA_PILLARS collision.
- * Uses existing arena materials so batchStaticHierarchy merges it with 0 extra draw calls!
+ * Builds a single merged vertex-colored BufferGeometry for a weathered stone shrine cover pillar
+ * (r ≈ 1.15, h ≈ 3.25) so up to 3 dynamic mode-distinct pillars cost only 1 mesh each!
  */
-function buildShrineCoverPillar(
-  geometries: THREE.BufferGeometry[],
-  stoneMat: THREE.Material,
-  crimsonMat: THREE.Material,
-  goldMat: THREE.Material,
-  ropeMat: THREE.Material,
-  paperMat: THREE.Material,
-  ofudaRedMat: THREE.Material,
-  rand: () => number
-): THREE.Group {
-  const pillar = new THREE.Group();
-  const track = <T extends THREE.BufferGeometry>(g: T): T => {
-    geometries.push(g);
-    return g;
+function createShrineCoverPillarGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const addColoredPart = (raw: THREE.BufferGeometry, hex: number): void => {
+    const g = raw.index ? raw.toNonIndexed() : raw.clone();
+    raw.dispose();
+    if (!g.attributes.normal) g.computeVertexNormals();
+    const count = g.attributes.position.count;
+    if (!g.attributes.uv) {
+      g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+    }
+    const col = new THREE.Color(hex);
+    const colors = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      colors[i * 3 + 0] = col.r;
+      colors[i * 3 + 1] = col.g;
+      colors[i * 3 + 2] = col.b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    parts.push(g);
   };
 
   // Stepped octagonal granite plinth (base radius ~1.15 matching physics cylinder)
-  const plinth = new THREE.Mesh(track(new THREE.CylinderGeometry(1.08, 1.2, 0.42, 8)), stoneMat);
-  plinth.position.y = 0.21;
-  pillar.add(plinth);
+  const plinth = new THREE.CylinderGeometry(1.08, 1.2, 0.42, 8);
+  plinth.translate(0, 0.21, 0);
+  addColoredPart(plinth, 0x8a8b80);
 
   // Sculpted weathered octagonal granite shaft
-  const shaft = new THREE.Mesh(track(new THREE.CylinderGeometry(0.84, 0.96, 2.02, 8)), stoneMat);
-  shaft.position.y = 1.42;
-  pillar.add(shaft);
+  const shaft = new THREE.CylinderGeometry(0.84, 0.96, 2.02, 8);
+  shaft.translate(0, 1.42, 0);
+  addColoredPart(shaft, 0x999a8e);
 
-  // Vermilion lacquer shrine band + gilded trim
-  const band = new THREE.Mesh(track(new THREE.CylinderGeometry(0.95, 0.96, 0.16, 8)), crimsonMat);
-  band.position.y = 1.62;
-  pillar.add(band);
+  // Vermilion lacquer shrine band
+  const band = new THREE.CylinderGeometry(0.95, 0.96, 0.16, 8);
+  band.translate(0, 1.62, 0);
+  addColoredPart(band, 0xc83222);
 
-  // Sacred Shimenawa rope wrapped around the pillar waist + fluttering Ofuda paper talismans
-  const rope = new THREE.Mesh(track(new THREE.TorusGeometry(0.92, 0.075, 6, 16)), ropeMat);
-  rope.rotation.x = Math.PI / 2;
-  rope.position.y = 1.9;
-  pillar.add(rope);
+  // Sacred Shimenawa rope wrapped around the pillar waist
+  const rope = new THREE.TorusGeometry(0.92, 0.075, 6, 16);
+  rope.rotateX(Math.PI / 2);
+  rope.translate(0, 1.9, 0);
+  addColoredPart(rope, 0xc9a45b);
 
+  // 4 fluttering Ofuda paper talismans
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-    const talisman = new THREE.Mesh(
-      track(new THREE.BoxGeometry(0.14, 0.42, 0.025)),
-      i % 2 === 0 ? paperMat : ofudaRedMat
-    );
-    talisman.position.set(Math.cos(a) * 0.98, 1.66, Math.sin(a) * 0.98);
-    talisman.rotation.y = -a + Math.PI / 2;
-    talisman.rotation.x = 0.14;
-    talisman.rotation.z = (rand() - 0.5) * 0.22;
-    pillar.add(talisman);
+    const talisman = new THREE.BoxGeometry(0.14, 0.42, 0.025);
+    talisman.rotateX(0.14);
+    talisman.rotateY(-a + Math.PI / 2);
+    talisman.translate(Math.cos(a) * 0.98, 1.66, Math.sin(a) * 0.98);
+    addColoredPart(talisman, i % 2 === 0 ? 0xf5ecd8 : 0xd62e20);
   }
 
   // Upper stone collar
-  const collar = new THREE.Mesh(track(new THREE.CylinderGeometry(0.98, 0.86, 0.22, 8)), stoneMat);
-  collar.position.y = 2.52;
-  pillar.add(collar);
+  const collar = new THREE.CylinderGeometry(0.98, 0.86, 0.22, 8);
+  collar.translate(0, 2.52, 0);
+  addColoredPart(collar, 0x85867c);
 
   // Overhanging carved pagoda stone cap roof
-  const roof = new THREE.Mesh(track(new THREE.ConeGeometry(1.24, 0.56, 8)), stoneMat);
-  roof.position.y = 2.88;
-  pillar.add(roof);
+  const roof = new THREE.ConeGeometry(1.24, 0.56, 8);
+  roof.translate(0, 2.88, 0);
+  addColoredPart(roof, 0x74766c);
 
   // Gilded finial ring + carved stone orb (total height ~3.28)
-  const finialRing = new THREE.Mesh(track(new THREE.CylinderGeometry(0.22, 0.26, 0.08, 8)), goldMat);
-  finialRing.position.y = 3.1;
-  pillar.add(finialRing);
+  const finialRing = new THREE.CylinderGeometry(0.22, 0.26, 0.08, 8);
+  finialRing.translate(0, 3.1, 0);
+  addColoredPart(finialRing, 0xe8b546);
 
-  const finialOrb = new THREE.Mesh(track(new THREE.SphereGeometry(0.16, 8, 6)), stoneMat);
-  finialOrb.position.y = 3.24;
-  pillar.add(finialOrb);
+  const finialOrb = new THREE.SphereGeometry(0.16, 8, 6);
+  finialOrb.translate(0, 3.24, 0);
+  addColoredPart(finialOrb, 0x8a8b80);
 
-  // Subtle organic aged weathering lean (±1.4°)
-  pillar.rotation.z = (rand() - 0.5) * 0.045;
-  pillar.rotation.x = (rand() - 0.5) * 0.04;
-
-  pillar.traverse((o) => {
-    if (o instanceof THREE.Mesh) {
-      o.castShadow = true;
-      o.receiveShadow = true;
-    }
-  });
-
-  return pillar;
+  const merged = mergeGeometries(parts, false);
+  for (const p of parts) p.dispose();
+  return merged ?? new THREE.CylinderGeometry(0.9, 1.15, 3.2, 8);
 }
 
 function buildWarBanner(
@@ -1289,22 +1290,75 @@ export function createGrasslandsArena(): GrasslandsArena {
   const staticPropsRoot = new THREE.Group();
   const tempPropGeos: THREE.BufferGeometry[] = [];
 
-  // 2 Weathered Mid-Arena Stone Shrine Cover Pillars at (-10.5, 0) and (+10.5, 0) (r ≈ 1.15, h ≈ 3.25)
-  for (const px of [-10.5, 10.5]) {
-    const coverPillar = buildShrineCoverPillar(
-      tempPropGeos,
-      stoneMat,
-      crimsonLacquerMat,
-      goldTrimMat,
-      ropeMat,
-      paperMat,
-      ofudaRedMat,
-      rand
-    );
-    coverPillar.position.set(px, 0, 0);
-    coverPillar.rotation.y = px < 0 ? Math.PI * 0.12 : -Math.PI * 0.12;
-    staticPropsRoot.add(coverPillar);
+  // 3 Pre-Allocated Dynamic Mode-Distinct Shrine Cover Pillars (1 merged mesh each, 0 PointLights, 0 black hulls!)
+  const dynamicPillarGeo = trackGeo(createShrineCoverPillarGeometry());
+  const dynamicPillarMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      map: stoneTex?.map ?? null,
+      bumpMap: stoneTex?.bumpMap ?? null,
+      bumpScale: 0.055,
+      roughness: 0.88,
+      metalness: 0.08,
+      emissive: 0x000000,
+      emissiveIntensity: 0,
+    })
+  );
+  const dynamicPillars: THREE.Mesh[] = [];
+  for (let i = 0; i < 3; i++) {
+    const pMesh = new THREE.Mesh(dynamicPillarGeo, dynamicPillarMat);
+    pMesh.name = `dynamic_shrine_pillar_${i}`;
+    pMesh.castShadow = true;
+    pMesh.receiveShadow = true;
+    pMesh.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.022;
+    pMesh.rotation.x = (i === 1 ? -1 : 1) * 0.018;
+    pMesh.visible = false;
+    group.add(pMesh);
+    dynamicPillars.push(pMesh);
   }
+
+  function setPillarLayout(
+    pillars: ReadonlyArray<ArenaPillarSlot>,
+    style: 'stone' | 'obsidian' = 'stone'
+  ): void {
+    if (style === 'obsidian') {
+      dynamicPillarMat.color.setHex(0x3a2038);
+      dynamicPillarMat.emissive.setHex(0x9e122b);
+      dynamicPillarMat.emissiveIntensity = 0.52;
+      dynamicPillarMat.roughness = 0.42;
+      dynamicPillarMat.metalness = 0.58;
+    } else {
+      dynamicPillarMat.color.setHex(0xffffff);
+      dynamicPillarMat.emissive.setHex(0x000000);
+      dynamicPillarMat.emissiveIntensity = 0;
+      dynamicPillarMat.roughness = 0.88;
+      dynamicPillarMat.metalness = 0.08;
+    }
+
+    for (let i = 0; i < dynamicPillars.length; i++) {
+      const pMesh = dynamicPillars[i];
+      if (i < pillars.length) {
+        const slot = pillars[i];
+        pMesh.visible = true;
+        pMesh.position.set(slot.x, 0, slot.z);
+        const radScale = slot.radius ? slot.radius / 1.15 : 1;
+        pMesh.scale.set(radScale, 1, radScale);
+        pMesh.rotation.y = slot.x < 0 ? Math.PI * 0.12 : slot.x > 0 ? -Math.PI * 0.12 : 0;
+      } else {
+        pMesh.visible = false;
+      }
+    }
+  }
+
+  // Default 1v1 / Tournament 2-pillar layout
+  setPillarLayout(
+    [
+      { x: -10.5, z: 0, radius: 1.15 },
+      { x: 10.5, z: 0, radius: 1.15 },
+    ],
+    'stone'
+  );
 
   // 4 Weathered Asymmetric Torii Gates
   const toriiRadius = ARENA_COMBAT_RADIUS + 3.8;
@@ -1658,6 +1712,13 @@ export function createGrasslandsArena(): GrasslandsArena {
       cloudShadowMat.color.setHex(0x210810);
       cloudShadowMat.opacity = 0.24;
       lanternBaseIntensity = 2.75;
+      setPillarLayout(
+        [
+          { x: -11.5, z: -2, radius: 1.15 },
+          { x: 11.5, z: -2, radius: 1.15 },
+        ],
+        'obsidian'
+      );
     } else if (mode === 'sunset') {
       skyMat.map = sunsetSkyTex;
       skyMat.color.setHex(sunsetSkyTex ? 0xffffff : 0xd9582e);
@@ -1672,6 +1733,14 @@ export function createGrasslandsArena(): GrasslandsArena {
       cloudShadowMat.color.setHex(0x4a202a);
       cloudShadowMat.opacity = 0.17;
       lanternBaseIntensity = 2.25;
+      setPillarLayout(
+        [
+          { x: 0, z: -9.5, radius: 1.15 },
+          { x: -9.5, z: 6.5, radius: 1.15 },
+          { x: 9.5, z: 6.5, radius: 1.15 },
+        ],
+        'stone'
+      );
     } else if (mode === 'twilight') {
       skyMat.map = twilightSkyTex;
       skyMat.color.setHex(twilightSkyTex ? 0xffffff : 0x263268);
@@ -1686,6 +1755,13 @@ export function createGrasslandsArena(): GrasslandsArena {
       cloudShadowMat.color.setHex(0x141a38);
       cloudShadowMat.opacity = 0.2;
       lanternBaseIntensity = 2.95;
+      setPillarLayout(
+        [
+          { x: -10.5, z: 0, radius: 1.15 },
+          { x: 10.5, z: 0, radius: 1.15 },
+        ],
+        'stone'
+      );
     } else {
       skyMat.map = daySkyTex;
       skyMat.color.setHex(daySkyTex ? 0xffffff : 0x5a8ba3);
@@ -1700,6 +1776,13 @@ export function createGrasslandsArena(): GrasslandsArena {
       cloudShadowMat.color.setHex(0x24333d);
       cloudShadowMat.opacity = 0.14;
       lanternBaseIntensity = 1.9;
+      setPillarLayout(
+        [
+          { x: -10.5, z: 0, radius: 1.15 },
+          { x: 10.5, z: 0, radius: 1.15 },
+        ],
+        'stone'
+      );
     }
   }
 
@@ -1711,6 +1794,7 @@ export function createGrasslandsArena(): GrasslandsArena {
     wildflowers,
     motes,
     setAtmosphere,
+    setPillarLayout,
     addBlastImpulse,
     update,
     setWireframe(enabled: boolean) {

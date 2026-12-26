@@ -233,6 +233,7 @@ export interface FighterState {
   zenOverdrive: boolean;
   lastBreath: boolean;
   lastBreathTriggered: boolean;
+  stormTickTimer: number;
   multiKillCount: number;
   multiKillWindowTimer: number;
   flowCount: number;
@@ -343,6 +344,8 @@ export interface PrizeDrop {
   highlights?: MatchCombatStats;
   winStreak?: number;
   streakBonus?: number;
+  winStreakBonusHb?: number;
+  bounty?: MatchBounty | null;
 }
 
 export interface TournamentEntry {
@@ -391,6 +394,15 @@ export interface SpiritOrbState {
   x: number;
   z: number;
   spawnTimer: number;
+}
+
+export type BountyId = 'parry_1' | 'wall_slam_1' | 'potion_counter_1' | 'zen_flow_5';
+
+export interface MatchBounty {
+  id: BountyId;
+  title: string;
+  rewardHb: number;
+  completed: boolean;
 }
 
 export interface InputBufferState {
@@ -581,6 +593,18 @@ export type CombatEvent =
       maxRadius: number;
     }
   | {
+      type: 'storm_tick';
+      fighterId: string;
+      x: number;
+      z: number;
+      stormRadius: number;
+    }
+  | {
+      type: 'bounty_complete';
+      title: string;
+      rewardHb: number;
+    }
+  | {
       type: 'attack';
       attackerId: string;
       weaponId: WeaponId;
@@ -695,6 +719,10 @@ export interface MatchState {
   mode: CombatMode;
   allyAcer: boolean;
   arenaRadius: number;
+  pillars: readonly ArenaPillar[];
+  stormActive: boolean;
+  stormRadius: number;
+  bounty: MatchBounty | null;
   phase: 'intro' | 'fighting' | 'ko_finish' | 'ended';
   introTimer: number;
   introCountdown: 3 | 2 | 1 | 0;

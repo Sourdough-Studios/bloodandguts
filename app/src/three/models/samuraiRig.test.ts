@@ -259,11 +259,21 @@ describe('grasslandsArena — Sunlit Flat Grasslands Battlefield', () => {
     // Static arena batching (including 2 mid-arena shrine cover pillars) keeps meshes ultra-lean (<= 32 meshes!)
     expect(countMeshes(arena.group)).toBeLessThanOrEqual(32);
 
-    // All 4 dynamic mode atmospheres (1v1 day, FFA sunset, Tournament twilight, Shadow King eclipse)
+    // All 4 dynamic mode atmospheres + mode-distinct shrine cover pillar layouts (stone 2 / FFA 3 / obsidian 2)
     expect(() => arena.setAtmosphere('day')).not.toThrow();
     expect(() => arena.setAtmosphere('sunset')).not.toThrow();
     expect(() => arena.setAtmosphere('twilight')).not.toThrow();
     expect(() => arena.setAtmosphere('shadow_king')).not.toThrow();
+    expect(() =>
+      arena.setPillarLayout(
+        [
+          { x: 0, z: -9.5, radius: 1.15 },
+          { x: -9.5, z: 6.5, radius: 1.15 },
+          { x: 9.5, z: 6.5, radius: 1.15 },
+        ],
+        'stone'
+      )
+    ).not.toThrow();
     expect(() => arena.setAtmosphere('day')).not.toThrow();
 
     // Radial blast wave impulse on grass tufts & sakura petals
@@ -349,6 +359,11 @@ describe('combatVfx — Pooled 3D Combat & Special Ability VFX', () => {
     vfx.spawnGoldBeamCorridor(-6, 0, 6, 2, 22);
     vfx.updateBossRings([{ x: 0, z: 0, currentRadius: 6.5, maxRadius: 20 }], 1.5);
     vfx.updateBossRings([], 1.6);
+
+    // Lead Gameplay 10x Phase 3: FFA Sudden-Death Storm Ring
+    vfx.updateStormRing(true, 16.5, 1.2);
+    vfx.updateStormRing(true, 14.0, 1.4);
+    vfx.updateStormRing(false, 24, 1.5);
 
     expect(countPointLights(vfx.group)).toBe(0);
 

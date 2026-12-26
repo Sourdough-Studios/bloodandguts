@@ -218,9 +218,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             {winStreak >= 2 && (
               <span
                 title={`Current Win Streak: ${winStreak} · Best Streak: ${bestWinStreak}`}
-                className="inline-flex items-center gap-0.5 border border-[#e07a32]/70 bg-[#2e170c] px-1.5 py-0.5 text-[10px] font-bold text-[#f7d8a8]"
+                className="inline-flex items-center gap-1 border border-[#e07a32]/70 bg-[#2e170c] px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#f7d8a8]"
               >
-                🔥 {winStreak} Streak
+                <Flame className="h-3 w-3 shrink-0 text-[#f2994a]" aria-hidden="true" />
+                <span>STREAK x{winStreak}</span>
               </span>
             )}
             <span
@@ -651,6 +652,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     </span>
                     <span>·</span>
                     <span>{specialSpec.name}</span>
+                    {winStreak >= 2 && (
+                      <>
+                        <span>·</span>
+                        <span className="inline-flex items-center gap-0.5 font-extrabold uppercase text-[#f7c580]">
+                          <Flame className="h-2.5 w-2.5 shrink-0 text-[#f2994a]" aria-hidden="true" />
+                          STREAK x{winStreak}
+                        </span>
+                      </>
+                    )}
                     {allyAcer && activeProfileId !== 'acer_creator' && (
                       <>
                         <span>·</span>

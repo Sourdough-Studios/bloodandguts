@@ -1398,6 +1398,34 @@ export function SceneViewport({
           arena.addBlastImpulse(ev.x, ev.z, 10.0, 2.0);
           shakeTrauma = Math.min(1, shakeTrauma + 0.58);
           spawnPopup(ev.x, 2.35, ev.z, 'SHADOW WAVE — DASH!', '#f472b6', '#7e22ce', 1.2, 0.9);
+        } else if (ev.type === 'storm_tick') {
+          if (ev.fighterId === 'player') {
+            hapticsEngine.mediumHit();
+            triggerImpactFlash('rgba(220, 38, 38, 0.45)', 0.65);
+          }
+          vfxOriginA.x = ev.x;
+          vfxOriginA.y = 1.1;
+          vfxOriginA.z = ev.z;
+          vfx.spawnHitSparks(vfxOriginA, 0xef4444);
+          spawnPopup(ev.x, 2.1, ev.z, 'STORM!', '#fca5a5', '#b91c1c', 1.15, 0.8);
+          shakeTrauma = Math.min(1, shakeTrauma + 0.25);
+        } else if (ev.type === 'bounty_complete') {
+          soundEngine.playSpiritSurge();
+          hapticsEngine.spiritOrbPickup();
+          triggerImpactFlash('rgba(251, 191, 36, 0.42)', 0.68);
+          const p = match.fighters.find((f) => f.isPlayer);
+          if (p) {
+            spawnPopup(
+              p.x,
+              2.35,
+              p.z,
+              ev.rewardHb > 0 ? `BOUNTY +${ev.rewardHb} HB!` : 'BOUNTY COMPLETE!',
+              '#fde047',
+              '#d97706',
+              1.24,
+              1.0,
+            );
+          }
         } else if (ev.type === 'potion_drink') {
           soundEngine.playPotionDrink();
           vfxOriginA.x = ev.x;
@@ -1747,6 +1775,10 @@ export function SceneViewport({
           bossIntroRoared = false;
           victoryCelebrated = false;
           victoryOrbitAngle = 0.35;
+          arena.setPillarLayout(
+            activeMatch.pillars,
+            activeMatch.mode === 'shadow_king' ? 'obsidian' : 'stone',
+          );
           rebuildBattleRigs(activeMatch, showWireframe);
         }
 
@@ -2196,6 +2228,11 @@ export function SceneViewport({
             bossRingScratchView.push(slot);
           }
           vfx.updateBossRings(bossRingScratchView, activeMatch.elapsedTime);
+          vfx.updateStormRing(
+            Boolean(activeMatch.stormActive),
+            activeMatch.stormRadius,
+            activeMatch.elapsedTime,
+          );
 
           vfx.update(dt);
         }
@@ -2401,6 +2438,7 @@ export function SceneViewport({
         vfx.updateSpiritOrb(false, 0, 0, elapsed);
         vfx.updateHazardZones(EMPTY_HAZARDS, elapsed);
         vfx.updateBossRings(EMPTY_BOSS_RINGS, elapsed);
+        vfx.updateStormRing(false, 24, elapsed);
         vfx.update(dt);
       }
 

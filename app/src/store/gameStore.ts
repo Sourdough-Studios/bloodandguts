@@ -24,6 +24,7 @@ import type {
   FighterState,
   GamePhase,
   IncomingSpecialAlert,
+  MatchBounty,
   MatchCombatStats,
   MatchState,
   PotionId,
@@ -102,6 +103,9 @@ export interface MatchHudSnapshot {
   allyAcer: FighterHudSummary | null;
   enemies: FighterHudSummary[];
   spiritOrb: SpiritOrbState;
+  stormActive: boolean;
+  stormRadius: number;
+  bounty: MatchBounty | null;
   incomingAlert: IncomingSpecialAlert | null;
   outcome: 'victory' | 'defeat' | null;
   winnerNames: string[];
@@ -285,6 +289,9 @@ export function buildMatchHudSnapshot(match: MatchState): MatchHudSnapshot {
     allyAcer: allyAcer ? mapFighter(allyAcer) : null,
     enemies,
     spiritOrb: { ...match.spiritOrb },
+    stormActive: match.stormActive,
+    stormRadius: match.stormRadius,
+    bounty: match.bounty ? { ...match.bounty } : null,
     incomingAlert: match.incomingAlert ? { ...match.incomingAlert } : null,
     outcome: match.outcome,
     winnerNames: [...match.winnerNames],
@@ -988,6 +995,16 @@ export const useGameStore = create<GameState>((set, get) => ({
           accentHex: '#dc2626',
           expiresAt: now + 1600,
         });
+      } else if (ev.type === 'bounty_complete') {
+        newBanners.push({
+          id: ++bannerSeq,
+          kind: 'counter',
+          text: 'BOUNTY COMPLETE!',
+          subtext:
+            ev.rewardHb > 0 ? `${ev.title} (+${ev.rewardHb} HB on Victory)` : ev.title,
+          accentHex: '#ffd700',
+          expiresAt: now + 1900,
+        });
       } else if (ev.type === 'multi_kill') {
         const awardHb =
           ev.fighterId === 'player' && !profile.infiniteHydrobucks ? ev.bonusHb : 0;
@@ -1062,8 +1079,17 @@ export const useGameStore = create<GameState>((set, get) => ({
             Math.random,
             match.combatStats,
           );
+          const winStreakPct = nextWinStreak >= 2 ? Math.min(1.0, 0.25 * (nextWinStreak - 1)) : 0;
+          const winStreakBonusHb = profile.infiniteHydrobucks
+            ? 0
+            : Math.round(prize.hydrobucks * winStreakPct);
+          const bountyBonusHb =
+            match.bounty?.completed && !profile.infiniteHydrobucks ? match.bounty.rewardHb : 0;
+
           prize.winStreak = nextWinStreak;
           prize.streakBonus = streakBonus;
+          prize.winStreakBonusHb = winStreakBonusHb;
+          prize.bounty = match.bounty ? { ...match.bounty } : null;
           match.prize = prize;
           lastPrize = prize;
 
@@ -1103,7 +1129,11 @@ export const useGameStore = create<GameState>((set, get) => ({
             ...profile,
             hydrobucks: profile.infiniteHydrobucks
               ? profile.hydrobucks
-              : profile.hydrobucks + prize.hydrobucks + (prize.styleBonusHb ?? 0) + streakBonus,
+              : profile.hydrobucks +
+                prize.hydrobucks +
+                (prize.styleBonusHb ?? 0) +
+                winStreakBonusHb +
+                bountyBonusHb,
             unlockedArmors: nextArmors,
             unlockedWeapons: nextWeapons,
             unlockedWeaponTiers: nextWeaponTiers,

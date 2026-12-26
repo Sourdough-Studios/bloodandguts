@@ -106,7 +106,8 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
       latest.kind === 'counter' ||
       upper.includes('RIPOSTE') ||
       upper.includes('SURGE') ||
-      upper.includes('ZEN OVERDRIVE')
+      upper.includes('ZEN OVERDRIVE') ||
+      upper.includes('BOUNTY')
     ) {
       tone = 'gold';
     } else if (
@@ -118,7 +119,8 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
       upper.includes('RAMPAGE') ||
       upper.includes('WALL SLAM') ||
       upper.includes('PILLAR SLAM') ||
-      upper.includes('LAST BREATH')
+      upper.includes('LAST BREATH') ||
+      upper.includes('STORM')
     ) {
       tone = 'crimson';
     }
@@ -236,10 +238,12 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
         highlights?: CombatHighlights;
         winStreak?: number;
         streakBonus?: number;
+        winStreakBonusHb?: number;
       })
     | null;
   const winStreak = extPrize?.winStreak ?? profile.winStreak ?? 0;
-  const streakBonus = extPrize?.streakBonus ?? 0;
+  const streakBonus = extPrize?.winStreakBonusHb ?? extPrize?.streakBonus ?? 0;
+  const prizeBounty = lastPrize?.bounty ?? matchHud?.bounty ?? null;
   const masteryTitle = getSamuraiMasteryTitle(profile);
   const highlights: CombatHighlights | null =
     extPrize?.highlights ??
@@ -313,6 +317,16 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                     {activeBanner.subtext}
                   </div>
                 )
+              )}
+              {matchHud?.bounty && (
+                <div className="font-stat mx-auto mt-1 max-w-[88vw] truncate border border-[#d9a438]/45 bg-[#1b140e]/90 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#e8be5a]">
+                  BOUNTY: {matchHud.bounty.title}
+                  {matchHud.bounty.completed
+                    ? ' · COMPLETED'
+                    : !profile.infiniteHydrobucks && matchHud.bounty.rewardHb > 0
+                      ? ` (+${matchHud.bounty.rewardHb} HB)`
+                      : ''}
+                </div>
               )}
             </div>
           )}
@@ -502,6 +516,27 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                 </div>
 
                 <p className="text-xs font-semibold text-[#f4ead5]">{lastPrize.headline}</p>
+
+                {/* Win Streak Bonus & Match Bounty Payout Pills */}
+                {(streakBonus > 0 || prizeBounty?.completed) && (
+                  <div className="font-stat mt-2 flex flex-wrap gap-1.5 text-[11px] font-extrabold uppercase">
+                    {!profile.infiniteHydrobucks && streakBonus > 0 && (
+                      <span className="inline-flex items-center gap-1 border border-[#e07a32]/60 bg-[#2e170c] px-2 py-0.5 text-[#f7c580]">
+                        <Flame className="h-3 w-3 shrink-0 text-[#f2994a]" aria-hidden="true" />
+                        Win Streak Bonus +{streakBonus} HB
+                      </span>
+                    )}
+                    {prizeBounty?.completed && (
+                      <span className="inline-flex items-center gap-1 border border-[#479c73]/60 bg-[#12261d] px-2 py-0.5 text-[#9de3be]">
+                        <Trophy className="h-3 w-3 shrink-0 text-[#89dca8]" aria-hidden="true" />
+                        Bounty: {prizeBounty.title}
+                        {!profile.infiniteHydrobucks && prizeBounty.rewardHb > 0
+                          ? ` (+${prizeBounty.rewardHb} HB)`
+                          : ' · Done'}
+                      </span>
+                    )}
+                  </div>
+                )}
 
                 <div className="font-stat mt-2.5 flex flex-wrap gap-1.5">
                   {lastPrize.unlockedArmors.map((tierId) => {

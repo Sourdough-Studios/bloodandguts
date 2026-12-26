@@ -17,12 +17,15 @@ import {
 } from './catalog';
 import {
   ARENA_PILLARS,
+  FFA_STORM_MIN_RADIUS,
+  FFA_STORM_START_SECONDS,
   RANGED_VOLLEY_BREATH_SECONDS,
   advanceTournamentBracket,
   calculateStyleRank,
   createMatch,
   createTournamentBracket,
   generateVictoryPrize,
+  getArenaPillarsForMode,
   stepMatch,
   triggerDrinkPotion,
   triggerSpecialAbility,
@@ -1130,10 +1133,11 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
       }
     }
 
-    // 1. Mid-Arena Cover Pillars at (±10.5, 0) block projectiles & emit pillar_impact
+    // 1. Mid-Arena Cover Pillars block projectiles & emit pillar_impact
     expect(ARENA_PILLARS).toHaveLength(2);
     expect(ARENA_PILLARS[0]).toEqual({ x: -10.5, z: 0, radius: 1.15 });
     expect(ARENA_PILLARS[1]).toEqual({ x: 10.5, z: 0, radius: 1.15 });
+    const ffaPillar0 = match.pillars[0];
     match.projectiles = [
       {
         id: 'test_pillar_arrow',
@@ -1141,9 +1145,9 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
         teamId: player.teamId,
         weaponId: 'bow',
         weaponTier: 'emerald',
-        x: -10.5,
+        x: ffaPillar0.x,
         y: 1.35,
-        z: 1.6,
+        z: ffaPillar0.z + 1.6,
         vx: 0,
         vy: 0,
         vz: -24,
@@ -1609,5 +1613,88 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     spearAi.z = -1.8;
     const lancerEvs = stepMatch(duel, IDLE_INPUT, 0.05, () => 0.01);
     expect(lancerEvs.some((e) => e.type === 'dash' && e.fighterId === spearAi.id)).toBe(true);
+  });
+
+  it('implements Lead Gameplay Phase 3: Mode-Distinct Pillars, FFA Sudden-Death Storm, Win-Streak % Bonus, and Per-Match Bounties', () => {
+    // 1. Mode-Distinct Pillar Layouts
+    expect(getArenaPillarsForMode('1v1')).toHaveLength(2);
+    expect(getArenaPillarsForMode('tournament')).toHaveLength(2);
+    expect(getArenaPillarsForMode('ffa')).toHaveLength(3);
+    expect(getArenaPillarsForMode('shadow_king')).toEqual([
+      { x: -11.5, z: -2, radius: 1.15 },
+      { x: 11.5, z: -2, radius: 1.15 },
+    ]);
+
+    // 2. FFA Sudden-Death Storm activates after 45s, shrinks toward 8.5, and ticks damage + inward push outside stormRadius
+    const profiles = createDefaultProfiles();
+    const ffa = createMatch({ mode: 'ffa', profile: profiles.normal, rng: makeSeededRng(303) });
+    ffa.phase = 'fighting';
+    ffa.introTimer = 0;
+    expect(ffa.pillars).toHaveLength(3);
+    expect(ffa.stormActive).toBe(false);
+    expect(ffa.stormRadius).toBe(ARENA_RADIUS);
+
+    const player = ffa.fighters.find((f) => f.isPlayer)!;
+    // Keep bots idle/far so we isolate storm behavior
+    for (const f of ffa.fighters) {
+      if (!f.isPlayer) {
+        f.attackCooldown = 99;
+        f.specialCooldown = 99;
+        f.x = 0;
+        f.z = 0;
+      }
+    }
+    ffa.elapsedTime = FFA_STORM_START_SECONDS + 1;
+    ffa.stormRadius = 18;
+    player.x = 22;
+    player.z = 0;
+    player.invulnTimer = 0;
+    const hpBeforeStorm = player.hitsRemaining;
+    const stormEvs: CombatEvent[] = [];
+    for (let i = 0; i < 70; i += 1) {
+      ffa.hitstopTimer = 0;
+      stormEvs.push(...stepMatch(ffa, IDLE_INPUT, 0.05, makeSeededRng(303)));
+    }
+    expect(ffa.stormActive).toBe(true);
+    expect(ffa.stormRadius).toBeLessThan(ARENA_RADIUS - 1.0);
+    expect(ffa.stormRadius).toBeGreaterThanOrEqual(FFA_STORM_MIN_RADIUS);
+    expect(stormEvs.some((e) => e.type === 'storm_tick' && e.fighterId === player.id)).toBe(true);
+    expect(player.hitsRemaining).toBeLessThan(hpBeforeStorm);
+
+    // 3. Per-Match Tactical Bounty auto-completes & emits bounty_complete + awards bonus HB on Victory
+    useGameStore.getState().resetProfiles();
+    const bountyMatch = createMatch({
+      mode: '1v1',
+      profile: useGameStore.getState().getActiveProfile(),
+      rng: makeSeededRng(304),
+    });
+    bountyMatch.phase = 'fighting';
+    bountyMatch.introTimer = 0;
+    bountyMatch.bounty = { id: 'parry_1', title: 'Land 1 Perfect Parry', rewardHb: 60, completed: false };
+    bountyMatch.combatStats.parries = 1;
+    const bountyEvs = stepMatch(bountyMatch, IDLE_INPUT, 0.02, makeSeededRng(304));
+    expect(bountyMatch.bounty.completed).toBe(true);
+    expect(bountyEvs.some((e) => e.type === 'bounty_complete' && e.rewardHb === 60)).toBe(true);
+
+    // 4. Win-Streak % Bonus (+25% per step above 1, capped at +100% at 5+ streak, 0 for Creator)
+    const hbStart = useGameStore.getState().getActiveProfile().hydrobucks;
+    useGameStore.getState().handleCombatEvents(
+      [{ type: 'match_end', outcome: 'victory', winnerNames: ['Sword'], withAcer: false }],
+      bountyMatch,
+    );
+    // Win 1: 80 base + 15 style B + 0 streak + 60 bounty = +155 HB
+    expect(useGameStore.getState().lastPrize?.winStreakBonusHb).toBe(0);
+    expect(useGameStore.getState().lastPrize?.bounty?.completed).toBe(true);
+    expect(useGameStore.getState().getActiveProfile().hydrobucks).toBe(hbStart + 80 + 15 + 60);
+
+    // Win 2 (2-streak -> +25% of 80 = +20 HB)
+    const m2 = createMatch({ mode: '1v1', profile: useGameStore.getState().getActiveProfile(), rng: makeSeededRng(305) });
+    m2.bounty = { id: 'wall_slam_1', title: 'Land 1 Wall or Pillar Slam', rewardHb: 70, completed: false };
+    useGameStore.getState().handleCombatEvents(
+      [{ type: 'match_end', outcome: 'victory', winnerNames: ['Sword'], withAcer: false }],
+      m2,
+    );
+    expect(useGameStore.getState().lastPrize?.winStreak).toBe(2);
+    expect(useGameStore.getState().lastPrize?.winStreakBonusHb).toBe(20);
   });
 });

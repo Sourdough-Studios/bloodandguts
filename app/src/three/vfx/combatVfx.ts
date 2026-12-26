@@ -76,6 +76,8 @@ export interface CombatVfxManager {
   ) => void;
   /** Lead Gameplay 10x Phase 2: Pooled Shadow King expanding crimson-obsidian shockwave rings */
   updateBossRings: (rings: ReadonlyArray<BossRingVisual>, elapsed: number) => void;
+  /** Lead Gameplay 10x Phase 3: Glowing crimson FFA Sudden-Death Storm Ring boundary (0 idle draw calls) */
+  updateStormRing: (active: boolean, radius: number, elapsed: number) => void;
   spawnDashAfterimage: (origin: Vec3Like, yaw: number, colorHex?: number) => void;
   /** Phase 1 & Interplay VFX */
   spawnPerfectParry: (origin: Vec3Like) => void;
@@ -1441,6 +1443,97 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
 
     group.add(root);
     bossRingPool.push({ root, outer, outerMat, inner, innerMat, floorRing, floorMat });
+  }
+
+  // --- POOL 14: FFA SUDDEN-DEATH CRIMSON STORM RING BOUNDARY (0 idle draw calls, 0 PointLights) ---
+  const stormRingGroup = new THREE.Group();
+  stormRingGroup.name = 'ffa_sudden_death_storm_ring';
+  stormRingGroup.visible = false;
+
+  const stormWallMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xff143b,
+      transparent: true,
+      opacity: 0.24,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  const stormWall = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(1, 1, 3.6, 48, 1, true)),
+    stormWallMat
+  );
+  stormWall.position.y = 1.8;
+  stormRingGroup.add(stormWall);
+
+  const stormBaseMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xff2244,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  const stormBaseGeo = trackGeo(new THREE.TorusGeometry(1, 0.045, 6, 56));
+  stormBaseGeo.rotateX(Math.PI / 2);
+  const stormBase = new THREE.Mesh(stormBaseGeo, stormBaseMat);
+  stormBase.position.y = 0.14;
+  stormRingGroup.add(stormBase);
+
+  const stormUpperMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xff7733,
+      transparent: true,
+      opacity: 0.65,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  const stormUpperGeo = trackGeo(new THREE.TorusGeometry(1, 0.024, 6, 48));
+  stormUpperGeo.rotateX(Math.PI / 2);
+  const stormUpper = new THREE.Mesh(stormUpperGeo, stormUpperMat);
+  stormUpper.position.y = 1.55;
+  stormRingGroup.add(stormUpper);
+
+  group.add(stormRingGroup);
+
+  let lastStormElapsed = 0;
+
+  function updateStormRing(active: boolean, radius: number, elapsed: number): void {
+    stormRingGroup.visible = active;
+    if (!active) return;
+
+    const dtSt = Math.max(0.001, Math.min(0.05, Math.abs(elapsed - lastStormElapsed) || 0.016));
+    lastStormElapsed = elapsed;
+
+    const rad = Math.max(1.5, radius);
+    const pulse = 0.5 + 0.5 * Math.sin(elapsed * 6.5);
+    stormRingGroup.scale.set(rad, 1, rad);
+    stormWall.rotation.y = elapsed * 0.25;
+    stormWallMat.opacity = 0.18 + pulse * 0.12;
+    stormBaseMat.opacity = 0.78 + pulse * 0.2;
+    stormUpperMat.opacity = 0.45 + pulse * 0.3;
+    stormUpper.position.y = 1.45 + Math.sin(elapsed * 3.8) * 0.22;
+
+    // Crimson ember sparks drifting upward along the shrinking sudden-death boundary
+    if (nextRand() < 22 * dtSt) {
+      const a = nextRand() * Math.PI * 2;
+      emitAdditive(
+        Math.cos(a) * rad,
+        0.2 + nextRand() * 2.2,
+        Math.sin(a) * rad,
+        -Math.sin(a) * 1.4,
+        2.0 + nextRand() * 2.2,
+        Math.cos(a) * 1.4,
+        0.48 + nextRand() * 0.26,
+        0.75 + nextRand() * 0.45,
+        -0.5,
+        0.97,
+        nextRand() < 0.6 ? 0xff143b : 0xff8833
+      );
+    }
   }
 
   let lastHazardElapsed = 0;
@@ -3264,6 +3357,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     for (const s of burstPool) { s.active = false; s.root.visible = false; }
     for (const h of hazardPool) { h.root.visible = false; }
     for (const b of bossRingPool) { b.root.visible = false; }
+    stormRingGroup.visible = false;
     spiritOrbGroup.visible = false;
   }
 
@@ -3300,6 +3394,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     spawnVortexSwirl,
     spawnGoldBeamCorridor,
     updateBossRings,
+    updateStormRing,
     spawnDashAfterimage,
     spawnPerfectParry,
     spawnGuardBlock,

@@ -562,6 +562,15 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                 >
                   LAST HIT!
                 </span>
+              ) : matchHud.stormActive ? (
+                <span
+                  className={`${
+                    reducedMotion ? '' : 'animate-pulse '
+                  }font-stat inline-flex items-center gap-1 border border-[#e0382b] bg-[#360d0d] px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#ffb4ad]`}
+                >
+                  <AlertTriangle className="h-3 w-3 shrink-0 text-[#ff6b5e]" aria-hidden="true" />
+                  <span>STORM CLOSING</span>
+                </span>
               ) : spiritOrbActive ? (
                 <span
                   className={`${
@@ -892,7 +901,7 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                 </button>
 
                 {/* Reactive Counter Potion Bar */}
-                <div className="flex items-center gap-1.5" role="group" aria-label="Counter Potions">
+                <div className="flex items-center gap-1 sm:gap-1.5" role="group" aria-label="Counter Potions">
                   {POTION_LIST.map((potion) => {
                     const count = player.potions[potion.id] ?? 0;
                     const hasStock = player.infinitePotions || count > 0;
@@ -908,7 +917,7 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                         type="button"
                         disabled={isDisabled}
                         onClick={() => onDrinkPotion?.(potion.id)}
-                        className={`font-stat flex min-h-[50px] min-w-[116px] flex-col justify-center border px-2.5 py-1.5 text-left transition-all ${FOCUS_RING} ${
+                        className={`font-stat flex min-h-[50px] min-w-[104px] flex-col justify-center border px-2 py-1.5 text-left transition-all sm:min-w-[116px] sm:px-2.5 ${FOCUS_RING} ${
                           isDimmedBySpotlight ? 'opacity-35' : 'opacity-100'
                         } ${
                           isActiveShield
@@ -996,6 +1005,28 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                 WebkitOverflowScrolling: 'touch',
               }}
             >
+              {/* Match Bounty Status Pill */}
+              {matchHud.bounty && (
+                <div
+                  className={`font-stat flex items-center justify-between gap-2 border px-3 py-2 text-[11px] font-extrabold uppercase tracking-wider ${
+                    matchHud.bounty.completed
+                      ? 'border-[#479c73]/60 bg-[#12261d] text-[#9de3be]'
+                      : 'border-[#d9a438]/45 bg-[#221911] text-[#f7de9c]'
+                  }`}
+                >
+                  <span className="truncate">
+                    BOUNTY: {matchHud.bounty.title}
+                  </span>
+                  <span className="shrink-0">
+                    {matchHud.bounty.completed
+                      ? 'COMPLETED'
+                      : matchHud.bounty.rewardHb > 0
+                        ? `+${matchHud.bounty.rewardHb} HB`
+                        : 'ACTIVE'}
+                  </span>
+                </div>
+              )}
+
               {/* Audio & Haptics Controls */}
               <div className="border border-[#d9a438]/25 bg-[#1a1410] p-3">
                 <div className="font-woodblock mb-1.5 text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#e8be5a]">
