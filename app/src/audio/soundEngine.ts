@@ -38,6 +38,12 @@ export interface SoundEngine {
   playSpecialTelegraph(abilityId: string): void;
   /** Full elemental detonation with crackle layers for Lava Rise / Gold Shot / Air Burn. */
   playSpecialResolve(abilityId: string): void;
+  /** Piercing golden rail-beam crack + harmonic shimmer for Gold Shot corridor. */
+  playGoldBeamCorridor(): void;
+  /** Swirling gale pull + searing burst for Air Burn Skyfire Vortex. */
+  playAirBurnVortex(): void;
+  /** Deep obsidian taiko + expanding sub-wave boom for Shadow King Phase 2 Shockwave Ring. */
+  playBossShockwaveRing(): void;
   /** Distinct layered attack SFX with organic pitch jitter + optional 3-hit combo crescendo & Flow koto shimmer. */
   playWeaponAttack(weaponId: string, comboStep?: number, flowCount?: number): void;
   /** Crisp wind-burst + cloth snap for samurai dash. */
@@ -223,6 +229,9 @@ const THROTTLE_WINDOWS_SEC: Record<string, number> = {
   heavy_charge: 0.08,
   flow_up: 0.06,
   boss_intro: 0.4,
+  gold_beam: 0.1,
+  air_vortex: 0.1,
+  boss_ring: 0.12,
   spirit_spawn: 0.2,
   spirit_pickup: 0.1,
   spirit_surge: 0.18,
@@ -2452,6 +2461,154 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     });
   };
 
+  const playGoldBeamCorridor = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      // Piercing rail-cannon crack transient
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now,
+        duration: 0.09,
+        peakGain: 0.34,
+        attack: 0.002,
+        filterType: 'bandpass',
+        startFreq: 3200,
+        endFreq: 5800,
+        q: 1.8,
+      });
+      // Sub-recoil cannon punch
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 146,
+        endFreq: 34,
+        startTime: now,
+        duration: 0.36,
+        peakGain: 0.46,
+        attack: 0.003,
+      });
+      // Sweeping golden energy rail beam
+      playTone(audioCtx, bus, {
+        type: 'sawtooth',
+        startFreq: 660,
+        endFreq: 1760,
+        startTime: now + 0.01,
+        duration: 0.56,
+        peakGain: 0.15,
+        attack: 0.012,
+        filterType: 'bandpass',
+        filterStartFreq: 1200,
+        filterEndFreq: 4200,
+        filterQ: 2.6,
+      });
+      // Radiant golden harmonic shimmer triad (C6 - G6 - C7)
+      [1046.5, 1567.98, 2093.0].forEach((freq, idx) => {
+        playTone(audioCtx, bus, {
+          type: idx === 0 ? 'triangle' : 'sine',
+          startFreq: freq,
+          endFreq: freq * 1.015,
+          startTime: now + 0.015 + idx * 0.02,
+          duration: 0.6 - idx * 0.06,
+          peakGain: 0.13 / (1 + idx * 0.28),
+          attack: 0.006,
+        });
+      });
+    }, 'gold_beam');
+  };
+
+  const playAirBurnVortex = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      // Swirling vacuum gale pull
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now,
+        duration: 0.42,
+        peakGain: 0.3,
+        attack: 0.04,
+        filterType: 'bandpass',
+        startFreq: 260,
+        endFreq: 1650,
+        q: 2.8,
+      });
+      playTone(audioCtx, bus, {
+        type: 'sawtooth',
+        startFreq: 185,
+        endFreq: 540,
+        startTime: now,
+        duration: 0.38,
+        peakGain: 0.12,
+        attack: 0.04,
+        filterType: 'bandpass',
+        filterStartFreq: 420,
+        filterEndFreq: 1550,
+        filterQ: 3.0,
+      });
+      // Searing outward firestorm burst
+      const burstTime = now + 0.24;
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 112,
+        endFreq: 30,
+        startTime: burstTime,
+        duration: 0.38,
+        peakGain: 0.44,
+        attack: 0.004,
+      });
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: burstTime,
+        duration: 0.48,
+        peakGain: 0.34,
+        attack: 0.01,
+        filterType: 'bandpass',
+        startFreq: 1750,
+        endFreq: 4100,
+        q: 1.6,
+      });
+    }, 'air_vortex');
+  };
+
+  const playBossShockwaveRing = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      // Ominous obsidian war-taiko slam
+      playTaikoHit(audioCtx, bus, now, 0.95);
+      // Expanding deep sub-wave boom
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 96,
+        endFreq: 24,
+        startTime: now,
+        duration: 0.62,
+        peakGain: 0.54,
+        attack: 0.004,
+      });
+      // Dark resonant obsidian drone sweep
+      playTone(audioCtx, bus, {
+        type: 'sawtooth',
+        startFreq: 73.42,
+        endFreq: 55.0,
+        startTime: now + 0.02,
+        duration: 0.65,
+        peakGain: 0.16,
+        attack: 0.02,
+        filterType: 'lowpass',
+        filterStartFreq: 420,
+        filterEndFreq: 130,
+        filterQ: 2.0,
+      });
+      // Rolling expanding shockwave rumble
+      playNoise(audioCtx, bus, {
+        buffer: rumbleNoise ?? whiteNoise,
+        startTime: now + 0.01,
+        duration: 0.68,
+        peakGain: 0.36,
+        attack: 0.012,
+        filterType: 'lowpass',
+        startFreq: 640,
+        endFreq: 90,
+        q: 1.0,
+      });
+    }, 'boss_ring');
+  };
+
   const playSpecialWarning = (): void => {
     withAudio((audioCtx, bus, now) => {
       // Urgent samurai danger cue: dark filtered brass/taiko tension double-pulse + metallic war-bell ring
@@ -3379,6 +3536,9 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     playArmorImpact,
     playSpecialTelegraph,
     playSpecialResolve,
+    playGoldBeamCorridor,
+    playAirBurnVortex,
+    playBossShockwaveRing,
     playWeaponAttack,
     playDash,
     playDashStrike,

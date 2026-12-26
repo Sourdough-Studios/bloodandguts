@@ -342,6 +342,14 @@ describe('combatVfx — Pooled 3D Combat & Special Ability VFX', () => {
     vfx.spawnWallSlamBurst(10.5, 0, true);
     vfx.spawnWallSlamBurst(22.9, 0, false);
 
+    // Lead Gameplay 10x Phase 2: Spatial specials & Shadow King Boss Rings
+    vfx.updateHazardZones([{ x: 2, z: -2, radius: 3.4, remaining: 2.5, duration: 3.5 }], 1.2);
+    vfx.updateHazardZones([], 1.3);
+    vfx.spawnVortexSwirl({ x: 0, z: 3 }, 5.5);
+    vfx.spawnGoldBeamCorridor(-6, 0, 6, 2, 22);
+    vfx.updateBossRings([{ x: 0, z: 0, currentRadius: 6.5, maxRadius: 20 }], 1.5);
+    vfx.updateBossRings([], 1.6);
+
     expect(countPointLights(vfx.group)).toBe(0);
 
     // Advance 2 seconds in 60fps steps to exercise full lifecycle

@@ -33,7 +33,11 @@ import {
 } from './models/samuraiRig';
 import { createProjectileMesh, type ProjectileModel } from './models/weapons3D';
 import { WoodblockInkPostShader } from './shaders/aaaShaders';
-import { createCombatVfx } from './vfx/combatVfx';
+import {
+  createCombatVfx,
+  type BossRingVisual,
+  type HazardZoneVisual,
+} from './vfx/combatVfx';
 import { createWeatherSystem, LIGHTING_PRESETS, type WeatherMood } from './weather/weatherSystem';
 
 export interface HudActionQueue {
@@ -906,6 +910,24 @@ export function SceneViewport({
     let skidDustTimer = 0;
     let fuseTickTimer = 0;
     let emberTrailTimer = 0;
+    let vortexSwirlTimer = 0;
+    // Zero-allocation scratch pools for Phase 2 hazardZones & bossRings
+    const EMPTY_HAZARDS: readonly HazardZoneVisual[] = [];
+    const EMPTY_BOSS_RINGS: readonly BossRingVisual[] = [];
+    const hazardScratchSlots: HazardZoneVisual[] = [
+      { x: 0, z: 0, radius: 1, remaining: 0, duration: 1 },
+      { x: 0, z: 0, radius: 1, remaining: 0, duration: 1 },
+      { x: 0, z: 0, radius: 1, remaining: 0, duration: 1 },
+      { x: 0, z: 0, radius: 1, remaining: 0, duration: 1 },
+    ];
+    const hazardScratchView: HazardZoneVisual[] = [];
+    const bossRingScratchSlots: BossRingVisual[] = [
+      { x: 0, z: 0, currentRadius: 0, maxRadius: 16 },
+      { x: 0, z: 0, currentRadius: 0, maxRadius: 16 },
+      { x: 0, z: 0, currentRadius: 0, maxRadius: 16 },
+      { x: 0, z: 0, currentRadius: 0, maxRadius: 16 },
+    ];
+    const bossRingScratchView: BossRingVisual[] = [];
     let koThudTimer = -1;
     let koThudX = 0;
     let koThudZ = 0;
@@ -1355,17 +1377,27 @@ export function SceneViewport({
           if (ev.abilityId === 'lava_rise') {
             vfx.spawnLavaRise(vfxOriginA);
           } else if (ev.abilityId === 'air_burn') {
+            soundEngine.playAirBurnVortex();
             vfx.spawnAirBurn(vfxOriginA);
+            vfx.spawnVortexSwirl(vfxOriginA, ev.radius);
           } else {
+            soundEngine.playGoldBeamCorridor();
             const caster = match.fighters.find((f) => f.id === ev.casterId);
             vfxOriginB.x = caster ? caster.x : ev.x;
             vfxOriginB.y = 1.45;
             vfxOriginB.z = caster ? caster.z : ev.z - 6;
             vfxOriginA.y = 1.2;
             vfx.spawnGoldShot(vfxOriginB, vfxOriginA);
+            vfx.spawnGoldBeamCorridor(vfxOriginB.x, vfxOriginB.z, ev.x, ev.z, 22);
           }
           arena.addBlastImpulse(ev.x, ev.z, ev.radius + 3.5, 2.2);
           shakeTrauma = Math.min(1, shakeTrauma + 0.6);
+        } else if (ev.type === 'boss_ring') {
+          soundEngine.playBossShockwaveRing();
+          hapticsEngine.bossShockwaveRing();
+          arena.addBlastImpulse(ev.x, ev.z, 10.0, 2.0);
+          shakeTrauma = Math.min(1, shakeTrauma + 0.58);
+          spawnPopup(ev.x, 2.35, ev.z, 'SHADOW WAVE — DASH!', '#f472b6', '#7e22ce', 1.2, 0.9);
         } else if (ev.type === 'potion_drink') {
           soundEngine.playPotionDrink();
           vfxOriginA.x = ev.x;
@@ -2083,12 +2115,25 @@ export function SceneViewport({
             }
           }
 
-          // Sync Special Telegraph Warning Rings on the ground
+          // Sync Special Telegraph Warning Rings on the ground (+ Air Burn Skyfire Vortex pull swirl)
           activeCastIds.clear();
+          vortexSwirlTimer += dt;
+          const emitVortexNow = !store.reducedMotion && vortexSwirlTimer >= 0.22;
+          if (emitVortexNow) vortexSwirlTimer = 0;
           for (let i = 0; i < activeMatch.specialCasts.length; i++) {
             const cast = activeMatch.specialCasts[i];
             if (cast.resolved) continue;
             activeCastIds.add(cast.id);
+            if (
+              emitVortexNow &&
+              cast.abilityId === 'air_burn' &&
+              cast.telegraphDuration - cast.elapsed <= 0.6
+            ) {
+              vfxOriginA.x = cast.targetX;
+              vfxOriginA.y = 0.08;
+              vfxOriginA.z = cast.targetZ;
+              vfx.spawnVortexSwirl(vfxOriginA, cast.radius + 2.0);
+            }
             let tRing = telegraphRings.get(cast.id);
             if (!tRing) {
               const mat = new THREE.MeshBasicMaterial({
@@ -2117,13 +2162,40 @@ export function SceneViewport({
             }
           }
 
-          // Sync 3D Spirit Orb in center ring
+          // Sync 3D Spirit Orb, Lava Rise Molten Hazard Zones & Shadow King Expanding Rings (zero allocations)
           vfx.updateSpiritOrb(
             Boolean(activeMatch.spiritOrb?.active),
             activeMatch.spiritOrb?.x ?? 0,
             activeMatch.spiritOrb?.z ?? 0,
             elapsed,
           );
+
+          hazardScratchView.length = 0;
+          const hzList = activeMatch.hazardZones;
+          for (let i = 0; i < hzList.length && i < hazardScratchSlots.length; i++) {
+            const hz = hzList[i];
+            const slot = hazardScratchSlots[i];
+            slot.x = hz.x;
+            slot.z = hz.z;
+            slot.radius = hz.radius;
+            slot.remaining = hz.remaining;
+            slot.duration = hz.maxDuration;
+            hazardScratchView.push(slot);
+          }
+          vfx.updateHazardZones(hazardScratchView, activeMatch.elapsedTime);
+
+          bossRingScratchView.length = 0;
+          const brList = activeMatch.bossRings;
+          for (let i = 0; i < brList.length && i < bossRingScratchSlots.length; i++) {
+            const br = brList[i];
+            const slot = bossRingScratchSlots[i];
+            slot.x = br.x;
+            slot.z = br.z;
+            slot.currentRadius = br.radius;
+            slot.maxRadius = br.maxRadius;
+            bossRingScratchView.push(slot);
+          }
+          vfx.updateBossRings(bossRingScratchView, activeMatch.elapsedTime);
 
           vfx.update(dt);
         }
@@ -2327,6 +2399,8 @@ export function SceneViewport({
         }
 
         vfx.updateSpiritOrb(false, 0, 0, elapsed);
+        vfx.updateHazardZones(EMPTY_HAZARDS, elapsed);
+        vfx.updateBossRings(EMPTY_BOSS_RINGS, elapsed);
         vfx.update(dt);
       }
 

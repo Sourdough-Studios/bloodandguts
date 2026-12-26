@@ -1507,4 +1507,107 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     stepMatch(match, { ...IDLE_INPUT, guard: true }, 0.016, makeSeededRng(123));
     expect(player.parryWindowTimer).toBeCloseTo(0.3, 2);
   });
+
+  it('implements Lead Gameplay Phase 2: Spatial Specials (Lava hazard, Air Burn vortex pull, Gold Shot beam corridor), AI archetypes, and Shadow King Phase 2 patterns', () => {
+    const profiles = createDefaultProfiles();
+    const match = createMatch({ mode: 'shadow_king', profile: profiles.normal, rng: makeSeededRng(202) });
+    match.phase = 'fighting';
+    match.introTimer = 0;
+
+    const player = match.fighters.find((f) => f.isPlayer)!;
+    const boss = match.fighters.find((f) => f.isBoss)!;
+    player.maxHits = 20;
+    player.hitsRemaining = 20;
+    boss.attackCooldown = 99;
+    boss.specialCooldown = 99;
+    boss.bossRingCooldown = 99;
+
+    // 1. Lava Rise spawns a 3.5s lingering molten hazard zone after resolving
+    boss.specialAbility = 'lava_rise';
+    boss.specialCooldown = 0;
+    boss.x = 0;
+    boss.z = -5;
+    player.x = 0;
+    player.z = 0;
+    triggerSpecialAbility(boss, match.fighters, match.specialCasts, []);
+    for (let i = 0; i < 32; i += 1) {
+      boss.attackCooldown = 99;
+      stepMatch(match, IDLE_INPUT, 0.05, makeSeededRng(202));
+    }
+    expect(match.hazardZones).toHaveLength(1);
+    expect(match.hazardZones[0].abilityId).toBe('lava_rise');
+    expect(match.hazardZones[0].remaining).toBeGreaterThan(2.5);
+
+    // 2. Air Burn pulls enemies inward during the final 0.55s of telegraph
+    match.hazardZones = [];
+    match.specialCasts = [];
+    match.hitstopTimer = 0;
+    boss.specialAbility = 'air_burn';
+    boss.specialCooldown = 0;
+    boss.x = 0;
+    boss.z = -10;
+    player.x = 0;
+    player.z = -4;
+    const airCast = triggerSpecialAbility(boss, match.fighters, match.specialCasts, [])!;
+    // Move player to outer edge of vortex (targetZ is -4, put player at +2 -> 6u away, inside radius 5.2 + 2.5)
+    player.x = 0;
+    player.z = 2.0;
+    airCast.elapsed = airCast.telegraphDuration - 0.5;
+    const distBeforePull = Math.hypot(player.x - airCast.targetX, player.z - airCast.targetZ);
+    stepMatch(match, IDLE_INPUT, 0.05, makeSeededRng(202));
+    const distAfterPull = Math.hypot(player.x - airCast.targetX, player.z - airCast.targetZ);
+    expect(distAfterPull).toBeLessThan(distBeforePull - 0.15);
+
+    // 3. Gold Shot 22u piercing beam corridor hits enemy 16u along the beam!
+    match.specialCasts = [];
+    match.hitstopTimer = 0;
+    boss.specialAbility = 'gold_shot';
+    boss.specialCooldown = 0;
+    boss.x = 0;
+    boss.z = -10;
+    player.x = 0;
+    player.z = -5; // aims beam straight down +Z
+    const goldCast = triggerSpecialAbility(boss, match.fighters, match.specialCasts, [])!;
+    // Place player 16u away from origin along +Z (z = +6), far from targetZ (-5) but right inside 22u beam corridor!
+    player.x = 0;
+    player.z = 6;
+    player.invulnTimer = 0;
+    player.activeCounterPotion = null;
+    const hpBeforeBeam = player.hitsRemaining;
+    goldCast.elapsed = goldCast.telegraphDuration - 0.01;
+    stepMatch(match, IDLE_INPUT, 0.05, makeSeededRng(202));
+    expect(player.hitsRemaining).toBe(hpBeforeBeam - 2);
+
+    // 4. Shadow King Phase 2 expands bossRings & cycles specials (and player Dash i-frames cleanly dodge the ring!)
+    match.hitstopTimer = 0;
+    match.specialCasts = [];
+    boss.bossPhase = 2;
+    boss.bossRingCooldown = 0;
+    boss.specialCooldown = 99;
+    boss.attackCooldown = 99;
+    boss.x = 0;
+    boss.z = -8;
+    player.x = 0;
+    player.z = 0;
+    const ringEvs = stepMatch(match, IDLE_INPUT, 0.04, makeSeededRng(202));
+    expect(ringEvs.some((e) => e.type === 'boss_ring' && e.casterId === boss.id)).toBe(true);
+    expect(match.bossRings).toHaveLength(1);
+
+    // Verify Lancer (Spear) AI back-dashes when rushed inside 2.4u
+    const duel = createMatch({ mode: '1v1', profile: profiles.normal, rng: makeSeededRng(203) });
+    duel.phase = 'fighting';
+    duel.introTimer = 0;
+    const p1 = duel.fighters.find((f) => f.isPlayer)!;
+    const spearAi = duel.fighters.find((f) => !f.isPlayer)!;
+    spearAi.weaponId = 'spear';
+    spearAi.dashCooldown = 0;
+    spearAi.attackCooldown = 99;
+    spearAi.specialCooldown = 99;
+    p1.x = 0;
+    p1.z = 0;
+    spearAi.x = 0;
+    spearAi.z = -1.8;
+    const lancerEvs = stepMatch(duel, IDLE_INPUT, 0.05, () => 0.01);
+    expect(lancerEvs.some((e) => e.type === 'dash' && e.fighterId === spearAi.id)).toBe(true);
+  });
 });

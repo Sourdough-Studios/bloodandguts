@@ -31,6 +31,7 @@ export type HapticPatternName =
   | 'specialTelegraph'
   | 'specialEruption'
   | 'bossRage'
+  | 'bossShockwaveRing'
   | 'lastHitHeartbeat'
   | 'ko'
   | 'koGroundThud';
@@ -88,6 +89,8 @@ export interface HapticsEngine {
   specialEruption(): void;
   /** Ominous Shadow King Phase 2 Rage rumble. */
   bossRage(): void;
+  /** Expanding obsidian pulse wave for Shadow King Phase 2 Shockwave Ring. */
+  bossShockwaveRing(): void;
   /** Subtle "LAST HIT!" comeback tension double-heartbeat. */
   lastHitHeartbeat(): void;
   /** Massive dramatic KO finish thump. */
@@ -225,6 +228,11 @@ const PATTERNS: Record<HapticPatternName, PatternDef> = {
     web: [40, 30, 55, 25, 70],
     cap: { kind: 'notification', type: 'WARNING' },
     cooldownMs: 250,
+  },
+  bossShockwaveRing: {
+    web: [34, 24, 52, 20, 28],
+    cap: { kind: 'impact', style: 'HEAVY' },
+    cooldownMs: 140,
   },
   lastHitHeartbeat: {
     web: [16, 140, 22],
@@ -400,6 +408,7 @@ export function createHapticsEngine(): HapticsEngine {
     specialTelegraph: () => trigger('specialTelegraph'),
     specialEruption: () => trigger('specialEruption'),
     bossRage: () => trigger('bossRage'),
+    bossShockwaveRing: () => trigger('bossShockwaveRing'),
     lastHitHeartbeat: () => trigger('lastHitHeartbeat'),
     ko: () => trigger('ko'),
     koGroundThud: () => trigger('koGroundThud'),

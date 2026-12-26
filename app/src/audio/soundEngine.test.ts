@@ -154,6 +154,9 @@ describe('soundEngine', () => {
       engine.playArmorImpact('golden_crown', true);
       engine.playSpecialTelegraph('gold_shot');
       engine.playSpecialResolve('lava_rise');
+      engine.playGoldBeamCorridor();
+      engine.playAirBurnVortex();
+      engine.playBossShockwaveRing();
       engine.playWeaponAttack('sword');
       engine.playWeaponAttack('shurikens');
       engine.playDash();
@@ -227,6 +230,9 @@ describe('soundEngine', () => {
     expect(typeof soundEngine.playArmorImpact).toBe('function');
     expect(typeof soundEngine.playSpecialTelegraph).toBe('function');
     expect(typeof soundEngine.playSpecialResolve).toBe('function');
+    expect(typeof soundEngine.playGoldBeamCorridor).toBe('function');
+    expect(typeof soundEngine.playAirBurnVortex).toBe('function');
+    expect(typeof soundEngine.playBossShockwaveRing).toBe('function');
     expect(typeof soundEngine.playWeaponAttack).toBe('function');
     expect(typeof soundEngine.playDash).toBe('function');
     expect(typeof soundEngine.playDashStrike).toBe('function');
@@ -444,6 +450,9 @@ describe('soundEngine', () => {
       ['playSpecialTelegraph(gold_shot)', () => engine.playSpecialTelegraph('gold_shot')],
       ['playSpecialTelegraph(air_burn)', () => engine.playSpecialTelegraph('air_burn')],
       ['playSpecialResolve(lava_rise)', () => engine.playSpecialResolve('lava_rise')],
+      ['playGoldBeamCorridor', () => engine.playGoldBeamCorridor()],
+      ['playAirBurnVortex', () => engine.playAirBurnVortex()],
+      ['playBossShockwaveRing', () => engine.playBossShockwaveRing()],
       ['playDash', () => engine.playDash()],
       ['playDashStrike', () => engine.playDashStrike()],
       ['playWeaponAttack(sword, combo 1, flow 3)', () => engine.playWeaponAttack('sword', 1, 3)],

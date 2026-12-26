@@ -58,6 +58,7 @@ describe('hapticsEngine', () => {
       engine.specialTelegraph();
       engine.specialEruption();
       engine.bossRage();
+      engine.bossShockwaveRing();
       engine.lastHitHeartbeat();
       engine.ko();
       engine.koGroundThud();
@@ -112,19 +113,20 @@ describe('hapticsEngine', () => {
     engine.multiKill(4);
     expect(vibrateSpy).toHaveBeenCalledTimes(18);
 
-    // Wall-Slam, Zen Overdrive, Last Breath
+    // Wall-Slam, Zen Overdrive, Last Breath, Boss Shockwave Ring
     nowSpy.mockReturnValue(4_000);
     engine.wallSlam();
     engine.zenOverdrive();
     engine.lastBreath();
-    expect(vibrateSpy).toHaveBeenCalledTimes(21);
+    engine.bossShockwaveRing();
+    expect(vibrateSpy).toHaveBeenCalledTimes(22);
 
     // Disabled state blocks all triggers
     engine.setEnabled(false);
     expect(engine.isEnabled()).toBe(false);
     nowSpy.mockReturnValue(10_000);
     engine.ko();
-    expect(vibrateSpy).toHaveBeenCalledTimes(21);
+    expect(vibrateSpy).toHaveBeenCalledTimes(22);
   });
 
   it('routes to Capacitor Haptics plugin when available in native iOS/iPadOS shell', () => {
@@ -187,6 +189,7 @@ describe('hapticsEngine', () => {
     expect(typeof hapticsEngine.specialTelegraph).toBe('function');
     expect(typeof hapticsEngine.specialEruption).toBe('function');
     expect(typeof hapticsEngine.bossRage).toBe('function');
+    expect(typeof hapticsEngine.bossShockwaveRing).toBe('function');
     expect(typeof hapticsEngine.ko).toBe('function');
   });
 });

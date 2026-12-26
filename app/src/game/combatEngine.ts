@@ -13,6 +13,8 @@ import {
   getWeaponDisplayName,
 } from './catalog';
 import type {
+  ActiveBossRing,
+  ActiveHazardZone,
   ActiveSpecialCast,
   ArenaPillar,
   AttackKind,
@@ -67,6 +69,45 @@ export const WALL_SLAM_REBOUND = 1.1;
 export const WALL_SLAM_STAGGER_SECONDS = 0.75;
 export const LAST_BREATH_PARRY_BONUS = 0.06;
 export const ZEN_OVERDRIVE_FLOW_THRESHOLD = 5;
+export const LAVA_HAZARD_DURATION = 3.5;
+export const AIR_BURN_PULL_WINDOW = 0.55;
+export const AIR_BURN_PULL_SPEED = 4.2;
+export const GOLD_SHOT_BEAM_LENGTH = 22;
+export const GOLD_SHOT_BEAM_HALF_WIDTH = 2.6;
+export const BOSS_RING_COOLDOWN = 7.5;
+export const BOSS_RING_MAX_RADIUS = 16;
+export const BOSS_RING_SPEED = 11.5;
+
+function pointToSegmentDist(
+  px: number,
+  pz: number,
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+): number {
+  const abx = bx - ax;
+  const abz = bz - az;
+  const abLenSq = abx * abx + abz * abz;
+  if (abLenSq <= 0.00001) return Math.hypot(px - ax, pz - az);
+  const t = Math.max(0, Math.min(1, ((px - ax) * abx + (pz - az) * abz) / abLenSq));
+  const projX = ax + abx * t;
+  const projZ = az + abz * t;
+  return Math.hypot(px - projX, pz - projZ);
+}
+
+function getGoldShotBeamEnd(cast: ActiveSpecialCast): { x: number; z: number } {
+  const dx = cast.targetX - cast.originX;
+  const dz = cast.targetZ - cast.originZ;
+  const dist = Math.hypot(dx, dz);
+  if (dist > 0.001) {
+    return {
+      x: cast.originX + (dx / dist) * GOLD_SHOT_BEAM_LENGTH,
+      z: cast.originZ + (dz / dist) * GOLD_SHOT_BEAM_LENGTH,
+    };
+  }
+  return { x: cast.originX, z: cast.originZ + GOLD_SHOT_BEAM_LENGTH };
+}
 export const ARENA_PILLARS: readonly ArenaPillar[] = [
   { x: -10.5, z: 0, radius: 1.15 },
   { x: 10.5, z: 0, radius: 1.15 },
@@ -231,6 +272,8 @@ function createFighter(params: {
     isAllyAcer: Boolean(params.isAllyAcer),
     isBoss: Boolean(params.isBoss),
     bossPhase: params.isBoss ? 1 : undefined,
+    bossSpecialCycleIndex: params.isBoss ? 0 : undefined,
+    bossRingCooldown: params.isBoss ? 4.5 : undefined,
     teamId: params.teamId,
     displayName: getWeaponDisplayName(params.weaponId),
     weaponId: params.weaponId,
@@ -630,6 +673,8 @@ export function createMatch(options: CreateMatchOptions): MatchState {
     fighters,
     projectiles: [],
     specialCasts: [],
+    hazardZones: [],
+    bossRings: [],
     spiritOrb: {
       active: false,
       x: 0,
@@ -2109,10 +2154,12 @@ function updateAiFighter(
     ai.guardStamina >= 1 &&
     dist <= 5.2 &&
     (target.action === 'attack' || target.action === 'heavy_attack') &&
-    rng() < (ai.isBoss ? 0.45 : 0.28) * dt * 10
+    rng() < (ai.isBoss ? 0.45 : ai.weaponId === 'sword' || ai.weaponId === 'trident' ? 0.36 : 0.26) * dt * 10
   ) {
     ai.guardActive = true;
-    ai.parryWindowTimer = PARRY_WINDOW_SECONDS * 0.45;
+    // Duelists (Sword/Trident) have sharper parry-window timing!
+    const isDuelist = ai.weaponId === 'sword' || ai.weaponId === 'trident';
+    ai.parryWindowTimer = PARRY_WINDOW_SECONDS * (isDuelist ? 0.72 : 0.45);
     ai.aiGuardHoldTimer = 0.65 + rng() * 0.45;
     ai.action = 'guard';
     ai.vx = 0;
@@ -2197,8 +2244,25 @@ function updateAiFighter(
     moveX = dirX * 0.9 + strafeX * weave;
     moveZ = dirZ * 0.9 + strafeZ * weave;
   } else if (dist < preferredDist - 1.2 && (weapon.archetype !== 'melee' || ai.weaponId === 'spear')) {
-    moveX = -dirX * 0.65 + strafeX * 0.5;
-    moveZ = -dirZ * 0.65 + strafeZ * 0.5;
+    // Marksman/Demoman pillar-hugging peek-and-kite bias toward nearest cover pillar!
+    let coverBiasX = 0;
+    let coverBiasZ = 0;
+    if (weapon.archetype !== 'melee') {
+      const nearPillar =
+        Math.hypot(ai.x - ARENA_PILLARS[0].x, ai.z - ARENA_PILLARS[0].z) <
+        Math.hypot(ai.x - ARENA_PILLARS[1].x, ai.z - ARENA_PILLARS[1].z)
+          ? ARENA_PILLARS[0]
+          : ARENA_PILLARS[1];
+      const pcx = nearPillar.x - ai.x;
+      const pcz = nearPillar.z - ai.z;
+      const pcd = Math.hypot(pcx, pcz);
+      if (pcd > 2.2 && pcd < 12) {
+        coverBiasX = (pcx / pcd) * 0.42;
+        coverBiasZ = (pcz / pcd) * 0.42;
+      }
+    }
+    moveX = -dirX * 0.65 + strafeX * 0.45 + coverBiasX;
+    moveZ = -dirZ * 0.65 + strafeZ * 0.45 + coverBiasZ;
   } else {
     moveX = strafeX * daggerOrbit;
     moveZ = strafeZ * daggerOrbit;
@@ -2214,19 +2278,114 @@ function updateAiFighter(
     if (ai.actionTimer <= 0) ai.action = 'move';
   }
 
-  // Trigger special ability periodically when in range
+  // Trigger special ability periodically when in range (Shadow King Phase 2 cycles all 3 specials!)
   const spec = SPECIAL_ABILITIES[ai.specialAbility];
   const specialRate = ai.bossPhase === 2 ? 1.25 : 0.75;
   if (ai.specialCooldown <= 0 && dist <= spec.range * 0.9 && state.elapsedTime > 3.5) {
     if (rng() < specialRate * dt) {
       triggerSpecialAbility(ai, state.fighters, state.specialCasts, events);
+      if (ai.isBoss && ai.bossPhase === 2) {
+        const nextIdx = ((ai.bossSpecialCycleIndex ?? 0) + 1) % SPECIAL_ABILITY_ORDER.length;
+        ai.bossSpecialCycleIndex = nextIdx;
+        ai.specialAbility = SPECIAL_ABILITY_ORDER[nextIdx];
+      }
       return;
     }
   }
 
+  // Shadow King Phase 2: Expanding Shadow Shockwave Ring (players cleanly Dash through with i-frames!)
+  if (ai.isBoss && ai.bossPhase === 2 && (ai.bossRingCooldown ?? 0) <= 0 && dist <= 13.5) {
+    ai.bossRingCooldown = BOSS_RING_COOLDOWN;
+    setFighterAction(ai, 'casting_special', 0.45);
+    const ring: ActiveBossRing = {
+      id: nextUid('ring'),
+      casterId: ai.id,
+      teamId: ai.teamId,
+      x: ai.x,
+      z: ai.z,
+      radius: 1.2,
+      maxRadius: BOSS_RING_MAX_RADIUS,
+      speed: BOSS_RING_SPEED,
+      hitFighterIds: [],
+    };
+    state.bossRings.push(ring);
+    events.push({
+      type: 'boss_ring',
+      id: ring.id,
+      casterId: ai.id,
+      x: ring.x,
+      z: ring.z,
+      maxRadius: ring.maxRadius,
+    });
+    return;
+  }
+
+  // 5 Weapon-Driven AI Archetypes:
+  // - Assassin (dagger): frequent flank-dashes into Shadow-Step Dash-Strike!
+  if (ai.weaponId === 'dagger' && ai.dashCooldown <= 0 && dist >= 2.6 && dist <= 6.0 && rng() < 0.85 * dt) {
+    ai.dashCooldown = 2.6;
+    executeAttack(ai, state.fighters, state.projectiles, events, state, false, 'dash_strike');
+    return;
+  }
+  // - Lancer (spear): back-dashes when rushed inside 2.4u to preserve tipper spacing!
+  if (ai.weaponId === 'spear' && ai.dashCooldown <= 0 && dist < 2.4 && rng() < 2.5 * dt) {
+    const backX = -dirX;
+    const backZ = -dirZ;
+    ai.facingAngle = Math.atan2(dx, dz);
+    ai.vx = backX * DASH_SPEED * 0.8;
+    ai.vz = backZ * DASH_SPEED * 0.8;
+    setFighterAction(ai, 'dash', DASH_DURATION * 0.85);
+    ai.dashCooldown = 2.8;
+    events.push({ type: 'dash', fighterId: ai.id, x: ai.x, z: ai.z, angle: Math.atan2(backX, backZ) });
+    return;
+  }
+
+  // Shadow King Phase 2: 3-Way Trident Storm Fan (deflectable via Perfect Parry!)
+  if (ai.isBoss && ai.bossPhase === 2 && ai.attackCooldown <= 0 && dist > 3.8 && dist <= 15 && rng() < 0.35) {
+    ai.attackCooldown = 1.05;
+    setFighterAction(ai, 'attack', 0.34);
+    for (let i = -1; i <= 1; i += 1) {
+      const ang = ai.facingAngle + i * 0.22;
+      const pvx = Math.sin(ang) * 24;
+      const pvz = Math.cos(ang) * 24;
+      state.projectiles.push({
+        id: nextUid('proj'),
+        ownerId: ai.id,
+        teamId: ai.teamId,
+        weaponId: 'trident',
+        weaponTier: 'shadow_king',
+        x: ai.x + Math.sin(ang) * 1.2,
+        y: 1.35,
+        z: ai.z + Math.cos(ang) * 1.2,
+        vx: pvx,
+        vy: 0,
+        vz: pvz,
+        age: 0,
+        maxAge: 0.9,
+        aoeRadius: 0,
+        isExplosive: false,
+        hitsDamage: 1,
+      });
+    }
+    events.push({
+      type: 'attack',
+      attackerId: ai.id,
+      weaponId: 'trident',
+      archetype: 'ranged',
+      attackKind: 'combo_3',
+      comboStep: 2,
+      flowCount: ai.flowCount,
+      x: ai.x,
+      z: ai.z,
+      angle: ai.facingAngle,
+    });
+    return;
+  }
+
   // Trigger primary weapon attack or telegraphed Heavy Guard-Break when in range
   if (ai.attackCooldown <= 0 && dist <= weapon.range + 0.45) {
-    const heavyChance = ai.bossPhase === 2 ? 0.38 : ai.weaponId === 'axe' ? 0.34 : 0.22;
+    const heavyChance =
+      ai.bossPhase === 2 ? 0.38 : ai.weaponId === 'axe' ? 0.4 : ai.weaponId === 'sword' ? 0.26 : 0.2;
     const wantsHeavy =
       (weapon.archetype === 'melee' || ai.isBoss) &&
       dist <= 4.2 &&
@@ -2493,6 +2652,29 @@ function stepSpecialCasts(state: MatchState, dt: number, events: CombatEvent[]):
     if (!cast.resolved) {
       cast.elapsed += dt;
 
+      // Air Burn Skyfire Vortex: during final 0.55s of telegraph, pulls enemies within radius + 2.5u inward at 4.2 u/s!
+      if (
+        cast.abilityId === 'air_burn' &&
+        cast.telegraphDuration - cast.elapsed <= AIR_BURN_PULL_WINDOW &&
+        cast.elapsed < cast.telegraphDuration
+      ) {
+        for (const defender of state.fighters) {
+          if (!defender.alive || defender.teamId === cast.teamId) continue;
+          const vdx = cast.targetX - defender.x;
+          const vdz = cast.targetZ - defender.z;
+          const vdist = Math.hypot(vdx, vdz);
+          if (vdist > 0.6 && vdist <= cast.radius + 2.5) {
+            const pullStep = Math.min(vdist - 0.5, AIR_BURN_PULL_SPEED * dt);
+            const pulled = clampToArena(
+              defender.x + (vdx / vdist) * pullStep,
+              defender.z + (vdz / vdist) * pullStep,
+            );
+            defender.x = pulled.x;
+            defender.z = pulled.z;
+          }
+        }
+      }
+
       if (cast.elapsed >= cast.telegraphDuration) {
         cast.resolved = true;
         cast.resolveVisualTimer = 1.1;
@@ -2508,13 +2690,42 @@ function stepSpecialCasts(state: MatchState, dt: number, events: CombatEvent[]):
           radius: cast.radius,
         });
 
+        // Lava Rise spawns a 3.5s lingering molten hazard zone after resolving!
+        if (cast.abilityId === 'lava_rise') {
+          state.hazardZones.push({
+            id: nextUid('haz'),
+            ownerId: cast.casterId,
+            teamId: cast.teamId,
+            abilityId: 'lava_rise',
+            x: cast.targetX,
+            z: cast.targetZ,
+            radius: cast.radius * 0.85,
+            remaining: LAVA_HAZARD_DURATION,
+            maxDuration: LAVA_HAZARD_DURATION,
+            pulseCooldown: 0.35,
+          });
+        }
+
         const caster = state.fighters.find((f) => f.id === cast.casterId);
         const casterWeapon = caster?.weaponId ?? 'sword';
+        const beamEnd = cast.abilityId === 'gold_shot' ? getGoldShotBeamEnd(cast) : null;
 
         for (const defender of state.fighters) {
           if (!defender.alive || defender.teamId === cast.teamId) continue;
-          const dist = Math.hypot(defender.x - cast.targetX, defender.z - cast.targetZ);
-          if (dist > cast.radius + FIGHTER_HIT_RADIUS * 0.5) continue;
+          const inHitArea =
+            cast.abilityId === 'gold_shot' && beamEnd
+              ? pointToSegmentDist(
+                  defender.x,
+                  defender.z,
+                  cast.originX,
+                  cast.originZ,
+                  beamEnd.x,
+                  beamEnd.z,
+                ) <=
+                GOLD_SHOT_BEAM_HALF_WIDTH + FIGHTER_HIT_RADIUS * 0.5
+              : Math.hypot(defender.x - cast.targetX, defender.z - cast.targetZ) <=
+                cast.radius + FIGHTER_HIT_RADIUS * 0.5;
+          if (!inHitArea) continue;
 
           // Reactive Counter Potion Check:
           // "Potions must be drunk at the time move is being used on you"
@@ -2562,10 +2773,27 @@ function stepSpecialCasts(state: MatchState, dt: number, events: CombatEvent[]):
           }
         }
       } else {
-        // Check if this unresolved enemy special is threatening the player
+        // Check if this unresolved enemy special is threatening the player (including Gold Shot 22u beam corridor!)
         if (player && player.alive && cast.teamId !== player.teamId) {
-          const dist = Math.hypot(player.x - cast.targetX, player.z - cast.targetZ);
-          if (dist <= cast.radius + 2.5 || cast.targetIds.includes(player.id)) {
+          const threatened =
+            cast.abilityId === 'gold_shot'
+              ? (() => {
+                  const bEnd = getGoldShotBeamEnd(cast);
+                  return (
+                    pointToSegmentDist(
+                      player.x,
+                      player.z,
+                      cast.originX,
+                      cast.originZ,
+                      bEnd.x,
+                      bEnd.z,
+                    ) <=
+                    GOLD_SHOT_BEAM_HALF_WIDTH + 1.8
+                  );
+                })()
+              : Math.hypot(player.x - cast.targetX, player.z - cast.targetZ) <= cast.radius + 2.5 ||
+                cast.targetIds.includes(player.id);
+          if (threatened) {
             const timeRemaining = Math.max(0, cast.telegraphDuration - cast.elapsed);
             if (!incomingAlert || timeRemaining < incomingAlert.timeRemaining) {
               const spec = SPECIAL_ABILITIES[cast.abilityId];
@@ -2604,6 +2832,79 @@ function stepSpecialCasts(state: MatchState, dt: number, events: CombatEvent[]):
 
   state.specialCasts = active;
   state.incomingAlert = incomingAlert;
+}
+
+function stepHazardZones(state: MatchState, dt: number): void {
+  const remaining: ActiveHazardZone[] = [];
+  for (const zone of state.hazardZones) {
+    zone.remaining -= dt;
+    if (zone.remaining <= 0) continue;
+    zone.pulseCooldown = Math.max(0, zone.pulseCooldown - dt);
+    if (zone.pulseCooldown <= 0) {
+      let pulsed = false;
+      for (const f of state.fighters) {
+        if (!f.alive || f.teamId === zone.teamId) continue;
+        if (f.invulnTimer > 0) continue;
+        if (f.activeCounterPotion === 'flame_resistance_potion' && f.activeCounterTimer > 0) continue;
+        const dx = f.x - zone.x;
+        const dz = f.z - zone.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist <= zone.radius) {
+          const nx = dist > 0.001 ? dx / dist : 0;
+          const nz = dist > 0.001 ? dz / dist : 1;
+          const pushed = clampToArena(f.x + nx * 1.6, f.z + nz * 1.6);
+          f.x = pushed.x;
+          f.z = pushed.z;
+          f.skidTimer = Math.max(f.skidTimer, 0.25);
+          setFighterAction(f, 'staggered', 0.45);
+          pulsed = true;
+        }
+      }
+      if (pulsed) {
+        zone.pulseCooldown = 0.75;
+      }
+    }
+    remaining.push(zone);
+  }
+  state.hazardZones = remaining;
+}
+
+function stepBossRings(state: MatchState, dt: number, events: CombatEvent[]): void {
+  const remaining: ActiveBossRing[] = [];
+  for (const ring of state.bossRings) {
+    ring.radius += ring.speed * dt;
+    if (ring.radius >= ring.maxRadius) continue;
+
+    for (const f of state.fighters) {
+      if (!f.alive || f.teamId === ring.teamId) continue;
+      if (ring.hitFighterIds.includes(f.id)) continue;
+      const dist = Math.hypot(f.x - ring.x, f.z - ring.z);
+      if (Math.abs(dist - ring.radius) <= 0.95) {
+        // Players can cleanly Dash through the expanding Shadow Ring with i-frames!
+        if (f.action === 'dash' && f.actionTimer > 0) {
+          ring.hitFighterIds.push(f.id);
+          continue;
+        }
+        ring.hitFighterIds.push(f.id);
+        applyHitsToFighter(
+          f,
+          1,
+          ring.casterId,
+          'trident',
+          state.fighters,
+          events,
+          state,
+          ring.x,
+          ring.z,
+          false,
+          true,
+          true,
+        );
+      }
+    }
+    remaining.push(ring);
+  }
+  state.bossRings = remaining;
 }
 
 function checkMatchEnd(state: MatchState): void {
@@ -2722,6 +3023,9 @@ export function stepMatch(
     if (!f.alive) continue;
     f.attackCooldown = Math.max(0, f.attackCooldown - dt);
     f.dashCooldown = Math.max(0, f.dashCooldown - dt);
+    if (typeof f.bossRingCooldown === 'number') {
+      f.bossRingCooldown = Math.max(0, f.bossRingCooldown - dt);
+    }
 
     // Samurai Flow accelerates Special Ability recharge (up to 1.9x faster at 6+ Flow!)
     const flowSpecialRate = f.flowCount >= 2 ? 1 + Math.min(f.flowCount, 6) * 0.15 : 1;
@@ -2985,6 +3289,8 @@ export function stepMatch(
 
   stepProjectiles(state, dt, events);
   stepSpecialCasts(state, dt, events);
+  stepHazardZones(state, dt);
+  stepBossRings(state, dt, events);
 
   // Contested Center-Ring Spirit Orbs (FFA, Tournament, Shadow King): +1 Guard Stamina & +40% Special Charge!
   if (state.mode !== '1v1') {

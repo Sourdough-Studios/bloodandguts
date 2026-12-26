@@ -185,6 +185,8 @@ export interface FighterState {
   isAllyAcer: boolean;
   isBoss: boolean;
   bossPhase?: 1 | 2;
+  bossSpecialCycleIndex?: number;
+  bossRingCooldown?: number;
   teamId: string;
   /** Your weapon is your name! */
   displayName: string;
@@ -285,6 +287,31 @@ export interface ActiveSpecialCast {
   telegraphDuration: number;
   resolved: boolean;
   resolveVisualTimer: number;
+}
+
+export interface ActiveHazardZone {
+  id: string;
+  ownerId: string;
+  teamId: string;
+  abilityId: SpecialAbilityId;
+  x: number;
+  z: number;
+  radius: number;
+  remaining: number;
+  maxDuration: number;
+  pulseCooldown: number;
+}
+
+export interface ActiveBossRing {
+  id: string;
+  casterId: string;
+  teamId: string;
+  x: number;
+  z: number;
+  radius: number;
+  maxRadius: number;
+  speed: number;
+  hitFighterIds: string[];
 }
 
 export interface IncomingSpecialAlert {
@@ -546,6 +573,14 @@ export type CombatEvent =
       z: number;
     }
   | {
+      type: 'boss_ring';
+      id: string;
+      casterId: string;
+      x: number;
+      z: number;
+      maxRadius: number;
+    }
+  | {
       type: 'attack';
       attackerId: string;
       weaponId: WeaponId;
@@ -672,6 +707,8 @@ export interface MatchState {
   fighters: FighterState[];
   projectiles: ProjectileState[];
   specialCasts: ActiveSpecialCast[];
+  hazardZones: ActiveHazardZone[];
+  bossRings: ActiveBossRing[];
   spiritOrb: SpiritOrbState;
   inputBuffer: InputBufferState;
   incomingAlert: IncomingSpecialAlert | null;

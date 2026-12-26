@@ -6,6 +6,22 @@ export interface Vec3Like {
   z: number;
 }
 
+export interface HazardZoneVisual {
+  x: number;
+  z: number;
+  radius: number;
+  remaining: number;
+  duration: number;
+}
+
+export interface BossRingVisual {
+  x: number;
+  z: number;
+  currentRadius: number;
+  maxRadius: number;
+  thickness?: number;
+}
+
 export type GroundDecalKind = 'scorch' | 'crack' | 'fissure';
 export type KoStormMood = 'day' | 'sunset' | 'twilight' | 'shadow_king';
 
@@ -46,6 +62,20 @@ export interface CombatVfxManager {
   spawnWallSlamBurst: (x: number, z: number, isPillar?: boolean) => void;
   /** Lead Gameplay 10x Phase 1: Golden-crimson Zen Overdrive rising aura motes */
   emitZenOverdriveMotes: (origin: Vec3Like, dt: number) => void;
+  /** Lead Gameplay 10x Phase 2: Pooled lingering Lava Rise molten hazard zones */
+  updateHazardZones: (zones: ReadonlyArray<HazardZoneVisual>, elapsed: number) => void;
+  /** Lead Gameplay 10x Phase 2: Air Burn inward-pulling Skyfire Vortex funnel */
+  spawnVortexSwirl: (origin: Vec3Like, radius?: number) => void;
+  /** Lead Gameplay 10x Phase 2: Gold Shot piercing 22u golden rail-beam corridor */
+  spawnGoldBeamCorridor: (
+    originX: number,
+    originZ: number,
+    targetX: number,
+    targetZ: number,
+    length?: number
+  ) => void;
+  /** Lead Gameplay 10x Phase 2: Pooled Shadow King expanding crimson-obsidian shockwave rings */
+  updateBossRings: (rings: ReadonlyArray<BossRingVisual>, elapsed: number) => void;
   spawnDashAfterimage: (origin: Vec3Like, yaw: number, colorHex?: number) => void;
   /** Phase 1 & Interplay VFX */
   spawnPerfectParry: (origin: Vec3Like) => void;
@@ -1300,6 +1330,282 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
   orbGroundDisc.position.y = 0.045;
   spiritOrbGroup.add(orbGroundDisc);
   group.add(spiritOrbGroup);
+
+  // --- POOL 12: LINGERING LAVA RISE MOLTEN HAZARD ZONES (4 pooled slots, 0 PointLights) ---
+  const hazardCircleGeo = trackGeo(new THREE.CircleGeometry(1, 28));
+  const hazardPool: Array<{
+    root: THREE.Group;
+    disc: THREE.Mesh;
+    discMat: THREE.MeshBasicMaterial;
+    rim: THREE.Mesh;
+    rimMat: THREE.MeshBasicMaterial;
+  }> = [];
+  for (let i = 0; i < 4; i++) {
+    const root = new THREE.Group();
+    root.name = `lava_hazard_zone_${i}`;
+    root.visible = false;
+
+    const discMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        map: radialGlowTex,
+        color: 0xff4d00,
+        transparent: true,
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    const disc = new THREE.Mesh(hazardCircleGeo, discMat);
+    disc.rotation.x = -Math.PI / 2;
+    disc.position.y = 0.042;
+    root.add(disc);
+
+    const rimMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xffb833,
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    const rim = new THREE.Mesh(ringGeo, rimMat);
+    rim.rotation.x = -Math.PI / 2;
+    rim.position.y = 0.052;
+    root.add(rim);
+
+    group.add(root);
+    hazardPool.push({ root, disc, discMat, rim, rimMat });
+  }
+
+  // --- POOL 13: SHADOW KING EXPANDING CRIMSON-OBSIDIAN SHOCKWAVE RINGS (4 pooled slots) ---
+  const bossTorusOuterGeo = trackGeo(new THREE.TorusGeometry(1, 0.065, 6, 40));
+  bossTorusOuterGeo.rotateX(Math.PI / 2);
+  const bossTorusInnerGeo = trackGeo(new THREE.TorusGeometry(1, 0.038, 6, 36));
+  bossTorusInnerGeo.rotateX(Math.PI / 2);
+  const bossRingPool: Array<{
+    root: THREE.Group;
+    outer: THREE.Mesh;
+    outerMat: THREE.MeshBasicMaterial;
+    inner: THREE.Mesh;
+    innerMat: THREE.MeshBasicMaterial;
+    floorRing: THREE.Mesh;
+    floorMat: THREE.MeshBasicMaterial;
+  }> = [];
+  for (let i = 0; i < 4; i++) {
+    const root = new THREE.Group();
+    root.name = `boss_shockwave_ring_${i}`;
+    root.visible = false;
+
+    const outerMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xff143b,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    const outer = new THREE.Mesh(bossTorusOuterGeo, outerMat);
+    outer.position.y = 0.24;
+    root.add(outer);
+
+    const innerMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xaa22ff,
+        transparent: true,
+        opacity: 0.78,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    const inner = new THREE.Mesh(bossTorusInnerGeo, innerMat);
+    inner.position.y = 0.36;
+    root.add(inner);
+
+    const floorMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xff3b52,
+        transparent: true,
+        opacity: 0.6,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    const floorRing = new THREE.Mesh(ringGeo, floorMat);
+    floorRing.rotation.x = -Math.PI / 2;
+    floorRing.position.y = 0.06;
+    root.add(floorRing);
+
+    group.add(root);
+    bossRingPool.push({ root, outer, outerMat, inner, innerMat, floorRing, floorMat });
+  }
+
+  let lastHazardElapsed = 0;
+
+  function updateHazardZones(zones: ReadonlyArray<HazardZoneVisual>, elapsed: number): void {
+    const dtHz = Math.max(0.001, Math.min(0.05, Math.abs(elapsed - lastHazardElapsed) || 0.016));
+    lastHazardElapsed = elapsed;
+
+    for (let i = 0; i < hazardPool.length; i++) {
+      const slot = hazardPool[i];
+      if (i < zones.length && zones[i].remaining > 0) {
+        const z = zones[i];
+        slot.root.visible = true;
+        slot.root.position.set(z.x, 0, z.z);
+        const fade = Math.min(1, z.remaining / 0.65);
+        const pulse = 0.96 + Math.sin(elapsed * 7.5 + i * 1.4) * 0.05;
+        const r = Math.max(0.5, z.radius) * pulse;
+        slot.disc.scale.set(r, r, 1);
+        slot.rim.scale.set(r, r, 1);
+        slot.rim.rotation.z = elapsed * 1.2;
+        slot.discMat.opacity = (0.58 + Math.sin(elapsed * 6.0 + i) * 0.14) * fade;
+        slot.rimMat.opacity = 0.86 * fade;
+
+        // Bubbling molten magma embers rising from the lingering pool
+        if (nextRand() < 14 * dtHz) {
+          const a = nextRand() * Math.PI * 2;
+          const dist = nextRand() * z.radius * 0.88;
+          emitAdditive(
+            z.x + Math.cos(a) * dist,
+            0.12,
+            z.z + Math.sin(a) * dist,
+            (nextRand() - 0.5) * 0.9,
+            1.8 + nextRand() * 2.2,
+            (nextRand() - 0.5) * 0.9,
+            0.42 + nextRand() * 0.24,
+            0.62 + nextRand() * 0.38,
+            -4.5,
+            0.96,
+            nextRand() < 0.5 ? 0xff4d00 : 0xffd23f
+          );
+        }
+      } else {
+        slot.root.visible = false;
+      }
+    }
+  }
+
+  function spawnVortexSwirl(origin: Vec3Like, radius = 5.5): void {
+    const ox = origin.x;
+    const oz = origin.z;
+    const rOuter = Math.max(3.2, radius);
+    // Inward-contracting suction ring telegraphing Air Burn Skyfire Vortex pull
+    spawnBurstRing(origin, 0.22, 0xff5522, 0xffcc44, rOuter * 0.85, 0.65, 0.48);
+
+    // 18 inward-spiraling fiery wind streaks
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * Math.PI * 2 + (nextRand() - 0.5) * 0.2;
+      const dist = rOuter * (0.55 + nextRand() * 0.45);
+      const px = ox + Math.cos(a) * dist;
+      const pz = oz + Math.sin(a) * dist;
+      const pullSpd = 5.2 + nextRand() * 2.8;
+      const swirlSpd = 4.6 + nextRand() * 2.4;
+      emitAdditive(
+        px,
+        0.25 + nextRand() * 1.4,
+        pz,
+        -Math.cos(a) * pullSpd - Math.sin(a) * swirlSpd,
+        1.8 + nextRand() * 2.4,
+        -Math.sin(a) * pullSpd + Math.cos(a) * swirlSpd,
+        0.42 + nextRand() * 0.22,
+        0.78 + nextRand() * 0.45,
+        -0.8,
+        0.96,
+        i % 3 === 0 ? 0xffe066 : i % 2 === 0 ? 0xff451c : 0xff9433
+      );
+    }
+
+    // 8 dark inward-pulled charcoal/ash wisps
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const dist = rOuter * 0.72;
+      emitAlpha(
+        ox + Math.cos(a) * dist,
+        0.2 + nextRand() * 0.8,
+        oz + Math.sin(a) * dist,
+        -Math.cos(a) * 3.8 - Math.sin(a) * 3.2,
+        1.2 + nextRand() * 1.4,
+        -Math.sin(a) * 3.8 + Math.cos(a) * 3.2,
+        0.48 + nextRand() * 0.2,
+        0.75 + nextRand() * 0.4,
+        -0.4,
+        0.94,
+        0x241614
+      );
+    }
+  }
+
+  function spawnGoldBeamCorridor(
+    originX: number,
+    originZ: number,
+    targetX: number,
+    targetZ: number,
+    length = 22
+  ): void {
+    const dx = targetX - originX;
+    const dz = targetZ - originZ;
+    const rawLen = Math.sqrt(dx * dx + dz * dz);
+    const nx = rawLen > 0.001 ? dx / rawLen : 0;
+    const nz = rawLen > 0.001 ? dz / rawLen : 1;
+    const beamLen = Math.max(4, length);
+    const endX = originX + nx * beamLen;
+    const endZ = originZ + nz * beamLen;
+
+    spawnGoldShot({ x: originX, y: 1.22, z: originZ }, { x: endX, y: 1.22, z: endZ });
+
+    // Staggered scorch decals & golden sparks along the full piercing corridor
+    for (let k = 1; k <= 3; k++) {
+      const f = k / 4;
+      const cx = originX + nx * beamLen * f;
+      const cz = originZ + nz * beamLen * f;
+      spawnGroundDecal({ x: cx, z: cz }, 'scorch', 1.35);
+      for (let s = 0; s < 4; s++) {
+        emitAdditive(
+          cx + (nextRand() - 0.5) * 1.2,
+          0.35 + nextRand() * 1.1,
+          cz + (nextRand() - 0.5) * 1.2,
+          nx * 4.5 + (nextRand() - 0.5) * 4.0,
+          2.2 + nextRand() * 3.2,
+          nz * 4.5 + (nextRand() - 0.5) * 4.0,
+          0.32 + nextRand() * 0.2,
+          0.85 + nextRand() * 0.5,
+          -6,
+          0.95,
+          s % 2 === 0 ? 0xffffff : 0xffd700
+        );
+      }
+    }
+  }
+
+  function updateBossRings(rings: ReadonlyArray<BossRingVisual>, elapsed: number): void {
+    for (let i = 0; i < bossRingPool.length; i++) {
+      const slot = bossRingPool[i];
+      if (i < rings.length && rings[i].currentRadius > 0.05) {
+        const r = rings[i];
+        slot.root.visible = true;
+        slot.root.position.set(r.x, 0, r.z);
+        const rad = Math.max(0.1, r.currentRadius);
+        const prog = Math.min(1, rad / Math.max(1, r.maxRadius));
+        const fade = prog > 0.8 ? (1 - prog) / 0.2 : 1;
+        const pulse = 1 + Math.sin(elapsed * 18 + i) * 0.06;
+
+        slot.outer.scale.set(rad, pulse, rad);
+        slot.outer.rotation.y = elapsed * 2.2;
+        slot.inner.scale.set(rad * 0.94, pulse, rad * 0.94);
+        slot.inner.rotation.y = -elapsed * 3.0;
+        slot.floorRing.scale.set(rad, rad, 1);
+
+        slot.outerMat.opacity = 0.92 * fade;
+        slot.innerMat.opacity = 0.78 * fade;
+        slot.floorMat.opacity = 0.58 * fade;
+      } else {
+        slot.root.visible = false;
+      }
+    }
+  }
 
   let lastOrbElapsed = 0;
 
@@ -2956,6 +3262,8 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     for (const s of dashPool) { s.active = false; s.root.visible = false; }
     for (const s of koPool) { s.active = false; s.root.visible = false; }
     for (const s of burstPool) { s.active = false; s.root.visible = false; }
+    for (const h of hazardPool) { h.root.visible = false; }
+    for (const b of bossRingPool) { b.root.visible = false; }
     spiritOrbGroup.visible = false;
   }
 
@@ -2988,6 +3296,10 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     emitSpiritSurgeMotes,
     spawnWallSlamBurst,
     emitZenOverdriveMotes,
+    updateHazardZones,
+    spawnVortexSwirl,
+    spawnGoldBeamCorridor,
+    updateBossRings,
     spawnDashAfterimage,
     spawnPerfectParry,
     spawnGuardBlock,
