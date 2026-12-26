@@ -14,6 +14,10 @@ export interface SoundEngine {
   setMuted(muted: boolean): void;
   /** Returns whether audio output is currently muted. */
   isMuted(): boolean;
+  /** Sets master SFX volume in [0, 1] (default 0.85). */
+  setVolume(volume: number): void;
+  /** Returns current master SFX volume in [0, 1]. */
+  getVolume(): number;
   /** Dramatic taiko drum roll + cast-bronze gong & brass hit for "Blood and Guts, Go!". */
   playBattleStart(): void;
   /** Crisp 3-2-1-GO! countdown cue (3/2/1 = rising taiko+hyoshigi tick, 0 = climactic GO!). */
@@ -324,6 +328,7 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
   let whiteNoise: AudioBuffer | null = null;
   let rumbleNoise: AudioBuffer | null = null;
   let muted = false;
+  let volume = 0.85;
   let listenersAttached = false;
   let hasUserGesture = !autoAttachUnlockListeners;
   let disposed = false;
@@ -376,7 +381,7 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
           return null;
         }
         masterGain = ctx.createGain();
-        setParamValue(masterGain.gain, muted ? 0 : MASTER_VOLUME, ctx.currentTime);
+        setParamValue(masterGain.gain, muted ? 0 : MASTER_VOLUME * volume, ctx.currentTime);
 
         if (typeof ctx.createDynamicsCompressor === 'function') {
           compressor = ctx.createDynamicsCompressor();
@@ -488,7 +493,7 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     const wasMuted = muted;
     muted = Boolean(nextMuted);
     if (ctx && masterGain) {
-      const target = muted ? 0 : MASTER_VOLUME;
+      const target = muted ? 0 : MASTER_VOLUME * volume;
       if (typeof masterGain.gain.setTargetAtTime === 'function') {
         masterGain.gain.setTargetAtTime(target, ctx.currentTime, 0.01);
       } else {
@@ -502,6 +507,20 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
   };
 
   const isMuted = (): boolean => muted;
+
+  const setVolume = (nextVolume: number): void => {
+    volume = Number.isFinite(nextVolume) ? Math.max(0, Math.min(1, nextVolume)) : 0.85;
+    if (ctx && masterGain && !muted) {
+      const target = MASTER_VOLUME * volume;
+      if (typeof masterGain.gain.setTargetAtTime === 'function') {
+        masterGain.gain.setTargetAtTime(target, ctx.currentTime, 0.02);
+      } else {
+        setParamValue(masterGain.gain, target, ctx.currentTime);
+      }
+    }
+  };
+
+  const getVolume = (): number => volume;
 
   const playTaikoHit = (
     audioCtx: AudioContext,
@@ -2322,6 +2341,8 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     unlock,
     setMuted,
     isMuted,
+    setVolume,
+    getVolume,
     playBattleStart,
     playCountdownTick,
     playWeaponAttack,

@@ -185,6 +185,8 @@ describe('soundEngine', () => {
     expect(typeof soundEngine.unlock).toBe('function');
     expect(typeof soundEngine.setMuted).toBe('function');
     expect(typeof soundEngine.isMuted).toBe('function');
+    expect(typeof soundEngine.setVolume).toBe('function');
+    expect(typeof soundEngine.getVolume).toBe('function');
     expect(typeof soundEngine.playBattleStart).toBe('function');
     expect(typeof soundEngine.playCountdownTick).toBe('function');
     expect(typeof soundEngine.playWeaponAttack).toBe('function');
@@ -250,6 +252,14 @@ describe('soundEngine', () => {
     engine.setMuted(false);
     expect(engine.isMuted()).toBe(false);
     expect(mockCtx._nodes.oscillators.length).toBeGreaterThan(oscCountBefore);
+
+    // Volume clamping [0, 1]
+    engine.setVolume(1.4);
+    expect(engine.getVolume()).toBe(1);
+    engine.setVolume(-0.3);
+    expect(engine.getVolume()).toBe(0);
+    engine.setVolume(0.7);
+    expect(engine.getVolume()).toBe(0.7);
 
     engine.dispose();
   });

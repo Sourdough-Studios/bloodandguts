@@ -106,9 +106,17 @@ interface PersistedSave {
   selectedMode: CombatMode;
   allyAcer: boolean;
   muted: boolean;
+  musicVolume?: number;
+  sfxVolume?: number;
+  hapticsEnabled?: boolean;
   viewMode?: ViewMode;
   reducedMotion?: boolean;
   highContrast?: boolean;
+}
+
+function clampUnit(v: number, fallback: number): number {
+  if (!Number.isFinite(v)) return fallback;
+  return Math.min(1, Math.max(0, v));
 }
 
 function loadPersistedSave(): PersistedSave | null {
@@ -145,6 +153,10 @@ function loadPersistedSave(): PersistedSave | null {
       selectedMode,
       allyAcer: Boolean(parsed.allyAcer),
       muted: Boolean(parsed.muted),
+      musicVolume:
+        typeof parsed.musicVolume === 'number' ? clampUnit(parsed.musicVolume, 0.55) : 0.55,
+      sfxVolume: typeof parsed.sfxVolume === 'number' ? clampUnit(parsed.sfxVolume, 0.85) : 0.85,
+      hapticsEnabled: typeof parsed.hapticsEnabled === 'boolean' ? parsed.hapticsEnabled : true,
       viewMode,
       reducedMotion: Boolean(parsed.reducedMotion),
       highContrast: Boolean(parsed.highContrast),
@@ -250,6 +262,9 @@ export interface GameState {
   allyAcer: boolean;
   viewMode: ViewMode;
   muted: boolean;
+  musicVolume: number;
+  sfxVolume: number;
+  hapticsEnabled: boolean;
   paused: boolean;
   reducedMotion: boolean;
   highContrast: boolean;
@@ -277,6 +292,10 @@ export interface GameState {
   toggleStats: () => void;
   toggleMute: () => void;
   setMuted: (muted: boolean) => void;
+  setMusicVolume: (volume: number) => void;
+  setSfxVolume: (volume: number) => void;
+  setHapticsEnabled: (enabled: boolean) => void;
+  toggleHaptics: () => void;
   setPaused: (paused: boolean) => void;
   togglePaused: () => void;
   toggleReducedMotion: () => void;
@@ -325,6 +344,9 @@ const initialProfileId: ProfileId = initialPersisted?.activeProfileId ?? 'normal
 const initialMode: CombatMode = initialPersisted?.selectedMode ?? '1v1';
 const initialAllyAcer = initialPersisted?.allyAcer ?? false;
 const initialMuted = initialPersisted?.muted ?? false;
+const initialMusicVolume = initialPersisted?.musicVolume ?? 0.55;
+const initialSfxVolume = initialPersisted?.sfxVolume ?? 0.85;
+const initialHapticsEnabled = initialPersisted?.hapticsEnabled ?? true;
 const initialViewMode: ViewMode = initialPersisted?.viewMode ?? '3d';
 const initialReducedMotion = initialPersisted?.reducedMotion ?? false;
 const initialHighContrast = initialPersisted?.highContrast ?? false;
@@ -338,6 +360,9 @@ function persistFromState(s: GameState): void {
     selectedMode: s.selectedMode,
     allyAcer: s.allyAcer,
     muted: s.muted,
+    musicVolume: s.musicVolume,
+    sfxVolume: s.sfxVolume,
+    hapticsEnabled: s.hapticsEnabled,
     viewMode: s.viewMode,
     reducedMotion: s.reducedMotion,
     highContrast: s.highContrast,
@@ -352,6 +377,9 @@ export const useGameStore = create<GameState>((set, get) => ({
   allyAcer: initialAllyAcer,
   viewMode: initialViewMode,
   muted: initialMuted,
+  musicVolume: initialMusicVolume,
+  sfxVolume: initialSfxVolume,
+  hapticsEnabled: initialHapticsEnabled,
   paused: false,
   reducedMotion: initialReducedMotion,
   highContrast: initialHighContrast,
@@ -384,6 +412,22 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
   setMuted: (muted) => {
     set({ muted });
+    persistFromState(get());
+  },
+  setMusicVolume: (volume) => {
+    set({ musicVolume: clampUnit(volume, 0.55) });
+    persistFromState(get());
+  },
+  setSfxVolume: (volume) => {
+    set({ sfxVolume: clampUnit(volume, 0.85) });
+    persistFromState(get());
+  },
+  setHapticsEnabled: (enabled) => {
+    set({ hapticsEnabled: enabled });
+    persistFromState(get());
+  },
+  toggleHaptics: () => {
+    set((s) => ({ hapticsEnabled: !s.hapticsEnabled }));
     persistFromState(get());
   },
   setPaused: (paused) => set({ paused }),

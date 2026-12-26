@@ -822,5 +822,19 @@ describe('Game Store Shop & Profile Integrity', () => {
     expect(useGameStore.getState().viewMode).toBe('2d');
     useGameStore.getState().cycleViewMode();
     expect(useGameStore.getState().viewMode).toBe('3d');
+
+    // Audio & haptics settings defaults & clamping
+    expect(useGameStore.getState().musicVolume).toBe(0.55);
+    expect(useGameStore.getState().sfxVolume).toBe(0.85);
+    expect(useGameStore.getState().hapticsEnabled).toBe(true);
+    useGameStore.getState().setMusicVolume(1.5);
+    expect(useGameStore.getState().musicVolume).toBe(1);
+    useGameStore.getState().setSfxVolume(-0.2);
+    expect(useGameStore.getState().sfxVolume).toBe(0);
+    useGameStore.getState().setHapticsEnabled(false);
+    expect(useGameStore.getState().hapticsEnabled).toBe(false);
+    useGameStore.getState().setMusicVolume(0.55);
+    useGameStore.getState().setSfxVolume(0.85);
+    useGameStore.getState().setHapticsEnabled(true);
   });
 });

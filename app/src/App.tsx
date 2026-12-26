@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { hapticsEngine } from './audio/hapticsEngine';
+import { musicEngine } from './audio/musicEngine';
 import { soundEngine } from './audio/soundEngine';
 import { ArmoryShopModal } from './components/ArmoryShopModal';
 import { BattleHud, type InterplayCallout } from './components/BattleHud';
@@ -16,6 +18,12 @@ import { SceneViewport, type HudActionQueue } from './three/SceneViewport';
 export default function App() {
   const phase = useGameStore((s) => s.phase);
   const paused = useGameStore((s) => s.paused);
+  const muted = useGameStore((s) => s.muted);
+  const musicVolume = useGameStore((s) => s.musicVolume);
+  const sfxVolume = useGameStore((s) => s.sfxVolume);
+  const hapticsEnabled = useGameStore((s) => s.hapticsEnabled);
+  const reducedMotion = useGameStore((s) => s.reducedMotion);
+  const matchHud = useGameStore((s) => s.matchHud);
   const startBattle = useGameStore((s) => s.startBattle);
   const openArmory = useGameStore((s) => s.openArmory);
   const closeArmory = useGameStore((s) => s.closeArmory);
@@ -66,14 +74,84 @@ export default function App() {
     };
   }, []);
 
+  // Sync persisted audio & haptics settings to engines
+  useEffect(() => {
+    soundEngine.setMuted(muted);
+    musicEngine.setMuted(muted);
+  }, [muted]);
+
+  useEffect(() => {
+    musicEngine.setVolume(musicVolume);
+  }, [musicVolume]);
+
+  useEffect(() => {
+    soundEngine.setVolume(sfxVolume);
+  }, [sfxVolume]);
+
+  useEffect(() => {
+    hapticsEngine.setEnabled(hapticsEnabled && !reducedMotion);
+  }, [hapticsEnabled, reducedMotion]);
+
+  // Unlock adaptive music + SFX on first user interaction anywhere
+  useEffect(() => {
+    const unlockAll = () => {
+      soundEngine.unlock();
+      musicEngine.unlock();
+    };
+    window.addEventListener('pointerdown', unlockAll, { once: true, passive: true });
+    window.addEventListener('keydown', unlockAll, { once: true, passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockAll);
+      window.removeEventListener('keydown', unlockAll);
+    };
+  }, []);
+
+  // Drive Adaptive Samurai Soundtrack context across Title, Battle, Shadow King Boss, Flow & Last Hit
+  const hudMode = matchHud?.mode;
+  const hudOutcome = matchHud?.outcome ?? null;
+  const hudFlow = matchHud?.player?.flowCount ?? 0;
+  const hudLastHit = Boolean(matchHud?.lastHitTension);
+  const hudBossPhase = matchHud?.enemies.find((e) => e.isBoss)?.bossPhase ?? 1;
+
+  useEffect(() => {
+    if (phase !== 'battle') {
+      musicEngine.setContext({ state: 'title' });
+      return;
+    }
+    if (hudOutcome === 'victory') {
+      musicEngine.setContext({ state: 'victory' });
+      return;
+    }
+    if (hudOutcome === 'defeat') {
+      musicEngine.setContext({ state: 'defeat' });
+      return;
+    }
+    if (hudMode === 'shadow_king') {
+      musicEngine.setContext({
+        state: 'boss',
+        flowCount: hudFlow,
+        lastHitTension: hudLastHit,
+        bossPhase: hudBossPhase,
+      });
+      return;
+    }
+    musicEngine.setContext({
+      state: 'battle',
+      flowCount: hudFlow,
+      lastHitTension: hudLastHit,
+    });
+  }, [phase, hudMode, hudOutcome, hudFlow, hudLastHit, hudBossPhase]);
+
   const handleEnterBattle = useCallback(() => {
     soundEngine.unlock();
+    musicEngine.unlock();
     soundEngine.playUiClick();
     startBattle();
   }, [startBattle]);
 
   const handleOpenArmory = useCallback(() => {
     soundEngine.unlock();
+    musicEngine.unlock();
     soundEngine.playUiClick();
     openArmory();
   }, [openArmory]);

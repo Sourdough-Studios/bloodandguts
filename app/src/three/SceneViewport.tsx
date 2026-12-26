@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { hapticsEngine } from '../audio/hapticsEngine';
+import { musicEngine } from '../audio/musicEngine';
 import { soundEngine } from '../audio/soundEngine';
 import type { InterplayCallout } from '../components/BattleHud';
 import type { TouchInputState } from '../components/TouchControls';
@@ -137,14 +138,16 @@ export function SceneViewport({
 
   const muted = useGameStore((s) => s.muted);
   const reducedMotion = useGameStore((s) => s.reducedMotion);
+  const hapticsEnabled = useGameStore((s) => s.hapticsEnabled);
 
   useEffect(() => {
     soundEngine.setMuted(muted);
+    musicEngine.setMuted(muted);
   }, [muted]);
 
   useEffect(() => {
-    hapticsEngine.setEnabled(!reducedMotion);
-  }, [reducedMotion]);
+    hapticsEngine.setEnabled(hapticsEnabled && !reducedMotion);
+  }, [hapticsEnabled, reducedMotion]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -442,7 +445,9 @@ export function SceneViewport({
 
       if (code === 'KeyM' && !e.repeat) {
         store.toggleMute();
-        soundEngine.setMuted(useGameStore.getState().muted);
+        const nextMuted = useGameStore.getState().muted;
+        soundEngine.setMuted(nextMuted);
+        musicEngine.setMuted(nextMuted);
         return;
       }
 

@@ -9,10 +9,12 @@ import {
   Gamepad2,
   Grid3X3,
   LogOut,
+  Music,
   Pause,
   Play,
   Shield,
   Skull,
+  Vibrate,
   Volume2,
   VolumeX,
   Wind,
@@ -187,6 +189,15 @@ export const BattleHud: React.FC<BattleHudProps> = ({
   const reducedMotion = useGameStore((s) => s.reducedMotion);
   const highContrast = useGameStore((s) => s.highContrast);
   const tournament = useGameStore((s) => s.tournament);
+  const musicVolume = useGameStore(
+    (s) => (s as typeof s & { musicVolume?: number }).musicVolume ?? 0.55,
+  );
+  const sfxVolume = useGameStore(
+    (s) => (s as typeof s & { sfxVolume?: number }).sfxVolume ?? 0.85,
+  );
+  const hapticsEnabled = useGameStore(
+    (s) => (s as typeof s & { hapticsEnabled?: boolean }).hapticsEnabled ?? true,
+  );
 
   const cycleViewMode = useGameStore((s) => s.cycleViewMode);
   const toggleMute = useGameStore((s) => s.toggleMute);
@@ -195,6 +206,15 @@ export const BattleHud: React.FC<BattleHudProps> = ({
   const setPaused = useGameStore((s) => s.setPaused);
   const toggleReducedMotion = useGameStore((s) => s.toggleReducedMotion);
   const toggleHighContrast = useGameStore((s) => s.toggleHighContrast);
+  const setMusicVolume = useGameStore(
+    (s) => (s as typeof s & { setMusicVolume?: (v: number) => void }).setMusicVolume,
+  );
+  const setSfxVolume = useGameStore(
+    (s) => (s as typeof s & { setSfxVolume?: (v: number) => void }).setSfxVolume,
+  );
+  const setHapticsEnabled = useGameStore(
+    (s) => (s as typeof s & { setHapticsEnabled?: (enabled: boolean) => void }).setHapticsEnabled,
+  );
   const returnToTitle = useGameStore((s) => s.returnToTitle);
 
   const [isCoarsePointer, setIsCoarsePointer] = useState(false);
@@ -879,6 +899,71 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                 <Play className="h-4 w-4" />
                 Resume Battle
               </button>
+
+              {/* Audio & Haptics Controls (Music Volume, SFX Volume, Haptics On/Off) */}
+              <div className="rounded-xl border border-white/12 bg-[#161013] p-3">
+                <div className="mb-2 text-[10px] font-black uppercase tracking-[0.16em] text-amber-300">
+                  Audio &amp; Haptics
+                </div>
+
+                <label className="flex min-h-[44px] flex-col justify-center gap-1">
+                  <div className="flex items-center justify-between text-[11px] font-extrabold uppercase text-[#f5efe6]">
+                    <span className="flex items-center gap-1.5">
+                      <Music className="h-3.5 w-3.5 text-amber-400" />
+                      Music Volume
+                    </span>
+                    <span className="text-amber-300">{Math.round(musicVolume * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={Math.round(musicVolume * 100)}
+                    onChange={(e) => setMusicVolume?.(Number(e.target.value) / 100)}
+                    aria-label="Music Volume"
+                    className="h-2 w-full cursor-pointer accent-amber-400"
+                  />
+                </label>
+
+                <label className="mt-1 flex min-h-[44px] flex-col justify-center gap-1">
+                  <div className="flex items-center justify-between text-[11px] font-extrabold uppercase text-[#f5efe6]">
+                    <span className="flex items-center gap-1.5">
+                      <Volume2 className="h-3.5 w-3.5 text-amber-400" />
+                      SFX Volume
+                    </span>
+                    <span className="text-amber-300">{Math.round(sfxVolume * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={Math.round(sfxVolume * 100)}
+                    onChange={(e) => setSfxVolume?.(Number(e.target.value) / 100)}
+                    aria-label="SFX Volume"
+                    className="h-2 w-full cursor-pointer accent-amber-400"
+                  />
+                </label>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!muted) soundEngine.playUiClick();
+                    setHapticsEnabled?.(!hapticsEnabled);
+                  }}
+                  aria-pressed={hapticsEnabled}
+                  className={`mt-1.5 flex min-h-[44px] w-full cursor-pointer items-center justify-between rounded-xl border border-white/15 bg-[#1d1519] px-3 text-xs font-extrabold uppercase text-[#f5efe6] hover:border-amber-400/50 ${FOCUS_RING}`}
+                >
+                  <span className="flex items-center gap-2">
+                    <Vibrate className="h-4 w-4 text-amber-400" />
+                    Tactile Haptics
+                  </span>
+                  <span className={hapticsEnabled ? 'text-emerald-300' : 'text-[#a89f96]'}>
+                    {hapticsEnabled ? 'ON' : 'OFF'}
+                  </span>
+                </button>
+              </div>
 
               <button
                 type="button"
