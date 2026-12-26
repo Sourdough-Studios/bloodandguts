@@ -221,6 +221,8 @@ export interface FighterState {
   heavyPending: boolean;
   poiseCharges: number;
   swingActiveTimer: number;
+  clashStandoffTimer: number;
+  whiffRecoveryTimer: number;
   flowCount: number;
   flowTimer: number;
   maxFlow: number;
@@ -435,6 +437,12 @@ export type CombatEvent =
       z: number;
     }
   | {
+      type: 'last_hit_tension';
+      fighterId: string;
+      x: number;
+      z: number;
+    }
+  | {
       type: 'attack';
       attackerId: string;
       weaponId: WeaponId;
@@ -554,6 +562,7 @@ export interface MatchState {
   introCountdown: 3 | 2 | 1 | 0;
   hitstopTimer: number;
   hitstopActive: boolean;
+  lastHitTension: boolean;
   koSlowMoTimer: number;
   pendingOutcome: 'victory' | 'defeat' | null;
   elapsedTime: number;

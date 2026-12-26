@@ -420,8 +420,10 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
   const explosionSphereGeo = trackGeo(new THREE.SphereGeometry(1, 16, 12));
   const koPillarCoreGeo = trackGeo(new THREE.CylinderGeometry(0.38, 0.72, 11, 14, 1, true));
   const koPillarAuraGeo = trackGeo(new THREE.CylinderGeometry(0.9, 1.5, 10, 14, 1, true));
-  const dashBodyGeo = trackGeo(new THREE.CylinderGeometry(0.28, 0.36, 1.45, 8));
-  const dashHeadGeo = trackGeo(new THREE.SphereGeometry(0.22, 8, 6));
+  const windConeOuterGeo = trackGeo(new THREE.ConeGeometry(0.62, 2.35, 12, 1, true));
+  windConeOuterGeo.rotateX(Math.PI / 2);
+  const windConeCoreGeo = trackGeo(new THREE.ConeGeometry(0.26, 2.8, 8, 1, true));
+  windConeCoreGeo.rotateX(Math.PI / 2);
   const flashSphereGeo = trackGeo(new THREE.SphereGeometry(0.55, 10, 8));
   const crossStarGeo = trackGeo(createCrossStarGeometry());
 
@@ -922,25 +924,33 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     });
   }
 
-  // --- POOL 7: DASH AFTERIMAGES ---
+  // --- POOL 7: TAPERED WIND-CONE DASH SHEATH + SPEED-STREAK CORE ---
   const dashPool: DashSlot[] = [];
   for (let i = 0; i < 6; i++) {
     const root = new THREE.Group();
     root.visible = false;
     const mat = trackMat(
       new THREE.MeshBasicMaterial({
-        color: 0x5effa8, transparent: true, opacity: 0.55,
-        blending: THREE.AdditiveBlending, depthWrite: false,
+        color: 0x5effa8, transparent: true, opacity: 0.62,
+        side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
       })
     );
-    const body = new THREE.Mesh(dashBodyGeo, mat);
-    body.position.y = 0.9;
-    root.add(body);
-    const head = new THREE.Mesh(dashHeadGeo, mat);
-    head.position.y = 1.78;
-    root.add(head);
+    const outerCone = new THREE.Mesh(windConeOuterGeo, mat);
+    outerCone.position.set(0, 1.0, -0.35);
+    root.add(outerCone);
+
+    const coreMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xffffff, transparent: true, opacity: 0.72,
+        side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
+      })
+    );
+    const innerCone = new THREE.Mesh(windConeCoreGeo, coreMat);
+    innerCone.position.set(0, 1.0, -0.55);
+    root.add(innerCone);
+
     group.add(root);
-    dashPool.push({ active: false, age: 0, duration: 0.28, root, mat });
+    dashPool.push({ active: false, age: 0, duration: 0.26, root, mat });
   }
 
   // --- POOL 8: KO SHOCKWAVES ---
@@ -1822,15 +1832,15 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
       s.ringMat.opacity = (1 - p) * 0.95;
     }
 
-    // Dash Afterimages
+    // Tapered Wind-Cone Dash
     for (let i = 0; i < dashPool.length; i++) {
       const s = dashPool[i];
       if (!s.active) continue;
       s.age += safeDt;
       const p = s.age / s.duration;
       if (p >= 1) { s.active = false; s.root.visible = false; continue; }
-      s.mat.opacity = (1 - p) * 0.58;
-      s.root.scale.set(1 + p * 0.15, 1, 1 + p * 0.15);
+      s.mat.opacity = (1 - p) * 0.64;
+      s.root.scale.set(1 - p * 0.25, 1 - p * 0.25, 1 + p * 0.75);
     }
 
     // KO Shockwaves

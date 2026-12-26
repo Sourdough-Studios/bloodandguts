@@ -48,6 +48,8 @@ export const MAX_GUARD_STAMINA = 3;
 export const GUARD_STAMINA_RECHARGE = 0.85;
 export const FLOW_DECAY_SECONDS = 5.5;
 export const SWING_CLASH_WINDOW = 0.18;
+export const CLASH_STANDOFF_SECONDS = 0.35;
+export const WHIFF_RECOVERY_SECONDS = 0.35;
 export const BASE_MOVE_SPEED = 7.6;
 export const DASH_SPEED = 22;
 export const DASH_DURATION = 0.22;
@@ -232,6 +234,8 @@ function createFighter(params: {
     heavyPending: false,
     poiseCharges: 0,
     swingActiveTimer: 0,
+    clashStandoffTimer: 0,
+    whiffRecoveryTimer: 0,
     flowCount: 0,
     flowTimer: 0,
     maxFlow: 0,
@@ -577,6 +581,7 @@ export function createMatch(options: CreateMatchOptions): MatchState {
     introCountdown: 3,
     hitstopTimer: 0,
     hitstopActive: false,
+    lastHitTension: false,
     koSlowMoTimer: 0,
     pendingOutcome: null,
     elapsedTime: 0,
@@ -1253,6 +1258,18 @@ function executeAttack(
       attacker.comboStep === 0 ? 'combo_1' : attacker.comboStep === 1 ? 'combo_2' : 'combo_3';
   }
 
+  // Clash Standoff Micro-Advantage: first fighter to tap Attack during 0.35s standoff wins +1.6u lunge + faster strike!
+  let clashAdvantage = false;
+  if (attacker.clashStandoffTimer > 0) {
+    clashAdvantage = true;
+    attacker.clashStandoffTimer = 0;
+    for (const other of fighters) {
+      if (other.id !== attacker.id && other.clashStandoffTimer > 0) {
+        other.clashStandoffTimer = 0;
+      }
+    }
+  }
+
   attacker.guardActive = false;
   const comboCdScale =
     attackKind === 'combo_2'
@@ -1263,7 +1280,12 @@ function executeAttack(
           ? 1.25
           : 1.0;
   attacker.attackCooldown =
-    weapon.cooldown * tierScale * allyTempoScale * bossRageScale * comboCdScale;
+    weapon.cooldown *
+    tierScale *
+    allyTempoScale *
+    bossRageScale *
+    comboCdScale *
+    (clashAdvantage ? 0.78 : 1.0);
 
   const animAction: FighterState['action'] =
     attackKind === 'parry_riposte'
@@ -1287,7 +1309,8 @@ function executeAttack(
   // Micro forward-lunge on melee swings (massive +2.4u Iaijutsu lunge on Dash-Strike, extra lunge on Heavy/Finisher)
   const baseLunge = getMeleeLunge(attacker.weaponId);
   const lunge =
-    attackKind === 'dash_strike'
+    (clashAdvantage ? 1.6 : 0) +
+    (attackKind === 'dash_strike'
       ? attacker.weaponId === 'dagger'
         ? 0.4
         : 2.4
@@ -1297,7 +1320,7 @@ function executeAttack(
           ? Math.max(0.95, baseLunge + 0.5)
           : attackKind === 'combo_3'
             ? Math.max(0.85, baseLunge * 1.35)
-            : baseLunge;
+            : baseLunge);
   if (lunge > 0) {
     const nextPos = clampToArena(
       attacker.x + Math.sin(attacker.facingAngle) * lunge,
@@ -1352,6 +1375,7 @@ function executeAttack(
       arcRad = baseArc * 1.35;
     }
     const halfArc = arcRad * 0.5;
+    let meleeConnected = false;
     for (const target of fighters) {
       if (!target.alive || target.id === attacker.id || target.teamId === attacker.teamId) continue;
       const dx = target.x - attacker.x;
@@ -1365,7 +1389,9 @@ function executeAttack(
         if (diff > halfArc) continue;
       }
 
-      // Simultaneous Weapon Clash! Two melee swings colliding in range bounce both samurai back in sparks!
+      meleeConnected = true;
+
+      // Simultaneous Weapon Clash! Two melee swings colliding in range bounce both samurai back + start 0.35s Clash Standoff!
       if (
         !isHeavyStrike &&
         attackKind !== 'parry_riposte' &&
@@ -1374,6 +1400,10 @@ function executeAttack(
       ) {
         target.swingActiveTimer = 0;
         attacker.swingActiveTimer = 0;
+        attacker.clashStandoffTimer = CLASH_STANDOFF_SECONDS;
+        target.clashStandoffTimer = CLASH_STANDOFF_SECONDS;
+        attacker.attackCooldown = 0;
+        target.attackCooldown = 0.12;
         const clashDist = Math.max(0.001, dist);
         const nx = dx / clashDist;
         const nz = dz / clashDist;
@@ -1417,6 +1447,12 @@ function executeAttack(
         attackKind === 'parry_riposte',
         attackKind,
       );
+    }
+
+    // Readable AI whiff-punish tell: missed Heavy strike opens a 0.35s recovery window!
+    if (!attacker.isPlayer && isHeavyStrike && !meleeConnected && weapon.archetype === 'melee') {
+      attacker.whiffRecoveryTimer = WHIFF_RECOVERY_SECONDS;
+      setFighterAction(attacker, 'staggered', WHIFF_RECOVERY_SECONDS);
     }
   }
 
@@ -1667,8 +1703,13 @@ function updateAiFighter(
 ): void {
   if (!ai.alive) return;
 
-  // Respect staggered / guard_broken / heavy_windup recovery windows so parries & guard-breaks feel rewarding!
-  if (ai.action === 'staggered' || ai.action === 'guard_broken' || ai.heavyPending) {
+  // Respect staggered / guard_broken / heavy_windup / whiff-recovery windows so parries, guard-breaks & whiff-punishes shine!
+  if (
+    ai.action === 'staggered' ||
+    ai.action === 'guard_broken' ||
+    ai.heavyPending ||
+    ai.whiffRecoveryTimer > 0
+  ) {
     ai.guardActive = false;
     ai.vx = 0;
     ai.vz = 0;
@@ -1734,30 +1775,56 @@ function updateAiFighter(
 
   const weapon = WEAPONS[ai.weaponId];
   const speed = (BASE_MOVE_SPEED * 0.84) + TIERS[ai.armorTier].speedBonus;
+  // Readable weapon-aware AI spacing archetypes:
+  // Dagger circles/flanks close, Spear holds outer tipper sweetspot, Axe advances steadily, Ranged kites cleanly
   const preferredDist =
-    weapon.archetype === 'melee'
-      ? Math.max(1.7, weapon.range * 0.78)
-      : Math.min(12, weapon.range * 0.58);
+    ai.weaponId === 'spear'
+      ? weapon.range * 0.84
+      : ai.weaponId === 'dagger'
+        ? Math.max(1.55, weapon.range * 0.7)
+        : weapon.archetype === 'melee'
+          ? Math.max(1.7, weapon.range * 0.78)
+          : Math.min(12, weapon.range * 0.58);
 
-  // Move toward preferred range with slight orbit strafing & neutral feinting
   const dirX = dx / dist;
   const dirZ = dz / dist;
   const strafeSign = ai.id.charCodeAt(ai.id.length - 1) % 2 === 0 ? 1 : -1;
   const strafeX = -dirZ * strafeSign;
   const strafeZ = dirX * strafeSign;
 
+  // Shadow King Phase 2 fake-out dash right before Heavy Trident strikes!
+  if (ai.isBoss && ai.bossPhase === 2 && ai.dashCooldown <= 0 && dist > 3.2 && dist < 8.0 && rng() < 0.45 * dt) {
+    const dashDirX = (dirX * 0.55 + strafeX * 0.83);
+    const dashDirZ = (dirZ * 0.55 + strafeZ * 0.83);
+    const dMag = Math.hypot(dashDirX, dashDirZ) || 1;
+    ai.facingAngle = Math.atan2(dashDirX, dashDirZ);
+    ai.vx = (dashDirX / dMag) * DASH_SPEED * 0.85;
+    ai.vz = (dashDirZ / dMag) * DASH_SPEED * 0.85;
+    setFighterAction(ai, 'dash', DASH_DURATION * 0.9);
+    ai.dashCooldown = 3.2;
+    events.push({
+      type: 'dash',
+      fighterId: ai.id,
+      x: ai.x,
+      z: ai.z,
+      angle: ai.facingAngle,
+    });
+    return;
+  }
+
   let moveX = 0;
   let moveZ = 0;
 
+  const daggerOrbit = ai.weaponId === 'dagger' ? 0.82 : 0.48;
   if (dist > preferredDist + 0.8) {
-    moveX = dirX * 0.9 + strafeX * 0.25;
-    moveZ = dirZ * 0.9 + strafeZ * 0.25;
-  } else if (dist < preferredDist - 1.5 && weapon.archetype !== 'melee') {
+    moveX = dirX * 0.9 + strafeX * (ai.weaponId === 'dagger' ? 0.5 : 0.25);
+    moveZ = dirZ * 0.9 + strafeZ * (ai.weaponId === 'dagger' ? 0.5 : 0.25);
+  } else if (dist < preferredDist - 1.2 && (weapon.archetype !== 'melee' || ai.weaponId === 'spear')) {
     moveX = -dirX * 0.65 + strafeX * 0.5;
     moveZ = -dirZ * 0.65 + strafeZ * 0.5;
   } else {
-    moveX = strafeX * 0.5;
-    moveZ = strafeZ * 0.5;
+    moveX = strafeX * daggerOrbit;
+    moveZ = strafeZ * daggerOrbit;
   }
 
   const moveMag = Math.hypot(moveX, moveZ);
@@ -1782,7 +1849,7 @@ function updateAiFighter(
 
   // Trigger primary weapon attack or telegraphed Heavy Guard-Break when in range
   if (ai.attackCooldown <= 0 && dist <= weapon.range + 0.45) {
-    const heavyChance = ai.bossPhase === 2 ? 0.38 : 0.22;
+    const heavyChance = ai.bossPhase === 2 ? 0.38 : ai.weaponId === 'axe' ? 0.34 : 0.22;
     const wantsHeavy =
       (weapon.archetype === 'melee' || ai.isBoss) &&
       dist <= 4.2 &&
@@ -2162,6 +2229,8 @@ export function stepMatch(
     f.invulnTimer = Math.max(0, f.invulnTimer - dt);
     f.parryWindowTimer = Math.max(0, f.parryWindowTimer - dt);
     f.swingActiveTimer = Math.max(0, f.swingActiveTimer - dt);
+    f.clashStandoffTimer = Math.max(0, f.clashStandoffTimer - dt);
+    f.whiffRecoveryTimer = Math.max(0, f.whiffRecoveryTimer - dt);
     f.dashStrikeWindowTimer = Math.max(0, f.dashStrikeWindowTimer - dt);
 
     if (f.comboWindowTimer > 0) {
@@ -2383,6 +2452,27 @@ export function stepMatch(
   stepProjectiles(state, dt, events);
   stepSpecialCasts(state, dt, events);
   checkMatchEnd(state);
+
+  // "LAST HIT!" Comeback Climax: active when player is at 1 HP OR final surviving enemy/Boss is at 1 HP during fighting!
+  if (state.phase === 'fighting') {
+    const aliveEnemies = state.fighters.filter((f) => f.alive && f.teamId !== PLAYER_TEAM_ID);
+    const pFighter = state.fighters.find((f) => f.isPlayer && f.alive);
+    const playerAtOne = Boolean(pFighter && pFighter.hitsRemaining === 1);
+    const finalEnemyAtOne = aliveEnemies.length === 1 && aliveEnemies[0].hitsRemaining === 1;
+    const nowTension = playerAtOne || finalEnemyAtOne;
+    if (nowTension && !state.lastHitTension) {
+      const focal = playerAtOne && pFighter ? pFighter : aliveEnemies[0];
+      events.push({
+        type: 'last_hit_tension',
+        fighterId: focal.id,
+        x: focal.x,
+        z: focal.z,
+      });
+    }
+    state.lastHitTension = nowTension;
+  } else {
+    state.lastHitTension = false;
+  }
 
   return events;
 }

@@ -715,6 +715,66 @@ describe('Combat Engine Simulation', () => {
     }
     expect(ricocheted).toBe(true);
   });
+
+  it('triggers LAST HIT! climax tension, Clash Standoff micro-advantage, and AI heavy whiff-recovery', () => {
+    const profiles = createDefaultProfiles();
+    const match = createMatch({ mode: '1v1', profile: profiles.normal, rng: makeSeededRng(41) });
+    match.phase = 'fighting';
+    match.introTimer = 0;
+
+    const player = match.fighters.find((f) => f.isPlayer)!;
+    const enemy = match.fighters.find((f) => !f.isPlayer)!;
+    enemy.weaponId = 'sword';
+    enemy.attackCooldown = 99;
+    enemy.specialCooldown = 99;
+
+    // 1. LAST HIT! climax when final enemy drops to 1 HP
+    enemy.hitsRemaining = 2;
+    player.x = 0;
+    player.z = 0;
+    enemy.x = 0;
+    enemy.z = -1.8;
+    const lastHitEvs = stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(41));
+    expect(enemy.hitsRemaining).toBe(1);
+    expect(match.lastHitTension).toBe(true);
+    expect(lastHitEvs.some((e) => e.type === 'last_hit_tension' && e.fighterId === enemy.id)).toBe(true);
+
+    // 2. Clash Standoff 0.35s window + first tapper wins +1.6u advantage lunge!
+    match.hitstopTimer = 0;
+    enemy.hitsRemaining = 4;
+    player.x = 0;
+    player.z = 0;
+    player.attackCooldown = 0;
+    player.riposteTimer = 0;
+    enemy.x = 0;
+    enemy.z = -1.8;
+    enemy.invulnTimer = 0;
+    enemy.swingActiveTimer = 0.15;
+    const clashEvs = stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(41));
+    expect(clashEvs.some((e) => e.type === 'weapon_clash')).toBe(true);
+    expect(player.clashStandoffTimer).toBeGreaterThan(0.3);
+    expect(enemy.clashStandoffTimer).toBeGreaterThan(0.3);
+
+    match.hitstopTimer = 0;
+    const zBeforeAdvantage = player.z;
+    stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(41));
+    expect(player.clashStandoffTimer).toBe(0);
+    expect(enemy.clashStandoffTimer).toBe(0);
+    // Player lunged forward significantly toward enemy (-Z)
+    expect(player.z).toBeLessThan(zBeforeAdvantage - 1.5);
+
+    // 3. AI Heavy Whiff-Recovery (0.35s open punish window when AI heavy misses!)
+    match.hitstopTimer = 0;
+    enemy.heavyPending = true;
+    enemy.heavyWindupTimer = 0.01;
+    enemy.x = 0;
+    enemy.z = -12;
+    player.x = 0;
+    player.z = 12;
+    stepMatch(match, IDLE_INPUT, 0.02, makeSeededRng(41));
+    expect(enemy.whiffRecoveryTimer).toBeGreaterThan(0.3);
+    expect(enemy.action).toBe('staggered');
+  });
 });
 
 describe('Game Store Shop & Profile Integrity', () => {

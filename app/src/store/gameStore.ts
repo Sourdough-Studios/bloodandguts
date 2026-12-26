@@ -85,6 +85,7 @@ export interface MatchHudSnapshot {
   introCountdown: 3 | 2 | 1 | 0;
   koSlowMoActive: boolean;
   hitstopActive: boolean;
+  lastHitTension: boolean;
   elapsedTime: number;
   aliveCount: number;
   totalCount: number;
@@ -218,6 +219,7 @@ export function buildMatchHudSnapshot(match: MatchState): MatchHudSnapshot {
     introCountdown: match.introCountdown,
     koSlowMoActive: match.phase === 'ko_finish',
     hitstopActive: match.hitstopActive,
+    lastHitTension: match.lastHitTension,
     elapsedTime: match.elapsedTime,
     aliveCount: match.fighters.filter((f) => f.alive).length,
     totalCount: match.fighters.length,

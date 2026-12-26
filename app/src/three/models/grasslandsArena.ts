@@ -14,6 +14,8 @@ export interface GrasslandsArena {
   grassTufts: THREE.InstancedMesh;
   motes: THREE.InstancedMesh;
   setAtmosphere: (mode: ArenaAtmosphere) => void;
+  /** 4-slot radial blast wave impulse bending nearby grass tufts & whipping sakura petals (0 extra draw calls) */
+  addBlastImpulse: (x: number, z: number, radius?: number, strength?: number) => void;
   update: (elapsedSeconds: number, dt?: number) => void;
   setWireframe: (enabled: boolean) => void;
   dispose: () => void;
@@ -977,21 +979,102 @@ export function createGrasslandsArena(): GrasslandsArena {
 
   const moteArray = motes.instanceMatrix.array as Float32Array;
 
-  function update(elapsedSeconds: number): void {
+  // 4-slot zero-allocation ring buffer for radial grass & sakura petal blast waves
+  const BLAST_SLOTS = 4;
+  const blastX = new Float32Array(BLAST_SLOTS);
+  const blastZ = new Float32Array(BLAST_SLOTS);
+  const blastRadius = new Float32Array(BLAST_SLOTS);
+  const blastStrength = new Float32Array(BLAST_SLOTS);
+  const blastAge = new Float32Array(BLAST_SLOTS);
+  const blastDuration = new Float32Array(BLAST_SLOTS);
+  let blastCursor = 0;
+  let lastElapsed = 0;
+
+  function addBlastImpulse(x: number, z: number, radius = 6.5, strength = 1.0): void {
+    const idx = blastCursor;
+    blastCursor = (blastCursor + 1) % BLAST_SLOTS;
+    blastX[idx] = x;
+    blastZ[idx] = z;
+    blastRadius[idx] = Math.max(1.5, radius);
+    blastStrength[idx] = Math.max(0.2, Math.min(2.2, strength));
+    blastAge[idx] = 0;
+    blastDuration[idx] = 0.72;
+  }
+
+  function update(elapsedSeconds: number, dt?: number): void {
+    const safeDt = dt !== undefined
+      ? Math.max(0.0001, Math.min(dt, 0.1))
+      : Math.max(0.0001, Math.min(elapsedSeconds - lastElapsed || 0.016, 0.1));
+    lastElapsed = elapsedSeconds;
+
+    let hasActiveBlast = false;
+    for (let b = 0; b < BLAST_SLOTS; b++) {
+      if (blastDuration[b] > 0) {
+        blastAge[b] += safeDt;
+        if (blastAge[b] >= blastDuration[b]) {
+          blastDuration[b] = 0;
+        } else {
+          hasActiveBlast = true;
+        }
+      }
+    }
+
     for (let i = 0; i < GRASS_TUFT_COUNT; i++) {
-      const sway = Math.sin(elapsedSeconds * 1.9 + tuftPhase[i]) * 0.16 * tuftScale[i];
+      const baseSway = Math.sin(elapsedSeconds * 1.9 + tuftPhase[i]) * 0.16 * tuftScale[i];
+      let shearX = baseSway;
+      let shearZ = baseSway * 0.5;
+
+      if (hasActiveBlast) {
+        const gx = tuftX[i];
+        const gz = tuftZ[i];
+        for (let b = 0; b < BLAST_SLOTS; b++) {
+          const dur = blastDuration[b];
+          if (dur <= 0) continue;
+          const dx = gx - blastX[b];
+          const dz = gz - blastZ[b];
+          const r = blastRadius[b];
+          const distSq = dx * dx + dz * dz;
+          if (distSq < r * r && distSq > 0.0001) {
+            const dist = Math.sqrt(distSq);
+            const env = 1 - blastAge[b] / dur;
+            const wave = (1 - dist / r) * env * env * blastStrength[b] * 0.65 * tuftScale[i];
+            shearX += (dx / dist) * wave;
+            shearZ += (dz / dist) * wave;
+          }
+        }
+      }
+
       const o = i * 16;
-      matArray[o + 4] = sway;
-      matArray[o + 6] = sway * 0.5;
+      matArray[o + 4] = shearX;
+      matArray[o + 6] = shearZ;
     }
     grassTufts.instanceMatrix.needsUpdate = true;
 
     for (let i = 0; i < MOTE_COUNT; i++) {
       const ph = motePhase[i];
       const sp = moteSpeed[i];
-      const x = ((moteBaseX[i] + elapsedSeconds * sp * 1.4 + 29) % 58) - 29;
-      const y = 0.6 + ((moteBaseY[i] - elapsedSeconds * sp * 0.28 + 9) % 9);
-      const z = moteBaseZ[i] + Math.sin(elapsedSeconds * 0.9 + ph) * 1.8;
+      let x = ((moteBaseX[i] + elapsedSeconds * sp * 1.4 + 29) % 58) - 29;
+      let y = 0.6 + ((moteBaseY[i] - elapsedSeconds * sp * 0.28 + 9) % 9);
+      let z = moteBaseZ[i] + Math.sin(elapsedSeconds * 0.9 + ph) * 1.8;
+
+      if (hasActiveBlast) {
+        for (let b = 0; b < BLAST_SLOTS; b++) {
+          const dur = blastDuration[b];
+          if (dur <= 0) continue;
+          const dx = x - blastX[b];
+          const dz = z - blastZ[b];
+          const r = blastRadius[b] * 1.35;
+          const distSq = dx * dx + dz * dz;
+          if (distSq < r * r && distSq > 0.01) {
+            const dist = Math.sqrt(distSq);
+            const env = 1 - blastAge[b] / dur;
+            const push = (1 - dist / r) * env * blastStrength[b] * 2.4;
+            x += (dx / dist) * push;
+            z += (dz / dist) * push;
+            y += push * 0.45;
+          }
+        }
+      }
 
       const rot = elapsedSeconds * (1.8 + sp) + ph;
       const c = Math.cos(rot);
@@ -1044,6 +1127,7 @@ export function createGrasslandsArena(): GrasslandsArena {
     grassTufts,
     motes,
     setAtmosphere,
+    addBlastImpulse,
     update,
     setWireframe(enabled: boolean) {
       for (const mat of materials) {

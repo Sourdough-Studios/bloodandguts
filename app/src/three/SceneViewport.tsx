@@ -644,6 +644,10 @@ export function SceneViewport({
     let shakeTrauma = 0;
     let cameraPunch = 0;
     let bossAtmosphereBlend = 0;
+    let lastHitPulseTimer = 0;
+    let koThudTimer = -1;
+    let koThudX = 0;
+    let koThudZ = 0;
     let rafId = 0;
     let lastTime = performance.now();
     let elapsed = 0;
@@ -719,6 +723,7 @@ export function SceneViewport({
           if (heavy) {
             vfxOriginA.y = 0.03;
             vfx.spawnGroundDecal(vfxOriginA, 'crack', 1.35);
+            arena.addBlastImpulse(ev.x, ev.z, 5.5, 1.2);
           }
           shakeTrauma = Math.min(1, shakeTrauma + (ev.targetId === 'player' ? 0.45 : 0.24));
         } else if (ev.type === 'projectile_bounce') {
@@ -798,11 +803,14 @@ export function SceneViewport({
           vfxOriginA.y = 1.25;
           vfxOriginA.z = ev.z;
           vfx.spawnGuardShatter(vfxOriginA);
+          arena.addBlastImpulse(ev.x, ev.z, 6.0, 1.35);
           shakeTrauma = Math.min(1, shakeTrauma + 0.62);
         } else if (ev.type === 'weapon_clash') {
           soundEngine.playWeaponClash();
+          soundEngine.playClashGrind();
           if (ev.fighterAId === 'player' || ev.fighterBId === 'player') {
             hapticsEngine.weaponClash();
+            hapticsEngine.clashGrind();
             cameraPunch = 0.7;
             onInterplayCalloutRef.current?.({
               id: ++calloutSeq,
@@ -816,6 +824,10 @@ export function SceneViewport({
           vfxOriginA.z = ev.z;
           vfx.spawnWeaponClash(vfxOriginA);
           shakeTrauma = Math.min(1, shakeTrauma + 0.42);
+        } else if (ev.type === 'last_hit_tension') {
+          soundEngine.playLastHitHeartbeat();
+          hapticsEngine.lastHitHeartbeat();
+          lastHitPulseTimer = 0;
         } else if (ev.type === 'flow_up') {
           if (ev.fighterId === 'player') {
             soundEngine.playFlowUp(ev.flowCount);
@@ -827,6 +839,7 @@ export function SceneViewport({
           vfxOriginA.y = 0.1;
           vfxOriginA.z = ev.z;
           vfx.spawnRageTransition(vfxOriginA);
+          arena.addBlastImpulse(ev.x, ev.z, 12.0, 2.4);
           cameraPunch = 1.0;
           shakeTrauma = Math.min(1, shakeTrauma + 0.85);
           onInterplayCalloutRef.current?.({
@@ -848,6 +861,7 @@ export function SceneViewport({
           vfxOriginA.y = 0.05;
           vfxOriginA.z = ev.z;
           vfx.spawnDashAfterimage(vfxOriginA, ev.angle, dashHex);
+          arena.addBlastImpulse(ev.x, ev.z, 4.2, 0.85);
         } else if (ev.type === 'explosion') {
           soundEngine.playExplosion();
           hapticsEngine.explosion();
@@ -855,6 +869,7 @@ export function SceneViewport({
           vfxOriginA.y = 0.25;
           vfxOriginA.z = ev.z;
           vfx.spawnExplosion(vfxOriginA, ev.radius);
+          arena.addBlastImpulse(ev.x, ev.z, ev.radius + 3.0, 2.0);
           shakeTrauma = Math.min(1, shakeTrauma + 0.55);
         } else if (ev.type === 'special_telegraph') {
           if (ev.targetIds.includes('player') || ev.casterId === 'player') {
@@ -878,6 +893,7 @@ export function SceneViewport({
             vfxOriginA.y = 1.2;
             vfx.spawnGoldShot(vfxOriginB, vfxOriginA);
           }
+          arena.addBlastImpulse(ev.x, ev.z, ev.radius + 3.5, 2.2);
           shakeTrauma = Math.min(1, shakeTrauma + 0.6);
         } else if (ev.type === 'potion_drink') {
           soundEngine.playPotionDrink();
@@ -898,6 +914,10 @@ export function SceneViewport({
           vfxOriginA.y = 0.2;
           vfxOriginA.z = ev.z;
           vfx.spawnKoShockwave(vfxOriginA, 0xef4444);
+          arena.addBlastImpulse(ev.x, ev.z, 9.0, 1.85);
+          koThudTimer = 0.48;
+          koThudX = ev.x;
+          koThudZ = ev.z;
           shakeTrauma = Math.min(1, shakeTrauma + 0.72);
         } else if (ev.type === 'match_end') {
           if (ev.outcome === 'victory') {
@@ -1244,6 +1264,32 @@ export function SceneViewport({
             }
           }
 
+          // Periodic LAST HIT! heartbeat & KO airborne-tumble ground-bounce thud
+          if (activeMatch.lastHitTension && activeMatch.phase === 'fighting') {
+            lastHitPulseTimer += dt;
+            if (lastHitPulseTimer >= 0.95) {
+              lastHitPulseTimer = 0;
+              soundEngine.playLastHitHeartbeat();
+              hapticsEngine.lastHitHeartbeat();
+            }
+          } else {
+            lastHitPulseTimer = 0;
+          }
+
+          if (koThudTimer > 0) {
+            koThudTimer -= dt;
+            if (koThudTimer <= 0) {
+              koThudTimer = -1;
+              soundEngine.playKoGroundThud();
+              hapticsEngine.koGroundThud();
+              vfxOriginA.x = koThudX;
+              vfxOriginA.y = 0.05;
+              vfxOriginA.z = koThudZ;
+              vfx.spawnDustPuffs(vfxOriginA, 8);
+              arena.addBlastImpulse(koThudX, koThudZ, 5.0, 1.0);
+            }
+          }
+
           // Sync 3D Samurai rigs & ground indicators
           for (let i = 0; i < activeMatch.fighters.length; i++) {
             const f = activeMatch.fighters[i];
@@ -1276,6 +1322,7 @@ export function SceneViewport({
                   progress: f.actionProgress,
                   comboStep: f.comboStep,
                   hitstopActive: activeMatch.hitstopActive,
+                  specialAbility: f.specialAbility,
                 },
                 dt,
               );

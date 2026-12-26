@@ -88,26 +88,31 @@ const HitPipBar: React.FC<{
   );
 };
 
-const EnemyCard: React.FC<{ enemy: FighterHudSummary; mirrored?: boolean; compact?: boolean }> = ({
-  enemy,
-  mirrored = false,
-  compact = false,
-}) => {
+const EnemyCard: React.FC<{
+  enemy: FighterHudSummary;
+  mirrored?: boolean;
+  compact?: boolean;
+  reducedMotion?: boolean;
+  showLastHit?: boolean;
+}> = ({ enemy, mirrored = false, compact = false, reducedMotion = false, showLastHit = false }) => {
   const armor = TIERS[enemy.armorTier];
   const isBoss = enemy.isBoss;
   const bossPhase = (enemy as FighterHudSummary & { bossPhase?: 1 | 2 }).bossPhase;
   const isBossEnraged = isBoss && enemy.alive && bossPhase === 2;
+  const isLastHit = showLastHit && enemy.alive && enemy.hitsRemaining === 1;
 
   return (
     <div
       className={`rounded-xl border ${compact ? 'px-2 py-1' : 'px-2.5 py-1.5'} ${
         !enemy.alive
           ? 'border-white/5 bg-[#120d0f]/75 opacity-55'
-          : isBossEnraged
-            ? 'animate-pulse border-2 border-red-400 bg-[#2d070f]/96 shadow-xl'
-            : isBoss
-              ? 'border-red-500/85 bg-[#1f0b10]/95 shadow-lg'
-              : 'border-white/15 bg-[#151013]/94'
+          : isLastHit
+            ? `${reducedMotion ? '' : 'animate-pulse '}border-2 border-amber-300 bg-[#2e0910]/96 shadow-xl`
+            : isBossEnraged
+              ? `${reducedMotion ? '' : 'animate-pulse '}border-2 border-red-400 bg-[#2d070f]/96 shadow-xl`
+              : isBoss
+                ? 'border-red-500/85 bg-[#1f0b10]/95 shadow-lg'
+                : 'border-white/15 bg-[#151013]/94'
       }`}
     >
       <div
@@ -129,11 +134,15 @@ const EnemyCard: React.FC<{ enemy: FighterHudSummary; mirrored?: boolean; compac
           <span className="truncate uppercase leading-tight">
             {isBoss ? `SHADOW KING (${enemy.displayName})` : enemy.displayName}
           </span>
-          {isBossEnraged && (
+          {isLastHit ? (
+            <span className="shrink-0 rounded border border-amber-300 bg-red-700 px-1.5 py-0 text-[9px] font-black uppercase tracking-wider text-amber-200">
+              LAST HIT!
+            </span>
+          ) : isBossEnraged ? (
             <span className="shrink-0 rounded border border-amber-300/80 bg-red-700 px-1.5 py-0 text-[9px] font-black uppercase tracking-wider text-amber-200">
               PHASE II · RAGE
             </span>
-          )}
+          ) : null}
         </div>
         <span
           className={`shrink-0 font-black ${
@@ -263,6 +272,12 @@ export const BattleHud: React.FC<BattleHudProps> = ({
   const aliveEnemiesCount = matchHud.enemies.filter((e) => e.alive).length;
   const isMirroredDuel = matchHud.enemies.length === 1 && !matchHud.enemies[0].isBoss;
   const isBossFight = matchHud.enemies.length === 1 && matchHud.enemies[0].isBoss;
+  const playerLastHit = player.alive && player.hitsRemaining === 1;
+  const lastHitTension = Boolean(
+    (matchHud as typeof matchHud & { lastHitTension?: boolean }).lastHitTension ||
+      playerLastHit ||
+      (aliveEnemiesCount === 1 && matchHud.enemies.some((e) => e.alive && e.hitsRemaining === 1)),
+  );
 
   const counterAlreadyArmed = Boolean(
     alert && (alert.counterArmed || player.activeCounterPotion === alert.requiredPotion),
@@ -302,7 +317,13 @@ export const BattleHud: React.FC<BattleHudProps> = ({
           <div className="flex flex-wrap items-start justify-between gap-1.5 sm:gap-2">
             {/* Top-Left: Player Fighter Card */}
             <div className="pointer-events-auto flex w-full max-w-[195px] flex-col gap-1 sm:max-w-[300px]">
-              <div className="iron-panel rounded-xl px-2.5 py-1.5 sm:px-3 sm:py-2">
+              <div
+                className={`iron-panel rounded-xl px-2.5 py-1.5 sm:px-3 sm:py-2 ${
+                  playerLastHit
+                    ? `${reducedMotion ? '' : 'animate-pulse '}border-2 border-red-400 bg-[#2a090e]/95`
+                    : ''
+                }`}
+              >
                 <div className="mb-1 flex items-center justify-between gap-1.5">
                   <div className="flex min-w-0 items-center gap-1.5">
                     <span className="truncate text-xs font-black uppercase leading-tight tracking-wide text-white sm:text-sm">
@@ -315,8 +336,12 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                       {playerPos.label}
                     </span>
                   </div>
-                  <span className="shrink-0 text-[11px] font-black text-emerald-300 sm:text-xs">
-                    {player.hitsRemaining}/{player.maxHits} HITS
+                  <span
+                    className={`shrink-0 text-[11px] font-black sm:text-xs ${
+                      playerLastHit ? 'text-amber-300' : 'text-emerald-300'
+                    }`}
+                  >
+                    {playerLastHit ? 'LAST HIT!' : `${player.hitsRemaining}/${player.maxHits} HITS`}
                   </span>
                 </div>
 
@@ -430,19 +455,31 @@ export const BattleHud: React.FC<BattleHudProps> = ({
               )}
             </div>
 
-            {/* Top-Center: Mode / Round + Enemies Left OR Mirrored 1v1 Center Pill */}
-            <div className="iron-panel pointer-events-auto order-3 mx-auto flex items-center gap-2 rounded-xl px-2.5 py-1 text-[11px] sm:order-2 sm:px-3 sm:py-1.5 sm:text-xs">
+            {/* Top-Center: Mode / Round + Enemies Left OR Mirrored 1v1 Center Pill + LAST HIT! Climax Badge */}
+            <div
+              className={`iron-panel pointer-events-auto order-3 mx-auto flex items-center gap-2 rounded-xl px-2.5 py-1 text-[11px] sm:order-2 sm:px-3 sm:py-1.5 sm:text-xs ${
+                lastHitTension ? 'border-amber-300/80 bg-[#2a0a0e]/95' : ''
+              }`}
+            >
               <span className="font-black uppercase tracking-wider text-amber-300">
                 {matchHud.mode === 'tournament' && tournament
                   ? `${tournament.roundName} · R${tournament.round}/3`
                   : modeSpec.shortName}
               </span>
               <span className="h-3 w-px bg-white/15" />
-              <span className="font-extrabold text-[#f5efe6]">
-                {isMirroredDuel
-                  ? 'VS'
-                  : `Enemies Left: ${aliveEnemiesCount}`}
-              </span>
+              {lastHitTension ? (
+                <span
+                  className={`${
+                    reducedMotion ? '' : 'animate-pulse '
+                  }rounded bg-red-700 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-200`}
+                >
+                  LAST HIT!
+                </span>
+              ) : (
+                <span className="font-extrabold text-[#f5efe6]">
+                  {isMirroredDuel ? 'VS' : `Enemies Left: ${aliveEnemiesCount}`}
+                </span>
+              )}
             </div>
 
             {/* Top-Right: Mirrored P2 Card (Desktop 1v1) + Controls Cluster (View, Mute, Pause/Settings) */}
@@ -450,7 +487,12 @@ export const BattleHud: React.FC<BattleHudProps> = ({
               {/* Desktop 1v1 Mirrored Opponent Card */}
               {isMirroredDuel && (
                 <div className="hidden w-[240px] lg:block">
-                  <EnemyCard enemy={matchHud.enemies[0]} mirrored />
+                  <EnemyCard
+                    enemy={matchHud.enemies[0]}
+                    mirrored
+                    reducedMotion={reducedMotion}
+                    showLastHit={aliveEnemiesCount === 1}
+                  />
                 </div>
               )}
 
@@ -503,20 +545,35 @@ export const BattleHud: React.FC<BattleHudProps> = ({
           {/* Boss Bar (Top-Center Docked) OR Mobile 1v1 Opponent OR Compact FFA Strip */}
           {isBossFight && (
             <div className="mx-auto w-full max-w-md">
-              <EnemyCard enemy={matchHud.enemies[0]} />
+              <EnemyCard
+                enemy={matchHud.enemies[0]}
+                reducedMotion={reducedMotion}
+                showLastHit
+              />
             </div>
           )}
 
           {isMirroredDuel && (
             <div className="mx-auto w-full max-w-[320px] lg:hidden">
-              <EnemyCard enemy={matchHud.enemies[0]} compact />
+              <EnemyCard
+                enemy={matchHud.enemies[0]}
+                compact
+                reducedMotion={reducedMotion}
+                showLastHit={aliveEnemiesCount === 1}
+              />
             </div>
           )}
 
           {matchHud.enemies.length > 1 && (
             <div className="mx-auto grid w-full max-w-2xl grid-cols-2 gap-1 sm:grid-cols-4 sm:gap-1.5">
               {matchHud.enemies.map((enemy) => (
-                <EnemyCard key={enemy.id} enemy={enemy} compact />
+                <EnemyCard
+                  key={enemy.id}
+                  enemy={enemy}
+                  compact
+                  reducedMotion={reducedMotion}
+                  showLastHit={aliveEnemiesCount === 1}
+                />
               ))}
             </div>
           )}

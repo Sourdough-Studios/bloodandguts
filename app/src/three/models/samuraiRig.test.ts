@@ -179,7 +179,13 @@ describe('samuraiRig — Articulated Samurai Warrior & Animations', () => {
     sampleWeaponBladeWorld(rig, baseVec, tipVec);
     expect(baseVec.distanceTo(tipVec)).toBeGreaterThan(0.1);
 
-    // Verify KO drops hips downward cleanly
+    // Verify 3 distinct elemental special casting poses (Lava Rise, Gold Shot, Air Burn)
+    updateSamuraiAnimation(rig, { state: 'special_cast', specialAbility: 'lava_rise' }, 0.05);
+    updateSamuraiAnimation(rig, { state: 'special_cast', specialAbility: 'gold_shot', progress: 0.7 }, 0.05);
+    updateSamuraiAnimation(rig, { state: 'special_cast', specialAbility: 'air_burn' }, 0.05);
+
+    // Verify airborne KO launch -> ground bounce -> settle
+    updateSamuraiAnimation(rig, { state: 'ko', progress: 0.28 }, 0.05);
     for (let i = 0; i < 20; i++) {
       updateSamuraiAnimation(rig, 'ko', 0.05);
     }
@@ -207,9 +213,12 @@ describe('grasslandsArena — Sunlit Flat Grasslands Battlefield', () => {
     expect(() => arena.setAtmosphere('shadow_king')).not.toThrow();
     expect(() => arena.setAtmosphere('day')).not.toThrow();
 
+    // Radial blast wave impulse on grass tufts & sakura petals
+    expect(() => arena.addBlastImpulse(0, 0, 8, 1.2)).not.toThrow();
+
     // Sway & mote animation update
-    expect(() => arena.update(0.5)).not.toThrow();
-    expect(() => arena.update(2.25)).not.toThrow();
+    expect(() => arena.update(0.5, 0.016)).not.toThrow();
+    expect(() => arena.update(2.25, 0.016)).not.toThrow();
 
     arena.setWireframe(true);
     arena.setWireframe(false);

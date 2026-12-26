@@ -975,6 +975,7 @@ export function updateSamuraiAnimation(
   const speed = isObj ? (stateOrInput.speed ?? 1) : 1;
   const explicitProgress = isObj ? stateOrInput.progress : undefined;
   const comboStep = isObj ? (stateOrInput.comboStep ?? 0) : 0;
+  const specialAbility = isObj ? (stateOrInput.specialAbility ?? '') : '';
   const hitstopActive = isObj ? Boolean(stateOrInput.hitstopActive) : false;
   const hitDir = isObj ? (stateOrInput.hitDir ?? 0) : 0;
 
@@ -1335,19 +1336,82 @@ export function updateSamuraiAnimation(
     }
 
     case 'special_cast': {
-      const pulse = Math.sin(st * 14);
-      hipsY = 0.96 + Math.sin(st * 6) * 0.05;
-      torsoRotX = -0.18;
-      headRotX = -0.2;
-      leftArmX = -2.2 + pulse * 0.08;
-      leftElbowX = -0.35;
-      rightArmX = -2.2 - pulse * 0.08;
-      rightElbowX = -0.35;
-      leftArmZ = 0.65;
-      rightArmZ = -0.65;
-      leftKneeX = 0.28;
-      rightKneeX = 0.28;
-      capeTarget = 0.38 + pulse * 0.06;
+      const spKey = specialAbility.toLowerCase();
+      const pulse = Math.sin(st * 16);
+      if (spKey.includes('lava')) {
+        // Lava Rise: Two-handed weapon plunge straight into the earth (deep kneel + ground-slam tremor)
+        const tremor = Math.sin(st * 42) * 0.035;
+        hipsY = 0.62;
+        torsoRotX = 0.54 + tremor;
+        torsoRotY = 0;
+        headRotX = -0.35;
+        leftLegX = -0.82;
+        leftKneeX = 1.18;
+        rightLegX = 0.62;
+        rightKneeX = 1.05;
+        rightArmX = -0.92;
+        rightElbowX = -0.25;
+        rightArmZ = 0.25;
+        leftArmX = -0.92;
+        leftElbowX = -0.25;
+        leftArmZ = -0.25;
+        weaponMountX = Math.PI + 0.12;
+        capeTarget = 0.34;
+        blend = 28;
+      } else if (spKey.includes('gold')) {
+        // Gold Shot: Focused sideways two-hand rail-stance + sharp firing recoil kick
+        const prog = explicitProgress !== undefined ? explicitProgress : Math.min(1, st / 0.65);
+        const recoil = prog > 0.6 ? Math.sin(((prog - 0.6) / 0.4) * Math.PI) * 0.28 : 0;
+        hipsY = 0.86;
+        torsoRotX = 0.08 - recoil;
+        torsoRotY = -0.72;
+        headRotY = 0.68;
+        leftLegX = -0.45;
+        leftKneeX = 0.56;
+        rightLegX = 0.42;
+        rightKneeX = 0.32;
+        rightArmX = -1.52 - recoil * 0.6;
+        rightElbowX = -0.12;
+        rightArmY = 0.58;
+        leftArmX = -1.48 - recoil * 0.6;
+        leftElbowX = -0.22;
+        leftArmZ = -0.48;
+        weaponMountX = isForwardRanged ? 1.52 : baseGripX + 0.15;
+        capeTarget = 0.38;
+        blend = 30;
+      } else if (spKey.includes('air')) {
+        // Air Burn: Levitating spin-spiral before thermal firestorm detonation!
+        hipsY = 1.18 + Math.sin(st * 8) * 0.08;
+        hipsRotY = st * 9.5;
+        torsoRotX = -0.22;
+        headRotX = -0.28;
+        leftArmX = -1.45;
+        leftElbowX = -0.22;
+        leftArmZ = 1.12;
+        rightArmX = -1.45;
+        rightElbowX = -0.22;
+        rightArmZ = -1.12;
+        leftLegX = -0.28;
+        leftKneeX = 0.62;
+        rightLegX = 0.28;
+        rightKneeX = 0.55;
+        capeTarget = 0.44;
+        capeRoll = 0.35;
+        blend = 26;
+      } else {
+        hipsY = 0.96 + Math.sin(st * 6) * 0.05;
+        torsoRotX = -0.18;
+        headRotX = -0.2;
+        leftArmX = -2.2 + pulse * 0.08;
+        leftElbowX = -0.35;
+        rightArmX = -2.2 - pulse * 0.08;
+        rightElbowX = -0.35;
+        leftArmZ = 0.65;
+        rightArmZ = -0.65;
+        leftKneeX = 0.28;
+        rightKneeX = 0.28;
+        capeTarget = 0.38 + pulse * 0.06;
+      }
       break;
     }
 
@@ -1392,24 +1456,66 @@ export function updateSamuraiAnimation(
     }
 
     case 'ko': {
-      const prog = explicitProgress !== undefined ? explicitProgress : Math.min(1, st / 0.55);
-      const fall = 1 - Math.pow(1 - prog, 3);
-      hipsY = 0.96 - fall * 0.78;
-      hipsRotX = -fall * (Math.PI * 0.48);
-      hipsRotZ = fall * 0.18;
-      torsoRotX = -0.15 * fall;
-      leftArmX = -0.6 * fall;
-      leftElbowX = -0.45 * fall;
-      rightArmX = -0.4 * fall;
-      rightElbowX = -0.4 * fall;
-      leftArmZ = 0.95 * fall;
-      rightArmZ = -0.95 * fall;
-      leftLegX = 0.22 * fall;
-      leftKneeX = 0.55 * fall;
-      rightLegX = -0.18 * fall;
-      rightKneeX = 0.35 * fall;
-      capeTarget = 0.02;
-      blend = 16;
+      // Dramatic airborne launch parabola + backward tumble + weighted ground bounce-settle!
+      const prog = explicitProgress !== undefined ? explicitProgress : Math.min(1, st / 0.85);
+      if (prog < 0.55) {
+        const u = prog / 0.55;
+        const arc = Math.sin(u * Math.PI) * 0.82;
+        hipsY = 0.96 + arc - u * 0.74;
+        hipsRotX = -u * (Math.PI * 0.52);
+        hipsRotZ = u * 0.24;
+        torsoRotX = -0.28 * u;
+        leftArmX = -1.4 * u;
+        leftElbowX = -0.65 * u;
+        rightArmX = -1.2 * u;
+        rightElbowX = -0.55 * u;
+        leftArmZ = 1.15 * u;
+        rightArmZ = -1.15 * u;
+        leftLegX = 0.48 * u;
+        leftKneeX = 0.92 * u;
+        rightLegX = -0.35 * u;
+        rightKneeX = 0.75 * u;
+        capeTarget = 0.4;
+        blend = 24;
+      } else if (prog < 0.78) {
+        // Weighted ground bounce!
+        const b = (prog - 0.55) / 0.23;
+        const bounce = Math.sin(b * Math.PI) * 0.24;
+        hipsY = 0.2 + bounce;
+        hipsRotX = -Math.PI * 0.48 - bounce * 0.35;
+        hipsRotZ = 0.22;
+        torsoRotX = -0.18;
+        leftArmX = -0.65;
+        leftElbowX = -0.45;
+        rightArmX = -0.45;
+        rightElbowX = -0.4;
+        leftArmZ = 1.05;
+        rightArmZ = -1.05;
+        leftLegX = 0.26;
+        leftKneeX = 0.62;
+        rightLegX = -0.2;
+        rightKneeX = 0.42;
+        capeTarget = 0.08;
+        blend = 22;
+      } else {
+        // Grounded final settle
+        hipsY = 0.19;
+        hipsRotX = -Math.PI * 0.48;
+        hipsRotZ = 0.18;
+        torsoRotX = -0.14;
+        leftArmX = -0.55;
+        leftElbowX = -0.4;
+        rightArmX = -0.38;
+        rightElbowX = -0.35;
+        leftArmZ = 0.95;
+        rightArmZ = -0.95;
+        leftLegX = 0.22;
+        leftKneeX = 0.52;
+        rightLegX = -0.18;
+        rightKneeX = 0.32;
+        capeTarget = 0.02;
+        blend = 16;
+      }
       break;
     }
 
