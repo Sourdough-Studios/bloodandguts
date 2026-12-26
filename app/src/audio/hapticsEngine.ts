@@ -22,6 +22,7 @@ export type HapticPatternName =
   | 'weaponClash'
   | 'clashGrind'
   | 'explosion'
+  | 'specialTelegraph'
   | 'specialEruption'
   | 'bossRage'
   | 'lastHitHeartbeat'
@@ -41,8 +42,8 @@ export interface HapticsEngine {
   dash(): void;
   /** Razor-fast Iaijutsu Dash-Strike impulse. */
   dashStrike(): void;
-  /** Synced 3-hit combo crescendo haptic (0=LIGHT, 1=MEDIUM, 2=HEAVY). */
-  comboStrike(comboStep: number): void;
+  /** Synced 3-hit combo crescendo haptic (weapon-aware multi-pulse curves across 0/1/2). */
+  comboStrike(comboStep: number, weaponId?: string): void;
   /** Crisp light sword/strike hit. */
   lightHit(): void;
   /** Medium 2nd-hit combo strike. */
@@ -63,6 +64,8 @@ export interface HapticsEngine {
   clashGrind(): void;
   /** Rolling explosion shockwave rumble. */
   explosion(): void;
+  /** Escalating Special Ability buildup pulse before detonation. */
+  specialTelegraph(): void;
   /** Escalating Special Ability eruption pulse. */
   specialEruption(): void;
   /** Ominous Shadow King Phase 2 Rage rumble. */
@@ -145,9 +148,10 @@ const PATTERNS: Record<HapticPatternName, PatternDef> = {
     cooldownMs: 100,
   },
   weaponClash: {
-    web: [14, 16, 20, 14, 14],
+    // Single sequenced clash-impact -> steel-grind rattle so navigator.vibrate never self-cancels
+    web: [22, 14, 14, 16, 12, 16, 16, 14, 24],
     cap: { kind: 'impact', style: 'HEAVY' },
-    cooldownMs: 70,
+    cooldownMs: 90,
   },
   clashGrind: {
     web: [12, 18, 12, 18, 16, 18, 22],
@@ -158,6 +162,11 @@ const PATTERNS: Record<HapticPatternName, PatternDef> = {
     web: [50, 22, 36, 20, 24],
     cap: { kind: 'vibrate', duration: 160 },
     cooldownMs: 100,
+  },
+  specialTelegraph: {
+    web: [14, 30, 20, 24, 28],
+    cap: { kind: 'impact', style: 'MEDIUM' },
+    cooldownMs: 120,
   },
   specialEruption: {
     web: [20, 18, 30, 18, 52],
@@ -267,9 +276,40 @@ export function createHapticsEngine(): HapticsEngine {
     uiTap: () => trigger('uiTap'),
     dash: () => trigger('dash'),
     dashStrike: () => trigger('dashStrike'),
-    comboStrike: (comboStep: number) => {
-      if (comboStep >= 2) trigger('heavyHit');
-      else if (comboStep === 1) trigger('mediumHit');
+    comboStrike: (comboStep: number, weaponId?: string) => {
+      if (!enabled) return;
+      const w = (weaponId ?? '').toLowerCase();
+      // Weapon-aware choreographed multi-pulse curves on Web Vibration, mapped cleanly to Taptic styles
+      const isFlurry = w === 'dagger' || w === 'shurikens';
+      const isHeavyWeapon =
+        w === 'axe' || w === 'grenade_launcher' || w === 'grenade' || w === 'trident';
+
+      if (!getCapacitorHaptics() && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        const now = nowMs();
+        const key: HapticPatternName = comboStep >= 2 ? 'heavyHit' : comboStep === 1 ? 'mediumHit' : 'lightHit';
+        const prev = lastTriggeredAt.get(key);
+        if (prev !== undefined && now - prev < 40) return;
+        lastTriggeredAt.set(key, now);
+        try {
+          if (isFlurry) {
+            navigator.vibrate(
+              comboStep >= 2 ? [18, 12, 18, 12, 26] : comboStep === 1 ? [14, 14, 16] : [10, 14, 10]
+            );
+            return;
+          }
+          if (isHeavyWeapon) {
+            navigator.vibrate(
+              comboStep >= 2 ? [42, 20, 34] : comboStep === 1 ? [28, 16, 22] : [22, 14, 14]
+            );
+            return;
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      if (comboStep >= 2 || (isHeavyWeapon && comboStep === 1)) trigger('heavyHit');
+      else if (comboStep === 1 || isHeavyWeapon) trigger('mediumHit');
       else trigger('lightHit');
     },
     lightHit: () => trigger('lightHit'),
@@ -282,6 +322,7 @@ export function createHapticsEngine(): HapticsEngine {
     weaponClash: () => trigger('weaponClash'),
     clashGrind: () => trigger('clashGrind'),
     explosion: () => trigger('explosion'),
+    specialTelegraph: () => trigger('specialTelegraph'),
     specialEruption: () => trigger('specialEruption'),
     bossRage: () => trigger('bossRage'),
     lastHitHeartbeat: () => trigger('lastHitHeartbeat'),

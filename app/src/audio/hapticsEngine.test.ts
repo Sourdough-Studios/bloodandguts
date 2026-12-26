@@ -49,6 +49,7 @@ describe('hapticsEngine', () => {
       engine.weaponClash();
       engine.clashGrind();
       engine.explosion();
+      engine.specialTelegraph();
       engine.specialEruption();
       engine.bossRage();
       engine.lastHitHeartbeat();
@@ -73,24 +74,34 @@ describe('hapticsEngine', () => {
     engine.weaponClash();
     engine.dash();
     engine.explosion();
+    engine.specialTelegraph();
     engine.specialEruption();
     engine.bossRage();
     engine.ko();
     engine.guardBlock();
     engine.uiTap();
 
-    expect(vibrateSpy).toHaveBeenCalledTimes(12);
+    expect(vibrateSpy).toHaveBeenCalledTimes(13);
+
+    // Weapon-aware comboStrike patterns (dagger flurry vs axe heavy)
+    vi.spyOn(performance, 'now').mockReturnValue(2_000);
+    engine.comboStrike(2, 'dagger');
+    expect(vibrateSpy).toHaveBeenLastCalledWith([18, 12, 18, 12, 26]);
+
+    vi.spyOn(performance, 'now').mockReturnValue(2_500);
+    engine.comboStrike(2, 'axe');
+    expect(vibrateSpy).toHaveBeenLastCalledWith([42, 20, 34]);
 
     // Rapid duplicate within cooldown window is throttled
-    engine.lightHit();
-    expect(vibrateSpy).toHaveBeenCalledTimes(12);
+    engine.comboStrike(2, 'axe');
+    expect(vibrateSpy).toHaveBeenCalledTimes(15);
 
     // Disabled state blocks all triggers
     engine.setEnabled(false);
     expect(engine.isEnabled()).toBe(false);
     vi.spyOn(performance, 'now').mockReturnValue(10_000);
     engine.ko();
-    expect(vibrateSpy).toHaveBeenCalledTimes(12);
+    expect(vibrateSpy).toHaveBeenCalledTimes(15);
   });
 
   it('routes to Capacitor Haptics plugin when available in native iOS/iPadOS shell', () => {
@@ -144,6 +155,7 @@ describe('hapticsEngine', () => {
     expect(typeof hapticsEngine.lastHitHeartbeat).toBe('function');
     expect(typeof hapticsEngine.koGroundThud).toBe('function');
     expect(typeof hapticsEngine.explosion).toBe('function');
+    expect(typeof hapticsEngine.specialTelegraph).toBe('function');
     expect(typeof hapticsEngine.specialEruption).toBe('function');
     expect(typeof hapticsEngine.bossRage).toBe('function');
     expect(typeof hapticsEngine.ko).toBe('function');

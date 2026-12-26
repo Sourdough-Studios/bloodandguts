@@ -49,11 +49,17 @@ function createMockAudioContext(initialState: AudioContextState = 'running') {
     connect: vi.fn(),
   });
 
+  const makeConvolver = () => ({
+    buffer: null as AudioBuffer | null,
+    connect: vi.fn(),
+  });
+
   const oscillators: Array<ReturnType<typeof makeOscillator>> = [];
   const bufferSources: Array<ReturnType<typeof makeBufferSource>> = [];
   const gains: Array<ReturnType<typeof makeGain>> = [];
   const filters: Array<ReturnType<typeof makeFilter>> = [];
   const compressors: Array<ReturnType<typeof makeCompressor>> = [];
+  const convolvers: Array<ReturnType<typeof makeConvolver>> = [];
 
   const ctx = {
     state: initialState,
@@ -90,6 +96,11 @@ function createMockAudioContext(initialState: AudioContextState = 'running') {
       compressors.push(node);
       return node;
     }),
+    createConvolver: vi.fn(() => {
+      const node = makeConvolver();
+      convolvers.push(node);
+      return node;
+    }),
     createBuffer: vi.fn((_channels: number, length: number) => {
       const channelData = new Float32Array(length);
       return {
@@ -97,7 +108,7 @@ function createMockAudioContext(initialState: AudioContextState = 'running') {
         getChannelData: vi.fn(() => channelData),
       };
     }),
-    _nodes: { oscillators, bufferSources, gains, filters, compressors },
+    _nodes: { oscillators, bufferSources, gains, filters, compressors, convolvers },
   };
 
   return ctx;
@@ -135,6 +146,14 @@ describe('soundEngine', () => {
       engine.playBattleStart();
       engine.playCountdownTick(3);
       engine.playCountdownTick(0);
+      engine.playBladeUnsheathe();
+      engine.playFootstep(true);
+      engine.playBowDraw();
+      engine.playGrenadeBounce();
+      engine.playFuseTick(true);
+      engine.playArmorImpact('golden_crown', true);
+      engine.playSpecialTelegraph('gold_shot');
+      engine.playSpecialResolve('lava_rise');
       engine.playWeaponAttack('sword');
       engine.playWeaponAttack('shurikens');
       engine.playDash();
@@ -189,6 +208,14 @@ describe('soundEngine', () => {
     expect(typeof soundEngine.getVolume).toBe('function');
     expect(typeof soundEngine.playBattleStart).toBe('function');
     expect(typeof soundEngine.playCountdownTick).toBe('function');
+    expect(typeof soundEngine.playBladeUnsheathe).toBe('function');
+    expect(typeof soundEngine.playFootstep).toBe('function');
+    expect(typeof soundEngine.playBowDraw).toBe('function');
+    expect(typeof soundEngine.playGrenadeBounce).toBe('function');
+    expect(typeof soundEngine.playFuseTick).toBe('function');
+    expect(typeof soundEngine.playArmorImpact).toBe('function');
+    expect(typeof soundEngine.playSpecialTelegraph).toBe('function');
+    expect(typeof soundEngine.playSpecialResolve).toBe('function');
     expect(typeof soundEngine.playWeaponAttack).toBe('function');
     expect(typeof soundEngine.playDash).toBe('function');
     expect(typeof soundEngine.playDashStrike).toBe('function');
@@ -226,8 +253,11 @@ describe('soundEngine', () => {
     engine.unlock();
 
     expect(engine.isMuted()).toBe(false);
-    expect(mockCtx._nodes.gains.length).toBe(1);
+    // masterGain + sfxBus + wetGain = 3 gain nodes, plus 1 compressor & 1 outdoor convolver
+    expect(mockCtx._nodes.gains.length).toBe(3);
     expect(mockCtx._nodes.compressors.length).toBe(1);
+    expect(mockCtx._nodes.convolvers.length).toBe(1);
+    expect(mockCtx._nodes.convolvers[0].buffer).not.toBeNull();
     // Master Gain -> DynamicsCompressor -> destination
     expect(mockCtx._nodes.gains[0].connect).toHaveBeenCalledWith(mockCtx._nodes.compressors[0]);
     expect(mockCtx._nodes.compressors[0].connect).toHaveBeenCalledWith(mockCtx.destination);
@@ -377,6 +407,21 @@ describe('soundEngine', () => {
       ['playCountdownTick(2)', () => engine.playCountdownTick(2)],
       ['playCountdownTick(1)', () => engine.playCountdownTick(1)],
       ['playCountdownTick(0)', () => engine.playCountdownTick(0)],
+      ['playBladeUnsheathe', () => engine.playBladeUnsheathe()],
+      ['playFootstep(false)', () => engine.playFootstep(false)],
+      ['playFootstep(true)', () => engine.playFootstep(true)],
+      ['playBowDraw', () => engine.playBowDraw()],
+      ['playGrenadeBounce', () => engine.playGrenadeBounce()],
+      ['playFuseTick(false)', () => engine.playFuseTick(false)],
+      ['playFuseTick(true)', () => engine.playFuseTick(true)],
+      ['playArmorImpact(emerald)', () => engine.playArmorImpact('emerald', false)],
+      ['playArmorImpact(golden_crown)', () => engine.playArmorImpact('golden_crown', true)],
+      ['playArmorImpact(shadow_king)', () => engine.playArmorImpact('shadow_king', true)],
+      ['playArmorImpact(electric)', () => engine.playArmorImpact('electric', false)],
+      ['playSpecialTelegraph(lava_rise)', () => engine.playSpecialTelegraph('lava_rise')],
+      ['playSpecialTelegraph(gold_shot)', () => engine.playSpecialTelegraph('gold_shot')],
+      ['playSpecialTelegraph(air_burn)', () => engine.playSpecialTelegraph('air_burn')],
+      ['playSpecialResolve(lava_rise)', () => engine.playSpecialResolve('lava_rise')],
       ['playDash', () => engine.playDash()],
       ['playDashStrike', () => engine.playDashStrike()],
       ['playWeaponAttack(sword, combo 1, flow 3)', () => engine.playWeaponAttack('sword', 1, 3)],
@@ -409,7 +454,7 @@ describe('soundEngine', () => {
     ];
 
     for (const [label, fn] of sfxCalls) {
-      mockCtx.currentTime += 0.2;
+      mockCtx.currentTime += 0.25;
       const before =
         mockCtx._nodes.oscillators.length + mockCtx._nodes.bufferSources.length;
       fn();

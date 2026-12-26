@@ -650,6 +650,8 @@ export function SceneViewport({
     let cameraPunch = 0;
     let bossAtmosphereBlend = 0;
     let lastHitPulseTimer = 0;
+    let footstepTimer = 0;
+    let fuseTickTimer = 0;
     let koThudTimer = -1;
     let koThudX = 0;
     let koThudZ = 0;
@@ -667,6 +669,7 @@ export function SceneViewport({
           soundEngine.playCountdownTick(ev.value);
         } else if (ev.type === 'battle_start') {
           soundEngine.playCountdownTick(0);
+          soundEngine.playBladeUnsheathe();
         } else if (ev.type === 'action_feedback') {
           if (ev.fighterId === 'player') {
             soundEngine.playDenied();
@@ -705,6 +708,7 @@ export function SceneViewport({
           shakeTrauma = Math.min(1, shakeTrauma + 0.55);
         } else if (ev.type === 'hit') {
           const attacker = match.fighters.find((f) => f.id === ev.attackerId);
+          const target = match.fighters.find((f) => f.id === ev.targetId);
           const heavy =
             ev.weaponId === 'axe' ||
             ev.weaponId === 'grenade_launcher' ||
@@ -712,9 +716,10 @@ export function SceneViewport({
             attacker?.action === 'heavy_attack' ||
             attacker?.action === 'parry_riposte';
           soundEngine.playHit(heavy, attacker?.comboStep, attacker?.flowCount);
+          soundEngine.playArmorImpact(target?.armorTier, heavy);
           if (ev.attackerId === 'player' || ev.targetId === 'player') {
             if (ev.attackerId === 'player' && !heavy && attacker) {
-              hapticsEngine.comboStrike(attacker.comboStep);
+              hapticsEngine.comboStrike(attacker.comboStep, ev.weaponId);
             } else if (heavy) {
               hapticsEngine.heavyHit();
             } else {
@@ -732,7 +737,11 @@ export function SceneViewport({
           }
           shakeTrauma = Math.min(1, shakeTrauma + (ev.targetId === 'player' ? 0.45 : 0.24));
         } else if (ev.type === 'projectile_bounce') {
-          soundEngine.playGuardBlock();
+          if (ev.weaponId === 'grenade' || ev.weaponId === 'grenade_launcher') {
+            soundEngine.playGrenadeBounce();
+          } else {
+            soundEngine.playGuardBlock();
+          }
           vfxOriginA.x = ev.x;
           vfxOriginA.y = 0.25;
           vfxOriginA.z = ev.z;
@@ -760,7 +769,11 @@ export function SceneViewport({
             vfx.spawnHitSparks(vfxOriginA, 0xffd700);
           }
         } else if (ev.type === 'heavy_windup') {
-          soundEngine.playHeavyCharge();
+          if (ev.weaponId === 'bow' || ev.weaponId === 'crossbow') {
+            soundEngine.playBowDraw();
+          } else {
+            soundEngine.playHeavyCharge();
+          }
           vfxOriginA.x = ev.x;
           vfxOriginA.y = 0.1;
           vfxOriginA.z = ev.z;
@@ -815,7 +828,6 @@ export function SceneViewport({
           soundEngine.playClashGrind();
           if (ev.fighterAId === 'player' || ev.fighterBId === 'player') {
             hapticsEngine.weaponClash();
-            hapticsEngine.clashGrind();
             cameraPunch = 0.7;
             onInterplayCalloutRef.current?.({
               id: ++calloutSeq,
@@ -879,9 +891,11 @@ export function SceneViewport({
         } else if (ev.type === 'special_telegraph') {
           if (ev.targetIds.includes('player') || ev.casterId === 'player') {
             soundEngine.playSpecialWarning();
+            soundEngine.playSpecialTelegraph(ev.abilityId);
+            hapticsEngine.specialTelegraph();
           }
         } else if (ev.type === 'special_resolve') {
-          soundEngine.playSpecialCast(ev.abilityId);
+          soundEngine.playSpecialResolve(ev.abilityId);
           hapticsEngine.specialEruption();
           vfxOriginA.x = ev.x;
           vfxOriginA.y = 0.1;
@@ -1269,6 +1283,21 @@ export function SceneViewport({
             }
           }
 
+          // Stride-synced meadow turf footsteps for the player
+          if (playerFighter && playerFighter.alive && activeMatch.phase === 'fighting') {
+            const pSpeed = Math.hypot(playerFighter.vx, playerFighter.vz);
+            if (pSpeed > 2.2) {
+              const sprinting = pSpeed > 7.5 || playerFighter.action === 'dash';
+              footstepTimer += dt;
+              if (footstepTimer >= (sprinting ? 0.22 : 0.30)) {
+                footstepTimer = 0;
+                soundEngine.playFootstep(sprinting);
+              }
+            } else {
+              footstepTimer = 0.2;
+            }
+          }
+
           // Periodic LAST HIT! heartbeat & KO airborne-tumble ground-bounce thud
           if (activeMatch.lastHitTension && activeMatch.phase === 'fighting') {
             lastHitPulseTimer += dt;
@@ -1364,8 +1393,9 @@ export function SceneViewport({
             }
           }
 
-          // Sync 3D Projectiles
+          // Sync 3D Projectiles & grenade blinking fuse ticks
           activeProjIds.clear();
+          let minFuseRemaining = Infinity;
           for (let i = 0; i < activeMatch.projectiles.length; i++) {
             const p = activeMatch.projectiles[i];
             activeProjIds.add(p.id);
@@ -1377,6 +1407,8 @@ export function SceneViewport({
             }
             mesh.group.position.set(p.x, p.y, p.z);
             if ((p.fuseTimer ?? 0) > 0) {
+              const ft = p.fuseTimer ?? 0;
+              if (ft < minFuseRemaining) minFuseRemaining = ft;
               const blinkScale = 1 + Math.sin(elapsed * 34) * 0.18;
               mesh.group.scale.setScalar(blinkScale);
             } else if (p.isPowerShot) {
@@ -1391,6 +1423,16 @@ export function SceneViewport({
             } else {
               mesh.group.rotation.y = Math.atan2(p.vx, p.vz);
             }
+          }
+          if (minFuseRemaining < Infinity) {
+            const urgent = minFuseRemaining < 0.25;
+            fuseTickTimer += dt;
+            if (fuseTickTimer >= (urgent ? 0.11 : 0.18)) {
+              fuseTickTimer = 0;
+              soundEngine.playFuseTick(urgent);
+            }
+          } else {
+            fuseTickTimer = 0.18;
           }
           for (const [id, mesh] of projectileMeshes.entries()) {
             if (!activeProjIds.has(id)) {
