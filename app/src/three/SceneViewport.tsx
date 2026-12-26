@@ -837,6 +837,7 @@ export function SceneViewport({
     let koThudTimer = -1;
     let koThudX = 0;
     let koThudZ = 0;
+    const koMidVec = new THREE.Vector3();
     let rafId = 0;
     let lastTime = performance.now();
     let elapsed = 0;
@@ -1281,6 +1282,22 @@ export function SceneViewport({
         player.z + lookBiasZ + (isPortrait ? 0.9 : -1.4),
       );
       return isPortrait ? 60 : 46;
+    };
+
+    const applyKoFinishCameraZoom = (
+      match: MatchState,
+      baseFov: number,
+      reducedMotion: boolean,
+    ): number => {
+      if (match.phase !== 'ko_finish' || reducedMotion) return baseFov;
+      const player = match.fighters.find((f) => f.isPlayer) ?? match.fighters[0];
+      const midX = player ? (player.x + koThudX) * 0.5 : koThudX;
+      const midZ = player ? (player.z + koThudZ) * 0.5 : koThudZ;
+      koMidVec.set(midX, 1.35, midZ);
+      // Smoothly pull camera ~14% closer toward the KO midpoint with -7° dramatic FOV tighten
+      camTargetPos.lerp(koMidVec, 0.14);
+      lookTargetPos.lerp(koMidVec, 0.45);
+      return Math.max(22, baseFov - 7);
     };
 
     const updateEdgeIndicators = (match: MatchState) => {
@@ -1751,7 +1768,8 @@ export function SceneViewport({
           vfx.update(dt);
         }
 
-        targetFov = computeBattleCameraTargets(activeMatch, viewMode, store.reducedMotion);
+        const baseBattleFov = computeBattleCameraTargets(activeMatch, viewMode, store.reducedMotion);
+        targetFov = applyKoFinishCameraZoom(activeMatch, baseBattleFov, store.reducedMotion);
       } else {
         // Title / Armory Showcase Phase (Always medium heroic framing — zero high aerial slab exposure)
         if (fighterRigs.size > 0) {
@@ -1953,11 +1971,11 @@ export function SceneViewport({
       lookPos.lerp(lookTargetPos, camLerp);
 
       if (cameraPunch > 0.001 && !store.reducedMotion) {
-        cameraPunch = Math.max(0, cameraPunch - dt * 3.8);
+        cameraPunch = Math.max(0, cameraPunch - dt * 4.2);
       } else if (store.reducedMotion) {
         cameraPunch = 0;
       }
-      const punchedFov = Math.max(24, targetFov - cameraPunch * 5.2);
+      const punchedFov = Math.max(22, targetFov - cameraPunch * 8.0);
 
       if (Math.abs(camera.fov - punchedFov) > 0.05) {
         camera.fov += (punchedFov - camera.fov) * camLerp;

@@ -20,8 +20,10 @@ export interface MusicContext {
   lastHitTension?: boolean;
   bossPhase?: 1 | 2;
   isTournament?: boolean;
-  tournamentRound?: number;
+  tournamentRound?: 1 | 2 | 3 | number;
 }
+
+export type MusicIntensity = Omit<MusicContext, 'state'>;
 
 export interface MusicEngineOptions {
   /** Whether to attach window gesture listeners for automatic AudioContext unlock. Defaults to true. */
@@ -36,7 +38,7 @@ export interface MusicEngine {
   /** Updates the adaptive soundtrack state & intensity layers with smooth crossfading. */
   setContext(context: MusicContext): void;
   /** Convenience alias for `setContext({ state, ...opts })`. */
-  setTrack(state: MusicState, opts?: Omit<MusicContext, 'state'>): void;
+  setTrack(state: MusicState, opts?: MusicIntensity): void;
   /** Returns the current music context snapshot. */
   getContext(): MusicContext;
   /** Sets master music volume in [0, 1]. */
@@ -84,6 +86,11 @@ const BATTLE_LEAD_SEQ = [
 const BATTLE_TAIKO_BASE = [
   1.0, 0, 0, 0.55, 0, 0.72, 0, 0,
   0.95, 0, 0.6, 0, 0.45, 0.65, 0.85, 0,
+];
+// Tournament R2 Semifinal: heightened syncopated shime-daiko percussion
+const TOURNAMENT_TAIKO_SEMI = [
+  1.0, 0, 0.48, 0.6, 0, 0.78, 0.42, 0,
+  0.95, 0.45, 0.68, 0, 0.55, 0.72, 0.9, 0.48,
 ];
 const BATTLE_TAIKO_DOUBLE = [
   1.0, 0.45, 0.7, 0.55, 0.85, 0.5, 0.75, 0.45,
@@ -426,7 +433,14 @@ export function createMusicEngine(options: MusicEngineOptions = {}): MusicEngine
   const stepDurationSec = (): number => {
     let bpm = 84;
     if (currentContext.state === 'battle') {
-      bpm = currentContext.lastHitTension ? 140 : 124;
+      const round = currentContext.isTournament ? (currentContext.tournamentRound ?? 1) : 1;
+      if (currentContext.lastHitTension) {
+        bpm = round >= 3 ? 144 : 140;
+      } else if (currentContext.isTournament) {
+        bpm = round >= 3 ? 135 : round === 2 ? 129 : 124;
+      } else {
+        bpm = 124;
+      }
     } else if (currentContext.state === 'boss') {
       bpm = currentContext.bossPhase === 2 ? 134 : 112;
     } else if (currentContext.state === 'victory' || currentContext.state === 'defeat') {
@@ -455,7 +469,16 @@ export function createMusicEngine(options: MusicEngineOptions = {}): MusicEngine
     if (state === 'battle') {
       const tension = Boolean(currentContext.lastHitTension);
       const flow = currentContext.flowCount ?? 0;
-      const taikoPattern = tension ? BATTLE_TAIKO_DOUBLE : BATTLE_TAIKO_BASE;
+      const round = currentContext.isTournament ? (currentContext.tournamentRound ?? 1) : 1;
+      const isSemi = currentContext.isTournament && round === 2;
+      const isGrandFinal = currentContext.isTournament && round >= 3;
+
+      const taikoPattern =
+        tension || isGrandFinal
+          ? BATTLE_TAIKO_DOUBLE
+          : isSemi
+            ? TOURNAMENT_TAIKO_SEMI
+            : BATTLE_TAIKO_BASE;
       const taikoVel = taikoPattern[idx];
       if (taikoVel > 0) {
         playMusicTaiko(audioCtx, dest, time, taikoVel, idx % 4 !== 0);
@@ -463,32 +486,53 @@ export function createMusicEngine(options: MusicEngineOptions = {}): MusicEngine
 
       const bassNote = BATTLE_BASS_SEQ[idx];
       if (bassNote > 0) {
-        playShamisen(audioCtx, dest, time, bassNote, tension ? 0.19 : 0.16);
+        playShamisen(audioCtx, dest, time, bassNote, tension || isGrandFinal ? 0.19 : 0.16);
+        if (isGrandFinal && idx % 4 === 0) {
+          playShamisen(audioCtx, dest, time + 0.008, bassNote * 2, 0.085);
+        }
       }
 
-      // Dynamic Flow >= 3 heroic pentatonic lead layer
-      if (flow >= 3 || tension) {
+      // Dynamic Flow >= 3 heroic pentatonic lead layer (also active in Grand Final)
+      if (flow >= 3 || tension || isGrandFinal) {
         const leadNote = BATTLE_LEAD_SEQ[idx];
         if (leadNote > 0) {
           playKoto(audioCtx, dest, time, leadNote, 0.15);
-          if (flow >= 5 && idx % 4 === 0) {
+          if ((flow >= 5 || isGrandFinal) && idx % 4 === 0) {
             playKoto(audioCtx, dest, time + 0.012, leadNote * 1.5, 0.075);
           }
         }
       }
 
-      // Tournament Ceremonial Shakuhachi Motif (soaring Yo-pentatonic phrase, elevated in Round 3 Grand Final!)
+      // Tournament Ceremonial Escalation: R1 Quarterfinal -> R2 Semifinal -> R3 Grand Final
       if (currentContext.isTournament) {
-        const isGrandFinal = (currentContext.tournamentRound ?? 1) >= 3;
         const fluteSeq = isGrandFinal ? TOURNAMENT_FINAL_FLUTE_SEQ : TOURNAMENT_FLUTE_SEQ;
         const fluteNote = fluteSeq[idx];
-        if (fluteNote > 0 && (isGrandFinal || Math.floor(step / 16) % 2 === 0)) {
-          playShakuhachi(audioCtx, dest, time, fluteNote, isGrandFinal ? 0.135 : 0.11);
+        // R1 plays Shakuhachi every 2nd bar; R2 Semifinal & R3 Grand Final play every bar
+        if (fluteNote > 0 && (isSemi || isGrandFinal || Math.floor(step / 16) % 2 === 0)) {
+          playShakuhachi(
+            audioCtx,
+            dest,
+            time,
+            fluteNote,
+            isGrandFinal ? 0.14 : isSemi ? 0.12 : 0.105
+          );
         }
-        // Grand Final ceremonial temple bell accent on bar 1 downbeat every 2 bars
-        if (isGrandFinal && idx === 0 && Math.floor(step / 16) % 2 === 0) {
-          scheduleTone(audioCtx, dest, 'sine', 440, 438, time, 0.85, 0.085, 0.008);
-          scheduleTone(audioCtx, dest, 'triangle', 880, 876, time, 0.52, 0.04, 0.006);
+        // R2 Semifinal & R3 Grand Final ceremonial temple bell accent on bar 1 downbeat
+        if ((isSemi || isGrandFinal) && idx === 0 && Math.floor(step / 16) % 2 === 0) {
+          scheduleTone(
+            audioCtx,
+            dest,
+            'sine',
+            440,
+            438,
+            time,
+            0.85,
+            isGrandFinal ? 0.09 : 0.06,
+            0.008
+          );
+          if (isGrandFinal) {
+            scheduleTone(audioCtx, dest, 'triangle', 880, 876, time, 0.52, 0.045, 0.006);
+          }
         }
       }
       return;
@@ -784,7 +828,7 @@ export function createMusicEngine(options: MusicEngineOptions = {}): MusicEngine
     }
   };
 
-  const setTrack = (state: MusicState, opts: Omit<MusicContext, 'state'> = {}): void => {
+  const setTrack = (state: MusicState, opts: MusicIntensity = {}): void => {
     setContext({ state, ...opts });
   };
 

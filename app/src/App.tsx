@@ -24,6 +24,7 @@ export default function App() {
   const hapticsEnabled = useGameStore((s) => s.hapticsEnabled);
   const reducedMotion = useGameStore((s) => s.reducedMotion);
   const matchHud = useGameStore((s) => s.matchHud);
+  const tournament = useGameStore((s) => s.tournament);
   const startBattle = useGameStore((s) => s.startBattle);
   const openArmory = useGameStore((s) => s.openArmory);
   const closeArmory = useGameStore((s) => s.closeArmory);
@@ -112,7 +113,7 @@ export default function App() {
   const hudFlow = matchHud?.player?.flowCount ?? 0;
   const hudLastHit = Boolean(matchHud?.lastHitTension);
   const hudBossPhase = matchHud?.enemies.find((e) => e.isBoss)?.bossPhase ?? 1;
-  const hudTournamentRound = matchHud?.tournamentRound ?? 1;
+  const hudTournamentRound = matchHud?.tournamentRound ?? tournament?.round ?? 1;
 
   useEffect(() => {
     if (phase !== 'battle') {

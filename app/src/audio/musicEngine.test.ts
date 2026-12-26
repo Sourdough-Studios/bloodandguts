@@ -194,20 +194,28 @@ describe('musicEngine', () => {
     const afterBattle = mockCtx._nodes.oscillators.length;
     expect(afterBattle).toBeGreaterThan(afterTitle);
 
-    // 3. Tournament ceremonial Shakuhachi battle variation (Round 1 & Round 3 Grand Final)
-    engine.setTrack('battle', { flowCount: 2, isTournament: true, tournamentRound: 1 });
+    // 3. Tournament ceremonial crescendo: R1 Quarterfinal -> R2 Semifinal -> R3 Grand Final
+    engine.setTrack('battle', { flowCount: 1, isTournament: true, tournamentRound: 1 });
     expect(engine.getContext().isTournament).toBe(true);
+    expect(engine.getContext().tournamentRound).toBe(1);
     mockCtx.currentTime += 0.5;
     vi.advanceTimersByTime(100);
     const afterTournamentR1 = mockCtx._nodes.oscillators.length;
     expect(afterTournamentR1).toBeGreaterThan(afterBattle);
 
-    engine.setTrack('battle', { flowCount: 4, isTournament: true, tournamentRound: 3 });
+    engine.setTrack('battle', { flowCount: 1, isTournament: true, tournamentRound: 2 });
+    expect(engine.getContext().tournamentRound).toBe(2);
+    mockCtx.currentTime += 0.5;
+    vi.advanceTimersByTime(100);
+    const afterTournamentR2 = mockCtx._nodes.oscillators.length;
+    expect(afterTournamentR2).toBeGreaterThan(afterTournamentR1);
+
+    engine.setTrack('battle', { flowCount: 1, isTournament: true, tournamentRound: 3 });
     expect(engine.getContext().tournamentRound).toBe(3);
     mockCtx.currentTime += 0.5;
     vi.advanceTimersByTime(100);
     const afterTournamentFinal = mockCtx._nodes.oscillators.length;
-    expect(afterTournamentFinal).toBeGreaterThan(afterTournamentR1);
+    expect(afterTournamentFinal).toBeGreaterThan(afterTournamentR2);
 
     // 4. Shadow King Boss Phase 2 Rage
     engine.setContext({ state: 'boss', bossPhase: 2 });
