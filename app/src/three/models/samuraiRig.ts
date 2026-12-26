@@ -500,63 +500,193 @@ export function createSamuraiRig(
   head.position.set(0, 0.66, 0);
   torso.add(head);
 
-  const faceCore = new THREE.Mesh(
-    trackGeo(geometries, new THREE.SphereGeometry(0.145, 12, 10)),
-    materials.grip
-  );
-  faceCore.scale.set(0.95, 1.05, 1.0);
-  faceCore.position.y = 0.135;
-  head.add(faceCore);
+  const isHuman = resolvedTier !== 'shadow_king';
+  let skinMat: THREE.MeshStandardMaterial | null = null;
+  if (isHuman) {
+    skinMat = new THREE.MeshStandardMaterial({
+      color: 0xe4b58e,
+      roughness: 0.72,
+      metalness: 0.02,
+    });
+    const hairMat = new THREE.MeshStandardMaterial({
+      color: 0x1e1815,
+      roughness: 0.82,
+      metalness: 0.04,
+    });
+    const scleraMat = new THREE.MeshStandardMaterial({
+      color: 0xf6f3ec,
+      roughness: 0.35,
+      metalness: 0.0,
+    });
+    const irisMat = new THREE.MeshStandardMaterial({
+      color: 0x1a1412,
+      roughness: 0.25,
+      metalness: 0.05,
+    });
+    const lipMat = new THREE.MeshStandardMaterial({
+      color: 0xb87a62,
+      roughness: 0.78,
+      metalness: 0.0,
+    });
+    extraMaterials.push(skinMat, hairMat, scleraMat, irisMat, lipMat);
 
-  const menpoJaw = new THREE.Mesh(
-    trackGeo(geometries, new THREE.CylinderGeometry(0.142, 0.102, 0.11, 8, 1, false, -Math.PI * 0.45, Math.PI * 0.9)),
-    materials.primary
-  );
-  menpoJaw.position.set(0, 0.055, 0.02);
-  head.add(menpoJaw);
+    // Visible human neck rising cleanly from armor collar into jawline
+    const neck = new THREE.Mesh(
+      trackGeo(geometries, new THREE.CylinderGeometry(0.072, 0.084, 0.13, 10)),
+      skinMat
+    );
+    neck.position.set(0, 0.015, 0.0);
+    head.add(neck);
 
-  const menpoNose = new THREE.Mesh(
-    trackGeo(geometries, new THREE.ConeGeometry(0.028, 0.062, 4)),
-    materials.secondary
-  );
-  menpoNose.rotation.x = Math.PI * 0.45;
-  menpoNose.position.set(0, 0.095, 0.152);
-  head.add(menpoNose);
+    // Sculpted human cranium + tapered jaw/chin
+    const cranium = new THREE.Mesh(
+      trackGeo(geometries, new THREE.SphereGeometry(0.142, 14, 12)),
+      skinMat
+    );
+    cranium.scale.set(0.94, 1.04, 0.98);
+    cranium.position.set(0, 0.155, 0.0);
+    head.add(cranium);
 
-  const menpoFangs = new THREE.Mesh(
-    trackGeo(geometries, new THREE.TorusGeometry(0.084, 0.013, 5, 10, Math.PI * 0.72)),
-    materials.secondary
-  );
-  menpoFangs.rotation.x = Math.PI / 2;
-  menpoFangs.rotation.z = -Math.PI * 0.36;
-  menpoFangs.position.set(0, 0.048, 0.085);
-  head.add(menpoFangs);
+    const jaw = new THREE.Mesh(
+      trackGeo(geometries, new THREE.SphereGeometry(0.105, 12, 10)),
+      skinMat
+    );
+    jaw.scale.set(0.86, 0.92, 0.92);
+    jaw.position.set(0, 0.075, 0.024);
+    head.add(jaw);
 
-  const eyeGeo = trackGeo(geometries, new THREE.BoxGeometry(0.064, 0.024, 0.032));
-  const leftEye = new THREE.Mesh(eyeGeo, materials.accent);
-  leftEye.position.set(-0.056, 0.148, 0.138);
-  leftEye.rotation.z = -0.18;
-  leftEye.rotation.y = -0.18;
-  head.add(leftEye);
+    // Subtle sculpted human nose
+    const nose = new THREE.Mesh(
+      trackGeo(geometries, new THREE.ConeGeometry(0.02, 0.048, 6)),
+      skinMat
+    );
+    nose.rotation.x = Math.PI * 0.44;
+    nose.position.set(0, 0.112, 0.152);
+    head.add(nose);
 
-  const rightEye = new THREE.Mesh(eyeGeo, materials.accent);
-  rightEye.position.set(0.056, 0.148, 0.138);
-  rightEye.rotation.z = 0.18;
-  rightEye.rotation.y = 0.18;
-  head.add(rightEye);
+    // Left & right human ears
+    const earGeo = trackGeo(geometries, new THREE.SphereGeometry(0.032, 8, 6));
+    for (const side of [-1, 1] as const) {
+      const ear = new THREE.Mesh(earGeo, skinMat);
+      ear.scale.set(0.45, 1.05, 0.72);
+      ear.position.set(side * 0.142, 0.142, 0.005);
+      head.add(ear);
+    }
+
+    // Expressive human eyes (proud of cranium surface: crisp white sclera + bold dark irises) & angled samurai eyebrows
+    const scleraGeo = trackGeo(geometries, new THREE.SphereGeometry(0.032, 8, 6));
+    const irisGeo = trackGeo(geometries, new THREE.SphereGeometry(0.018, 8, 6));
+    const browGeo = trackGeo(geometries, new THREE.BoxGeometry(0.058, 0.015, 0.02));
+    for (const side of [-1, 1] as const) {
+      const sclera = new THREE.Mesh(scleraGeo, scleraMat);
+      sclera.scale.set(1.25, 0.78, 0.45);
+      sclera.position.set(side * 0.052, 0.142, 0.134);
+      sclera.rotation.y = side * 0.16;
+      head.add(sclera);
+
+      const iris = new THREE.Mesh(irisGeo, irisMat);
+      iris.scale.set(1.0, 1.0, 0.55);
+      iris.position.set(side * 0.051, 0.142, 0.144);
+      head.add(iris);
+
+      const brow = new THREE.Mesh(browGeo, hairMat);
+      brow.position.set(side * 0.054, 0.178, 0.138);
+      brow.rotation.z = side * -0.16;
+      brow.rotation.y = side * 0.15;
+      head.add(brow);
+    }
+
+    // Determined human mouth line
+    const mouth = new THREE.Mesh(
+      trackGeo(geometries, new THREE.BoxGeometry(0.054, 0.012, 0.016)),
+      lipMat
+    );
+    mouth.position.set(0, 0.068, 0.128);
+    head.add(mouth);
+
+    // Samurai hair: framing temple sideburns, forehead fringe tucked under upturned brim, and tied back ponytail tuft
+    const sideburnGeo = trackGeo(geometries, new THREE.BoxGeometry(0.032, 0.115, 0.055));
+    for (const side of [-1, 1] as const) {
+      const sideburn = new THREE.Mesh(sideburnGeo, hairMat);
+      sideburn.position.set(side * 0.122, 0.146, 0.052);
+      sideburn.rotation.z = side * -0.12;
+      head.add(sideburn);
+    }
+
+    const bangs = new THREE.Mesh(
+      trackGeo(geometries, new THREE.BoxGeometry(0.2, 0.028, 0.044)),
+      hairMat
+    );
+    bangs.position.set(0, 0.222, 0.102);
+    head.add(bangs);
+
+    const ponytail = new THREE.Mesh(
+      trackGeo(geometries, new THREE.CylinderGeometry(0.032, 0.056, 0.19, 8)),
+      hairMat
+    );
+    ponytail.position.set(0, 0.065, -0.185);
+    ponytail.rotation.x = 0.42;
+    head.add(ponytail);
+  } else {
+    // Supernatural demonic-masked Shadow King bosses
+    const faceCore = new THREE.Mesh(
+      trackGeo(geometries, new THREE.SphereGeometry(0.145, 12, 10)),
+      materials.grip
+    );
+    faceCore.scale.set(0.95, 1.05, 1.0);
+    faceCore.position.y = 0.135;
+    head.add(faceCore);
+
+    const menpoJaw = new THREE.Mesh(
+      trackGeo(geometries, new THREE.CylinderGeometry(0.142, 0.102, 0.11, 8, 1, false, -Math.PI * 0.45, Math.PI * 0.9)),
+      materials.primary
+    );
+    menpoJaw.position.set(0, 0.055, 0.02);
+    head.add(menpoJaw);
+
+    const menpoNose = new THREE.Mesh(
+      trackGeo(geometries, new THREE.ConeGeometry(0.028, 0.062, 4)),
+      materials.secondary
+    );
+    menpoNose.rotation.x = Math.PI * 0.45;
+    menpoNose.position.set(0, 0.095, 0.152);
+    head.add(menpoNose);
+
+    const menpoFangs = new THREE.Mesh(
+      trackGeo(geometries, new THREE.TorusGeometry(0.084, 0.013, 5, 10, Math.PI * 0.72)),
+      materials.secondary
+    );
+    menpoFangs.rotation.x = Math.PI / 2;
+    menpoFangs.rotation.z = -Math.PI * 0.36;
+    menpoFangs.position.set(0, 0.048, 0.085);
+    head.add(menpoFangs);
+
+    const eyeGeo = trackGeo(geometries, new THREE.BoxGeometry(0.064, 0.024, 0.032));
+    const leftEye = new THREE.Mesh(eyeGeo, materials.accent);
+    leftEye.position.set(-0.056, 0.148, 0.138);
+    leftEye.rotation.z = -0.18;
+    leftEye.rotation.y = -0.18;
+    head.add(leftEye);
+
+    const rightEye = new THREE.Mesh(eyeGeo, materials.accent);
+    rightEye.position.set(0.056, 0.148, 0.138);
+    rightEye.rotation.z = 0.18;
+    rightEye.rotation.y = 0.18;
+    head.add(rightEye);
+  }
 
   const kabutoDome = new THREE.Mesh(
     trackGeo(geometries, new THREE.SphereGeometry(0.205, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56)),
     materials.primary
   );
-  kabutoDome.position.set(0, 0.17, -0.01);
+  kabutoDome.position.set(0, isHuman ? 0.205 : 0.17, -0.01);
   head.add(kabutoDome);
 
   const tehen = new THREE.Mesh(
     trackGeo(geometries, new THREE.CylinderGeometry(0.042, 0.068, 0.052, 10)),
     materials.secondary
   );
-  tehen.position.set(0, 0.375, -0.01);
+  tehen.position.set(0, isHuman ? 0.405 : 0.375, -0.01);
   head.add(tehen);
 
   const brim = new THREE.Mesh(
@@ -566,8 +696,8 @@ export function createSamuraiRig(
     ),
     secondaryDouble
   );
-  brim.position.set(0, 0.185, 0.015);
-  brim.rotation.x = 0.14;
+  brim.position.set(0, isHuman ? 0.232 : 0.185, isHuman ? 0.015 : 0.015);
+  brim.rotation.x = isHuman ? -0.26 : 0.14;
   head.add(brim);
 
   for (let i = 0; i < 3; i++) {
@@ -584,7 +714,7 @@ export function createSamuraiRig(
   }
 
   const crestGroup = new THREE.Group();
-  crestGroup.position.set(0, 0.235, 0.17);
+  crestGroup.position.set(0, isHuman ? 0.265 : 0.235, 0.17);
   head.add(crestGroup);
 
   if (resolvedTier === 'shadow_king') {
@@ -759,20 +889,55 @@ export function createSamuraiRig(
     wristGuard.position.set(0, -0.235, 0.025);
     forearmPivot.add(wristGuard);
 
-    const hand = new THREE.Mesh(
-      trackGeo(geometries, new THREE.DodecahedronGeometry(0.06, 0)),
-      materials.grip
-    );
-    hand.position.set(0, -0.295, 0.032);
-    forearmPivot.add(hand);
+    if (skinMat) {
+      // Warm sculpted human hand (palm + curled finger grip + opposing thumb) emerging from Kote bracer
+      const palm = new THREE.Mesh(
+        trackGeo(geometries, new THREE.BoxGeometry(0.076, 0.08, 0.046)),
+        skinMat
+      );
+      palm.position.set(0, -0.295, 0.034);
+      forearmPivot.add(palm);
 
-    const tekkoPlate = new THREE.Mesh(
-      trackGeo(geometries, new THREE.CylinderGeometry(0.052, 0.056, 0.068, 6)),
-      materials.primary
-    );
-    tekkoPlate.scale.set(1.1, 1, 0.5);
-    tekkoPlate.position.set(side * 0.025, -0.29, 0.042);
-    forearmPivot.add(tekkoPlate);
+      const fingers = new THREE.Mesh(
+        trackGeo(geometries, new THREE.CylinderGeometry(0.03, 0.028, 0.074, 8)),
+        skinMat
+      );
+      fingers.rotation.z = Math.PI / 2;
+      fingers.position.set(0, -0.334, 0.046);
+      forearmPivot.add(fingers);
+
+      const thumb = new THREE.Mesh(
+        trackGeo(geometries, new THREE.CylinderGeometry(0.017, 0.019, 0.05, 6)),
+        skinMat
+      );
+      thumb.position.set(-side * 0.04, -0.296, 0.054);
+      thumb.rotation.z = side * 0.55;
+      thumb.rotation.x = 0.38;
+      forearmPivot.add(thumb);
+
+      const tekkoPlate = new THREE.Mesh(
+        trackGeo(geometries, new THREE.CylinderGeometry(0.048, 0.052, 0.062, 6)),
+        materials.primary
+      );
+      tekkoPlate.scale.set(1.0, 1, 0.42);
+      tekkoPlate.position.set(side * 0.022, -0.286, 0.014);
+      forearmPivot.add(tekkoPlate);
+    } else {
+      const hand = new THREE.Mesh(
+        trackGeo(geometries, new THREE.DodecahedronGeometry(0.06, 0)),
+        materials.grip
+      );
+      hand.position.set(0, -0.295, 0.032);
+      forearmPivot.add(hand);
+
+      const tekkoPlate = new THREE.Mesh(
+        trackGeo(geometries, new THREE.CylinderGeometry(0.052, 0.056, 0.068, 6)),
+        materials.primary
+      );
+      tekkoPlate.scale.set(1.1, 1, 0.5);
+      tekkoPlate.position.set(side * 0.025, -0.29, 0.042);
+      forearmPivot.add(tekkoPlate);
+    }
 
     return { armPivot, forearmPivot };
   }

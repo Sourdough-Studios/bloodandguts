@@ -143,11 +143,18 @@ describe('samuraiRig — Articulated Samurai Warrior & Animations', () => {
     expect(rig.contactShadow).toBeInstanceOf(THREE.Mesh);
     expect(rig.contactShadow.castShadow).toBe(false);
     expect(countPointLights(rig.root)).toBe(0);
-    // Per-pivot batching with ZERO black outline hulls keeps samurai rig ultra-lean (<= 48 meshes, 0 idle aura draw calls)
-    expect(countMeshes(rig.root)).toBeLessThanOrEqual(48);
+    // Per-pivot batching with human face/hair/hands & ZERO black outline hulls stays ultra-lean (<= 56 meshes)
+    expect(countMeshes(rig.root)).toBeLessThanOrEqual(56);
     let outlineCount = 0;
-    rig.root.traverse((o) => { if (o.name === 'sumi_ink_outline') outlineCount++; });
+    let hasWarmSkinMat = false;
+    rig.root.traverse((o) => {
+      if (o.name === 'sumi_ink_outline') outlineCount++;
+      if (o instanceof THREE.Mesh && o.material instanceof THREE.MeshStandardMaterial) {
+        if (o.material.color.getHex() === 0xe4b58e) hasWarmSkinMat = true;
+      }
+    });
     expect(outlineCount).toBe(0);
+    expect(hasWarmSkinMat).toBe(true);
 
     rig.setWeapon('trident');
     expect(rig.weaponId).toBe('trident');
