@@ -209,14 +209,16 @@ describe('samuraiRig — Articulated Samurai Warrior & Animations', () => {
     updateSamuraiAnimation(rig, { state: 'special_cast', specialAbility: 'gold_shot', progress: 0.7 }, 0.05);
     updateSamuraiAnimation(rig, { state: 'special_cast', specialAbility: 'air_burn' }, 0.05);
 
-    // Verify 3-beat samurai death collapse (shock -> collapse -> settled flat on the grass + hidden rings)
+    // Verify visceral 3-stage KO collapse (Launch -> Flat-on-Back Slam -> Weapon Clatter + Permanent Rest)
+    // Regression: progress: 0 and hitstopActive: true must NEVER freeze or lock the KO collapse upright!
     updateSamuraiAnimation(rig, 'idle', 0.05);
-    updateSamuraiAnimation(rig, 'ko', 0.12); // Beat 1: killing-blow shock
-    for (let i = 0; i < 24; i++) {
-      updateSamuraiAnimation(rig, 'ko', 0.05); // Beats 2 & 3: collapse + micro-bounce settle
+    for (let i = 0; i < 10; i++) {
+      updateSamuraiAnimation(rig, { state: 'ko', progress: 0, hitstopActive: true }, 0.1);
     }
     expect(rig.pivots.hips.position.y).toBeLessThan(0.22);
+    expect(rig.pivots.hips.position.z).toBeLessThan(-1.5);
     expect(rig.pivots.hips.rotation.x).toBeLessThan(-1.45);
+    expect(rig.pivots.weaponMount.position.x).toBeGreaterThan(0.5);
     expect(rig.roleRing.visible).toBe(false);
     expect(rig.auraRing!.visible).toBe(false);
 

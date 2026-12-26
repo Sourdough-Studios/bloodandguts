@@ -1136,16 +1136,17 @@ export function updateSamuraiAnimation(
   const hitDir = isObj ? (stateOrInput.hitDir ?? 0) : 0;
 
   const p = rig.pivots;
+  const nextState = resolveAnimState(rawState);
 
   // Hitstop Rig-Freeze: lock skeletal pose on impact frame with crisp micro-vibration!
-  if (hitstopActive) {
+  // Never freeze a 'ko' rig so the 3-beat death collapse plays smoothly right through KO slow-mo.
+  if (hitstopActive && nextState !== 'ko') {
     rig.animTime += safeDt;
     const vib = Math.sin(rig.animTime * 110) * 0.015;
     p.torso.rotation.z += vib * 0.5;
     return;
   }
 
-  const nextState = resolveAnimState(rawState);
   if (nextState !== rig.currentState) {
     rig.currentState = nextState;
     rig.stateTime = 0;
@@ -1157,12 +1158,14 @@ export function updateSamuraiAnimation(
   const t = rig.animTime;
   const st = rig.stateTime;
   const baseGripX = rig.weapon.gripEuler.x;
+  const baseGripY = rig.weapon.gripEuler.y;
   const baseGripZ = rig.weapon.gripEuler.z;
   const isForwardRanged =
     rig.weaponId === 'bow' || rig.weaponId === 'crossbow' || rig.weaponId === 'grenade_launcher';
 
   // Target pose scalars (stack primitives — zero allocations)
   let hipsY = 0.96;
+  let hipsZ = 0;
   let hipsRotX = 0;
   let hipsRotY = 0;
   let hipsRotZ = 0;
@@ -1189,7 +1192,11 @@ export function updateSamuraiAnimation(
   let capeTarget = 0.12 + Math.sin(t * 2.6) * 0.04;
   let capeRoll = 0;
   let weaponMountX = baseGripX;
+  let weaponMountY = baseGripY;
   let weaponMountZ = baseGripZ;
+  let weaponPosX = 0.03;
+  let weaponPosY = -0.305;
+  let weaponPosZ = 0.052;
   let blend = 20;
 
   switch (nextState) {
@@ -1703,90 +1710,107 @@ export function updateSamuraiAnimation(
     }
 
     case 'ko': {
-      // Dramatic 3-beat Ghost of Tsushima / Samurai Shodown death collapse ending completely flat on the grass!
-      // Beat 1 (0.00-0.22s): Killing-blow shock — torso & head snap back, weapon arm flings open, knees buckle
-      // Beat 2 (0.22-0.58s): Dramatic collapse — drops & topples backward flat onto the grass, weapon tilts out of hand
-      // Beat 3 (0.58s+): Weighted micro-bounce settle (y=0.14) — stays lying flat on the turf permanently!
-      const koT = explicitProgress !== undefined ? explicitProgress * 0.9 : st;
-      if (koT < 0.22) {
-        const u = koT / 0.22;
+      // Visceral 3-stage Ghost of Tsushima / Samurai Shodown Knockback Launch -> Flat-on-Back Slam -> Weapon Clatter!
+      // ALWAYS drive KO from rig.stateTime (never let explicitProgress=0 lock the warrior upright!)
+      const koT = st;
+      if (koT < 0.18) {
+        // Stage 1 (0.00-0.18s): Violent Impact Recoil & Launch!
+        const u = koT / 0.18;
         const ease = 1 - (1 - u) * (1 - u);
-        hipsY = 0.96 - ease * 0.22;
-        hipsRotX = -ease * 0.26;
-        hipsRotZ = ease * 0.08;
-        torsoRotX = -0.44 * ease;
-        torsoRotY = 0.22 * ease;
-        headRotX = -0.42 * ease;
-        leftArmX = -1.48 * ease;
-        leftElbowX = -0.58 * ease;
-        leftArmZ = 0.98 * ease;
-        rightArmX = -1.68 * ease;
-        rightElbowX = -0.45 * ease;
-        rightArmZ = -0.98 * ease;
-        leftLegX = 0.34 * ease;
-        leftKneeX = 0.92 * ease;
-        rightLegX = -0.18 * ease;
-        rightKneeX = 0.82 * ease;
-        weaponMountX = baseGripX + 0.25 * ease;
-        capeTarget = 0.38;
-        blend = 28;
-      } else if (koT < 0.58) {
-        const u = (koT - 0.22) / 0.36;
-        const dropEase = u * u; // accelerating gravity fall onto the turf!
-        const lurch = Math.sin(u * Math.PI) * 0.14;
-        hipsY = 0.74 - dropEase * 0.58 + lurch;
-        hipsRotX = -0.26 - dropEase * (Math.PI * 0.49 - 0.26);
-        hipsRotZ = 0.08 + dropEase * 0.1;
-        torsoRotX = -0.44 + dropEase * 0.38;
-        torsoRotY = 0.22 * (1 - dropEase * 0.6);
-        headRotX = -0.42 + dropEase * 0.54;
-        headRotY = dropEase * 0.36;
-        // Arms splay outward onto the grass as body hits the ground
-        leftArmX = -1.48 + dropEase * 1.24;
-        leftElbowX = -0.58 + dropEase * 0.36;
-        leftArmZ = 0.98 + dropEase * 0.28;
-        rightArmX = -1.68 + dropEase * 1.48;
-        rightElbowX = -0.45 + dropEase * 0.25;
-        rightArmZ = -0.98 - dropEase * 0.28;
-        // Legs relax flat along the turf
-        leftLegX = 0.34 * (1 - dropEase * 0.75);
-        leftKneeX = 0.92 * (1 - dropEase * 0.8);
-        leftLegZ = -0.14 * dropEase;
-        rightLegX = -0.18 * (1 - dropEase * 0.7);
-        rightKneeX = 0.82 * (1 - dropEase * 0.82);
-        rightLegZ = 0.16 * dropEase;
-        // Weapon tilts & drops out of relaxed hand onto the grass beside them
-        weaponMountX = baseGripX + 0.25 + dropEase * 0.65;
-        weaponMountZ = baseGripZ + dropEase * 0.62;
-        capeTarget = 0.04;
-        blend = 26;
+        hipsY = 0.96 + ease * 0.24; // pops up 0.96 -> 1.20
+        hipsZ = -ease * 0.95;       // launches backward 0 -> -0.95
+        hipsRotX = -ease * 0.58;
+        hipsRotZ = ease * 0.14;
+        torsoRotX = -0.65 * ease;
+        torsoRotY = 0.24 * ease;
+        headRotX = -0.55 * ease;
+        // Arms fling wide!
+        leftArmX = -1.85 * ease;
+        leftElbowX = -0.42 * ease;
+        leftArmZ = 1.25 * ease;
+        rightArmX = -1.95 * ease;
+        rightElbowX = -0.35 * ease;
+        rightArmZ = -1.25 * ease;
+        // Legs kick forward-upward off the turf!
+        leftLegX = -0.82 * ease;
+        leftKneeX = 0.55 * ease;
+        rightLegX = -0.58 * ease;
+        rightKneeX = 0.85 * ease;
+        // Weapon begins flinging out of the hand
+        weaponPosX = 0.03 + ease * 0.22;
+        weaponPosY = -0.305 + ease * 0.24;
+        weaponPosZ = 0.052 + ease * 0.16;
+        weaponMountX = baseGripX + ease * 1.4;
+        capeTarget = 0.45;
+        blend = 36;
+      } else if (koT < 0.52) {
+        // Stage 2 (0.18-0.52s): Airborne Tumble & Heavy Ground Slam + Weapon Fling!
+        const u = (koT - 0.18) / 0.34;
+        const dropEase = u * u;
+        hipsZ = -0.95 - u * 1.15;          // slides further back -0.95 -> -2.10
+        hipsY = 1.2 - dropEase * 1.07;     // slams hard down to grass 1.20 -> 0.13
+        hipsRotX = -0.58 - dropEase * (Math.PI * 0.51 - 0.58); // flat on back (-PI * 0.51)
+        hipsRotZ = 0.14 + dropEase * 0.08; // rolls to 0.22
+        torsoRotX = -0.65 + dropEase * 0.58;
+        torsoRotY = 0.24 * (1 - dropEase * 0.65);
+        headRotX = -0.55 + dropEase * 0.72;
+        headRotY = dropEase * 0.62;
+        // Arms splay wide onto the turf
+        leftArmX = -1.85 + dropEase * 1.65;
+        leftElbowX = -0.42 + dropEase * 0.22;
+        leftArmZ = 1.25 + dropEase * 0.15;
+        rightArmX = -1.95 + dropEase * 1.75;
+        rightElbowX = -0.35 + dropEase * 0.17;
+        rightArmZ = -1.25 - dropEase * 0.15;
+        // Legs slam flat along the turf
+        leftLegX = -0.82 * (1 - dropEase * 0.92);
+        leftKneeX = 0.55 * (1 - dropEase * 0.78);
+        leftLegZ = -0.18 * dropEase;
+        rightLegX = -0.58 * (1 - dropEase * 0.95);
+        rightKneeX = 0.85 * (1 - dropEase * 0.84);
+        rightLegZ = 0.22 * dropEase;
+        // Weapon flings & spins out of relaxed hand to clatter on the grass beside them!
+        weaponPosX = 0.03 + 0.22 + u * 0.63;
+        weaponPosY = -0.305 - 0.35 * dropEase + Math.sin(u * Math.PI) * 0.42;
+        weaponPosZ = 0.052 + 0.16 + u * 0.39;
+        weaponMountX = baseGripX + 1.4 + u * 2.4;
+        weaponMountY = baseGripY + u * 1.2;
+        weaponMountZ = baseGripZ + u * 1.35;
+        capeTarget = 0.05;
+        blend = 30;
       } else {
-        // Beat 3: Crisp weighted micro-bounce on impact (0.58-0.74s) -> permanently settled flat on the grass!
-        const b = Math.min(1, (koT - 0.58) / 0.16);
-        const bounce = Math.sin(b * Math.PI) * 0.085 * (1 - b * 0.5);
-        hipsY = 0.14 + bounce;
-        hipsRotX = -Math.PI * 0.49 - bounce * 0.35;
-        hipsRotZ = 0.15;
-        torsoRotX = -0.05;
+        // Stage 3 (0.52s+): Weighted Armor Bounce (y: 0.13 -> 0.27 -> 0.12) & Permanent Sprawled Rest!
+        const b = Math.min(1, (koT - 0.52) / 0.22);
+        const bounce = Math.sin(b * Math.PI) * 0.15 * (1 - b * 0.35);
+        hipsY = 0.12 + bounce;
+        hipsZ = -2.1 - b * 0.18;
+        hipsRotX = -Math.PI * 0.51 - bounce * 0.32;
+        hipsRotZ = 0.22;
+        torsoRotX = -0.06;
         torsoRotY = 0.08;
-        headRotX = 0.14;
-        headRotY = 0.42;
-        leftArmX = -0.22;
+        headRotX = 0.18;
+        headRotY = 0.65;
+        leftArmX = -0.2;
         leftElbowX = -0.2;
-        leftArmZ = 1.26;
-        rightArmX = -0.18;
+        leftArmZ = 1.4;
+        rightArmX = -0.2;
         rightElbowX = -0.18;
-        rightArmZ = -1.26;
-        leftLegX = 0.08;
-        leftKneeX = 0.16;
-        leftLegZ = -0.15;
-        rightLegX = -0.05;
-        rightKneeX = 0.12;
-        rightLegZ = 0.17;
-        weaponMountX = baseGripX + 0.92;
-        weaponMountZ = baseGripZ + 0.68;
+        rightArmZ = -1.4;
+        leftLegX = -0.06;
+        leftKneeX = 0.12;
+        leftLegZ = -0.18;
+        rightLegX = -0.03;
+        rightKneeX = 0.14;
+        rightLegZ = 0.22;
+        // Weapon bounces & rests clattered on the grass beside the fallen samurai
+        weaponPosX = 0.88;
+        weaponPosY = -0.655 + bounce * 0.48;
+        weaponPosZ = 0.602;
+        weaponMountX = baseGripX + 3.8;
+        weaponMountY = baseGripY + 1.2;
+        weaponMountZ = baseGripZ + 1.35;
         capeTarget = 0.0;
-        blend = 20;
+        blend = 24;
       }
       break;
     }
@@ -1924,6 +1948,7 @@ export function updateSamuraiAnimation(
   }
 
   p.hips.position.y = damp(p.hips.position.y, hipsY, blend, safeDt);
+  p.hips.position.z = damp(p.hips.position.z, hipsZ, blend, safeDt);
   p.hips.rotation.x = damp(p.hips.rotation.x, hipsRotX, blend, safeDt);
   p.hips.rotation.y = damp(p.hips.rotation.y, hipsRotY, blend, safeDt);
   p.hips.rotation.z = damp(p.hips.rotation.z, hipsRotZ, blend, safeDt);
@@ -1972,7 +1997,11 @@ export function updateSamuraiAnimation(
   p.capeUpper.rotation.z = damp(p.capeUpper.rotation.z, capeRoll, 14, safeDt);
   p.capeLower.rotation.x = Math.max(-0.15, Math.min(0.42, rig._capeLowerAngle));
 
+  p.weaponMount.position.x = damp(p.weaponMount.position.x, weaponPosX, blend, safeDt);
+  p.weaponMount.position.y = damp(p.weaponMount.position.y, weaponPosY, blend, safeDt);
+  p.weaponMount.position.z = damp(p.weaponMount.position.z, weaponPosZ, blend, safeDt);
   p.weaponMount.rotation.x = damp(p.weaponMount.rotation.x, weaponMountX, blend, safeDt);
+  p.weaponMount.rotation.y = damp(p.weaponMount.rotation.y, weaponMountY, blend, safeDt);
   p.weaponMount.rotation.z = damp(p.weaponMount.rotation.z, weaponMountZ, blend, safeDt);
 
   if (rig.crownGroup) {
@@ -1989,10 +2018,11 @@ export function updateSamuraiAnimation(
   }
   rig.roleRing.visible = nextState !== 'ko';
 
-  // Grounded contact shadow stretches along the fallen body on KO, or shrinks dynamically during jumps/levitation
+  // Grounded contact shadow follows knocked-back body & stretches along fallen torso on KO
+  rig.contactShadow.position.z = p.hips.position.z;
   const lift = Math.max(0, p.hips.position.y - 0.96);
   if (nextState === 'ko' && p.hips.position.y < 0.45) {
-    rig.contactShadow.scale.set(1.25, 1.85, 1);
+    rig.contactShadow.scale.set(1.3, 1.95, 1);
     (rig.contactShadow.material as THREE.MeshBasicMaterial).opacity = 0.48;
   } else {
     const shadowScale = Math.max(0.52, 1.0 - lift * 0.36);

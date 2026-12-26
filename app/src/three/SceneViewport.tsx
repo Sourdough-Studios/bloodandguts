@@ -909,6 +909,7 @@ export function SceneViewport({
     let koThudTimer = -1;
     let koThudX = 0;
     let koThudZ = 0;
+    let koEmberTimer = 0;
     const koMidVec = new THREE.Vector3();
     let rafId = 0;
     let lastTime = performance.now();
@@ -1321,9 +1322,13 @@ export function SceneViewport({
           vfx.spawnBloodSplatter({ x: ev.x, y: 1.25, z: ev.z }, true);
           arena.addBlastImpulse(ev.x, ev.z, 9.0, 1.85);
           postImpactFlash = Math.max(postImpactFlash, 1.0);
-          koThudTimer = 0.55;
-          koThudX = ev.x;
-          koThudZ = ev.z;
+          const victim = match.fighters.find((f) => f.id === ev.fighterId);
+          const vYaw = victim ? victim.facingAngle : 0;
+          koThudTimer = 0.52;
+          // Local -Z launch (-2.1u) rotated by facingAngle lands the samurai's back right here
+          koThudX = ev.x - Math.sin(vYaw) * 1.85;
+          koThudZ = ev.z - Math.cos(vYaw) * 1.85;
+          koEmberTimer = 0;
           shakeTrauma = Math.min(1, shakeTrauma + 0.72);
         } else if (ev.type === 'match_end') {
           if (ev.outcome === 'victory') {
@@ -1480,13 +1485,13 @@ export function SceneViewport({
     ): number => {
       if (match.phase !== 'ko_finish' || reducedMotion) return baseFov;
       const player = match.fighters.find((f) => f.isPlayer) ?? match.fighters[0];
-      const midX = player ? (player.x + koThudX) * 0.5 : koThudX;
-      const midZ = player ? (player.z + koThudZ) * 0.5 : koThudZ;
-      koMidVec.set(midX, 1.35, midZ);
-      // Smoothly pull camera ~14% closer toward the KO midpoint with -7° dramatic FOV tighten
-      camTargetPos.lerp(koMidVec, 0.14);
-      lookTargetPos.lerp(koMidVec, 0.45);
-      return Math.max(22, baseFov - 7);
+      // Frame the collapsing samurai clearly on the grass alongside the victor
+      const focusX = player ? player.x * 0.32 + koThudX * 0.68 : koThudX;
+      const focusZ = player ? player.z * 0.32 + koThudZ * 0.68 : koThudZ;
+      koMidVec.set(focusX, 0.55, focusZ);
+      camTargetPos.lerp(koMidVec, 0.18);
+      lookTargetPos.lerp(koMidVec, 0.72);
+      return Math.max(22, baseFov - 8);
     };
 
     const updateEdgeIndicators = (match: MatchState) => {
@@ -1819,10 +1824,23 @@ export function SceneViewport({
               soundEngine.playKoGroundThud();
               hapticsEngine.koGroundThud();
               vfxOriginA.x = koThudX;
-              vfxOriginA.y = 0.06;
+              vfxOriginA.y = 0.08;
               vfxOriginA.z = koThudZ;
-              vfx.spawnDustPuffs(vfxOriginA, 12);
-              arena.addBlastImpulse(koThudX, koThudZ, 5.5, 1.15);
+              vfx.spawnDustPuffs(vfxOriginA, 18);
+              arena.addBlastImpulse(koThudX, koThudZ, 7.0, 1.55);
+              shakeTrauma = Math.min(1, shakeTrauma + 0.36);
+              koEmberTimer = 1.4;
+            }
+          }
+
+          if (koEmberTimer > 0) {
+            koEmberTimer = Math.max(0, koEmberTimer - dt);
+            if (!store.reducedMotion) {
+              vfxOriginA.x = koThudX;
+              vfxOriginA.y = 0.32;
+              vfxOriginA.z = koThudZ;
+              vfx.emitWeaponAura(vfxOriginA, 'shadow_king', dt);
+              vfx.emitWeaponAura(vfxOriginA, 'golden_crown', dt);
             }
           }
 
@@ -1872,9 +1890,9 @@ export function SceneViewport({
                 {
                   state: animState,
                   speed: speedMag,
-                  progress: f.actionProgress,
+                  progress: animState === 'ko' ? undefined : f.actionProgress,
                   comboStep: f.comboStep,
-                  hitstopActive: activeMatch.hitstopActive,
+                  hitstopActive: animState === 'ko' ? false : activeMatch.hitstopActive,
                   specialAbility: f.specialAbility,
                 },
                 dt,

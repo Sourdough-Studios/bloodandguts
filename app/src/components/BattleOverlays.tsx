@@ -79,7 +79,7 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
     }
     const timer = window.setTimeout(() => {
       setEndModalReady(true);
-    }, 1350);
+    }, 1900);
     return () => window.clearTimeout(timer);
   }, [isMatchEnded, matchNonce]);
 
