@@ -71,10 +71,12 @@ export interface SamuraiRig {
   root: THREE.Group;
   tierId: TierId;
   weaponId: WeaponId;
+  secondaryWeaponId: WeaponId | null;
   positionRank: string;
   pivots: SamuraiPivots;
   materials: TierMaterialSet;
   weapon: WeaponModel;
+  secondaryWeapon: WeaponModel | null;
   crownGroup: THREE.Group | null;
   auraRing: THREE.Mesh | null;
   roleRing: THREE.Mesh;
@@ -93,6 +95,8 @@ export interface SamuraiRig {
   _capeLowerVel: number;
   _baseBladeEmissive: number;
   setWeapon: (weaponId: string) => void;
+  /** Mounts or clears a secondary back-carried weapon (e.g. 'bow' across Shadow Warlord's back/left shoulder) */
+  setSecondaryWeapon: (secondaryWeaponId?: string | null) => void;
   setRoleVisual: (role: SamuraiRole, trimHex?: number) => void;
   setRageMode: (enabled: boolean) => void;
   updateOverheadHp: (hp: number, maxHp: number, visible?: boolean, cameraQuaternion?: THREE.Quaternion) => void;
@@ -275,10 +279,12 @@ function batchPivotStaticMeshes(
 export function createSamuraiRig(
   tierId = 'emerald',
   weaponId = 'sword',
-  positionRank = 'normal'
+  positionRank = 'normal',
+  secondaryWeaponId?: string | null
 ): SamuraiRig {
   const resolvedTier = normalizeTierId(tierId);
   const resolvedWeapon = normalizeWeaponId(weaponId);
+  const resolvedSecondary: WeaponId | null = secondaryWeaponId ? normalizeWeaponId(secondaryWeaponId) : null;
   const normalizedRank = positionRank.trim().toLowerCase();
 
   const materials = getTierMaterials(resolvedTier);
@@ -784,6 +790,19 @@ export function createSamuraiRig(
   weaponMount.rotation.copy(weapon.gripEuler);
   weaponMount.add(weapon.group);
 
+  // Back/left-shoulder mount for dual-armed bosses (e.g., Shadow Warlord carrying Yumi Bow on back + Katana in hand)
+  const backWeaponMount = new THREE.Group();
+  backWeaponMount.name = 'pivot_backWeaponMount';
+  backWeaponMount.position.set(-0.15, 0.34, -0.27);
+  backWeaponMount.rotation.set(0.16, Math.PI * 0.52, -0.64);
+  torso.add(backWeaponMount);
+
+  let secondaryWeapon: WeaponModel | null = null;
+  if (resolvedSecondary) {
+    secondaryWeapon = createWeaponMesh(resolvedSecondary, resolvedTier, materials);
+    backWeaponMount.add(secondaryWeapon.group);
+  }
+
   // --- ARTICULATED LEGS WITH KNEE SHIN PIVOTS (0 extra draw calls!) ---
   function buildLeg(side: -1 | 1): { legPivot: THREE.Group; shinPivot: THREE.Group } {
     const legPivot = new THREE.Group();
@@ -843,7 +862,7 @@ export function createSamuraiRig(
   // Batch static meshes inside each articulated pivot (zero black outline hulls -> <= 42 meshes!)
   const preservePivots = new Set<THREE.Object3D>([
     hips, torso, head, leftArm, rightArm, leftForearm, rightForearm,
-    leftLeg, rightLeg, leftShin, rightShin, weaponMount, capeUpper, capeLower,
+    leftLeg, rightLeg, leftShin, rightShin, weaponMount, backWeaponMount, capeUpper, capeLower,
   ]);
   if (crownGroup) preservePivots.add(crownGroup);
 
@@ -851,6 +870,7 @@ export function createSamuraiRig(
     hips, torso, head, leftArm, leftForearm, rightArm, rightForearm,
     leftLeg, leftShin, rightLeg, rightShin, capeUpper, capeLower, weapon.group,
   ];
+  if (secondaryWeapon) pivotsToBatch.push(secondaryWeapon.group);
   if (crownGroup) pivotsToBatch.push(crownGroup);
   for (const pv of pivotsToBatch) {
     batchPivotStaticMeshes(pv, geometries, preservePivots);
@@ -1085,6 +1105,7 @@ export function createSamuraiRig(
     root,
     tierId: resolvedTier,
     weaponId: resolvedWeapon,
+    secondaryWeaponId: resolvedSecondary,
     positionRank: normalizedRank,
     pivots: {
       hips,
@@ -1105,6 +1126,7 @@ export function createSamuraiRig(
     },
     materials,
     weapon,
+    secondaryWeapon,
     crownGroup,
     auraRing,
     roleRing,
@@ -1132,6 +1154,28 @@ export function createSamuraiRig(
       rig.weaponId = normalized;
       weaponMount.rotation.copy(weapon.gripEuler);
       weaponMount.add(weapon.group);
+    },
+    setSecondaryWeapon(nextSecondaryId?: string | null) {
+      const normalized: WeaponId | null = nextSecondaryId ? normalizeWeaponId(nextSecondaryId) : null;
+      if (normalized === rig.secondaryWeaponId) return;
+      if (rig.secondaryWeapon) {
+        backWeaponMount.remove(rig.secondaryWeapon.group);
+        rig.secondaryWeapon.dispose();
+        rig.secondaryWeapon = null;
+      }
+      rig.secondaryWeaponId = normalized;
+      if (normalized) {
+        const nextSec = createWeaponMesh(normalized, resolvedTier, materials);
+        batchPivotStaticMeshes(nextSec.group, geometries, preservePivots);
+        nextSec.group.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.castShadow = true;
+            obj.receiveShadow = true;
+          }
+        });
+        rig.secondaryWeapon = nextSec;
+        backWeaponMount.add(nextSec.group);
+      }
     },
     setRoleVisual(role: SamuraiRole, trimHex?: number) {
       if (role === 'player') {
@@ -1195,6 +1239,9 @@ export function createSamuraiRig(
     },
     dispose() {
       rig.weapon.dispose();
+      if (rig.secondaryWeapon) {
+        rig.secondaryWeapon.dispose();
+      }
       for (const geo of geometries) {
         geo.dispose();
       }

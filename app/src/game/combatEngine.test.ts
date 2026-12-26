@@ -1846,4 +1846,76 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
       expect(b.piercing).toBe(tier === 'infinite');
     }
   });
+
+  it('implements Boss II Shadow Warlord (Shadow King armor, Sword & Bow, Fireballs, Phase 2 3-Fireball Fan, Win Lightning unlock on Emerald armor)', () => {
+    const profiles = createDefaultProfiles();
+    expect(profiles.normal.lightningUnlocked).toBe(false);
+    expect(profiles.acer_creator.lightningUnlocked).toBe(true);
+
+    // 1. Spawn Shadow Warlord in shadow_king armor with Sword & Bow + 2 obsidian pillars
+    const match = createMatch({ mode: 'shadow_warlord', profile: profiles.normal, rng: makeSeededRng(606) });
+    match.phase = 'fighting';
+    match.introTimer = 0;
+    expect(match.pillars).toEqual([
+      { x: -11.5, z: -2, radius: 1.15 },
+      { x: 11.5, z: -2, radius: 1.15 },
+    ]);
+
+    const player = match.fighters.find((f) => f.isPlayer)!;
+    const warlord = match.fighters.find((f) => f.isBoss)!;
+    expect(warlord.id).toBe('boss_shadow_warlord');
+    expect(warlord.displayName).toBe('Sword & Bow');
+    expect(warlord.armorTier).toBe('shadow_king');
+    expect(warlord.weaponId).toBe('sword');
+    expect(warlord.secondaryWeaponId).toBe('bow');
+    expect(warlord.maxHits).toBe(15);
+
+    // 2. Boss II shoots Fireball at mid/long range (> 4.5u)
+    player.x = 0;
+    player.z = 8;
+    warlord.x = 0;
+    warlord.z = -2;
+    warlord.attackCooldown = 0;
+    warlord.specialCooldown = 99;
+    warlord.bossRingCooldown = 99;
+    const fballEvs = stepMatch(match, IDLE_INPUT, 0.016, () => 0.1);
+    expect(fballEvs.some((e) => e.type === 'boss_fireball' && e.attackerId === warlord.id)).toBe(true);
+    expect(match.projectiles.filter((p) => p.isFireball)).toHaveLength(1);
+
+    // 3. Phase 2 shoots 3-Fireball Fan!
+    match.projectiles = [];
+    warlord.bossPhase = 2;
+    warlord.attackCooldown = 0;
+    const fanEvs = stepMatch(match, IDLE_INPUT, 0.016, () => 0.1);
+    expect(fanEvs.some((e) => e.type === 'boss_fireball')).toBe(true);
+    expect(match.projectiles.filter((p) => p.isFireball)).toHaveLength(3);
+
+    // 4. Defeating Shadow Warlord awards unlockedLightning & persists lightningUnlocked on profile
+    useGameStore.getState().resetProfiles();
+    expect(useGameStore.getState().getActiveProfile().lightningUnlocked).toBe(false);
+    useGameStore.getState().handleCombatEvents(
+      [{ type: 'match_end', outcome: 'victory', winnerNames: ['Sword'], withAcer: false }],
+      match,
+    );
+    expect(useGameStore.getState().lastPrize?.unlockedLightning).toBe(true);
+    expect(useGameStore.getState().getActiveProfile().lightningUnlocked).toBe(true);
+
+    // 5. With lightningUnlocked: true, player fires piercing lightning even wearing Emerald armor!
+    const afterMatch = createMatch({
+      mode: '1v1',
+      profile: useGameStore.getState().getActiveProfile(),
+      rng: makeSeededRng(607),
+    });
+    afterMatch.phase = 'fighting';
+    afterMatch.introTimer = 0;
+    const pAfter = afterMatch.fighters.find((f) => f.isPlayer)!;
+    expect(pAfter.armorTier).toBe('emerald');
+    expect(pAfter.lightningUnlocked).toBe(true);
+    pAfter.comboStep = 1;
+    pAfter.comboWindowTimer = 0.8;
+    pAfter.attackCooldown = 0;
+    const boltEvs = stepMatch(afterMatch, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(607));
+    expect(boltEvs.some((e) => e.type === 'armor_lightning' && e.attackerId === pAfter.id)).toBe(true);
+    expect(afterMatch.projectiles.some((p) => p.isArmorLightning && p.piercing)).toBe(true);
+  });
 });

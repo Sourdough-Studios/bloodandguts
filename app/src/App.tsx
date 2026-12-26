@@ -138,7 +138,7 @@ export default function App() {
       musicEngine.setContext({ state: 'defeat' });
       return;
     }
-    if (hudMode === 'shadow_king') {
+    if (hudMode === 'shadow_king' || hudMode === 'shadow_warlord') {
       musicEngine.setContext({
         state: 'boss',
         flowCount: hudFlow,

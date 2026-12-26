@@ -120,6 +120,8 @@ export interface SoundEngine {
   playProjectileDeflect(): void;
   /** High-voltage arc crackle + crisp thunder snap + harmonic zing for Armor Lightning bolts. */
   playArmorLightning(): void;
+  /** Deep whooshing furnace ignition + crackling fire roar for Shadow Warlord fireballs. */
+  playFireballLaunch(): void;
   /** Sparkling Hydrobucks coin cascade for shop purchases. */
   playPurchase(): void;
   /** Releases event listeners and closes the AudioContext cleanly. */
@@ -245,6 +247,7 @@ const THROTTLE_WINDOWS_SEC: Record<string, number> = {
   last_breath: 0.4,
   projectile_deflect: 0.045,
   armor_lightning: 0.075,
+  fireball_launch: 0.07,
   last_hit: 0.75,
   ko_thud: 0.16,
   ui_click: 0.065,
@@ -3358,6 +3361,62 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     }, 'armor_lightning');
   };
 
+  const playFireballLaunch = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      const j = pitchJitter(0.06);
+      // Furnace ignition sub-thump
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 132 * j,
+        endFreq: 42 * j,
+        startTime: now,
+        duration: 0.22,
+        peakGain: 0.38,
+        attack: 0.004,
+      });
+      // Whooshing fireball flame sweep
+      playNoise(audioCtx, bus, {
+        buffer: rumbleNoise ?? whiteNoise,
+        startTime: now,
+        duration: 0.34,
+        peakGain: 0.34,
+        attack: 0.014,
+        filterType: 'bandpass',
+        startFreq: 340 * j,
+        endFreq: 1480 * j,
+        q: 1.5,
+      });
+      // Warm roaring furnace body
+      playTone(audioCtx, bus, {
+        type: 'sawtooth',
+        startFreq: 165 * j,
+        endFreq: 92 * j,
+        startTime: now + 0.008,
+        duration: 0.28,
+        peakGain: 0.14,
+        attack: 0.015,
+        filterType: 'lowpass',
+        filterStartFreq: 620 * j,
+        filterEndFreq: 190 * j,
+        filterQ: 1.4,
+      });
+      // Crackling fire ember bursts
+      [0.02, 0.085].forEach((offset, idx) => {
+        playNoise(audioCtx, bus, {
+          buffer: whiteNoise,
+          startTime: now + offset,
+          duration: 0.075,
+          peakGain: idx === 0 ? 0.2 : 0.14,
+          attack: 0.003,
+          filterType: 'bandpass',
+          startFreq: (2200 + idx * 600) * j,
+          endFreq: (4400 - idx * 700) * j,
+          q: 2.4,
+        });
+      });
+    }, 'fireball_launch');
+  };
+
   const playVictory = (): void => {
     withAudio((audioCtx, bus, now) => {
       // Respect the 0.8s KO hit-stop/slow-mo impact beat before launching the Victory fanfare
@@ -3636,6 +3695,7 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     playLastBreath,
     playProjectileDeflect,
     playArmorLightning,
+    playFireballLaunch,
     playVictory,
     playDefeat,
     playUiClick,

@@ -16,6 +16,7 @@ import {
   Volume2,
   VolumeX,
   X,
+  Zap,
 } from 'lucide-react';
 import { musicEngine } from '../audio/musicEngine';
 import { soundEngine } from '../audio/soundEngine';
@@ -53,6 +54,7 @@ const MODE_SHORT_REWARDS: Record<CombatMode, string> = {
   ffa: '+180 HB · High Gear',
   tournament: '+350 HB · Win-Only *',
   shadow_king: '+500 HB · Boss Loot *',
+  shadow_warlord: '+500 HB · Win Lightning ⚡',
 };
 
 function getModeIcon(mode: CombatMode) {
@@ -65,6 +67,8 @@ function getModeIcon(mode: CombatMode) {
       return <Trophy className="h-4 w-4 shrink-0" />;
     case 'shadow_king':
       return <Skull className="h-4 w-4 shrink-0" />;
+    case 'shadow_warlord':
+      return <Flame className="h-4 w-4 shrink-0" />;
   }
 }
 
@@ -222,6 +226,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 <span>{shadowKingWins}</span>
               </span>
             )}
+            {profile.lightningUnlocked && (
+              <span
+                title="Lightning Power Unlocked — Heavy, 3rd Hit & Parry Riposte shoot Piercing Lightning!"
+                className="inline-flex items-center gap-0.5 whitespace-nowrap border border-[#38bdf8]/70 bg-[#0b2a3d] px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#bae6fd]"
+              >
+                <Zap className="h-3 w-3 shrink-0 text-[#38bdf8]" aria-hidden="true" />
+                <span>LIGHTNING</span>
+              </span>
+            )}
             {winStreak >= 2 && (
               <span
                 title={`Current Win Streak: ${winStreak} · Best Streak: ${bestWinStreak}`}
@@ -313,12 +326,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             Combat Mode
           </span>
           <span className="font-stat text-[11px] uppercase tracking-wider text-[#b4a68e]">
-            4 Arenas
+            5 Arenas
           </span>
         </div>
         <div className="grid grid-cols-2 gap-1.5">
           {COMBAT_MODE_LIST.map((m) => {
             const active = selectedMode === m.id;
+            const isBossTwo = m.id === 'shadow_warlord';
             return (
               <button
                 key={m.id}
@@ -328,19 +342,28 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   setMode(m.id);
                 }}
                 aria-pressed={active}
-                className={`flex min-h-[48px] cursor-pointer flex-col justify-center border-l-3 px-2.5 py-1.5 text-left transition-colors lg:min-h-[52px] ${FOCUS_RING} ${
+                className={`flex min-h-[48px] cursor-pointer flex-col justify-center border-l-3 px-2.5 py-1.5 text-left transition-colors lg:min-h-[50px] ${
+                  isBossTwo ? 'col-span-2' : ''
+                } ${FOCUS_RING} ${
                   active
                     ? 'border-l-[#cf2a1e] border-y border-r border-[#d9a438]/60 bg-[#291512] text-[#f8efd9]'
                     : 'border-l-[#4d4033] border-y border-r border-[#d9a438]/15 bg-[#181310] text-[#cfc3ae] hover:border-l-[#d9a438] hover:bg-[#221a15]'
                 }`}
               >
-                <div className="font-woodblock flex items-center gap-1.5 text-xs font-extrabold">
-                  <span className={active ? 'text-[#e8be5a]' : 'text-[#cf2a1e]'}>
-                    {getModeIcon(m.id)}
-                  </span>
-                  <span className="truncate">{m.shortName}</span>
+                <div className="font-woodblock flex items-center justify-between gap-1.5 text-xs font-extrabold">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span className={active ? 'text-[#e8be5a]' : 'text-[#cf2a1e]'}>
+                      {getModeIcon(m.id)}
+                    </span>
+                    <span className="whitespace-nowrap">{m.shortName}</span>
+                  </div>
+                  {isBossTwo && (
+                    <span className="hanko-stamp shrink-0 -rotate-2 whitespace-nowrap px-1.5 py-0.5 text-[9px] font-black uppercase">
+                      BOSS II
+                    </span>
+                  )}
                 </div>
-                <p className="font-stat mt-0.5 text-[10px] leading-tight text-[#b4a68e]">
+                <p className="font-stat mt-0.5 whitespace-nowrap text-[10px] leading-tight text-[#b4a68e]">
                   {MODE_SHORT_REWARDS[m.id]}
                 </p>
               </button>
@@ -534,15 +557,26 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       {positionSpec.label} · {positionSpec.maxHits} Hits
                     </span>
                   </div>
-                  <h2
-                    className={`font-brush mt-1 whitespace-nowrap uppercase leading-tight text-[#f4ead5] ${
-                      weaponSpec.displayName.length >= 12
-                        ? 'text-base tracking-[0.04em] xl:text-lg'
-                        : 'text-xl tracking-[0.06em] xl:text-2xl'
-                    }`}
-                  >
-                    {weaponSpec.displayName}
-                  </h2>
+                  <div className="mt-1 flex items-center justify-between gap-2">
+                    <h2
+                      className={`font-brush whitespace-nowrap uppercase leading-tight text-[#f4ead5] ${
+                        weaponSpec.displayName.length >= 12
+                          ? 'text-base tracking-[0.04em] xl:text-lg'
+                          : 'text-xl tracking-[0.06em] xl:text-2xl'
+                      }`}
+                    >
+                      {weaponSpec.displayName}
+                    </h2>
+                    {profile.lightningUnlocked && (
+                      <span
+                        title="Lightning Power Unlocked — Heavy, 3rd Hit & Parry Riposte shoot Piercing Lightning!"
+                        className="font-stat inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap border border-[#38bdf8]/75 bg-[#0b2a3d] px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#bae6fd]"
+                      >
+                        <Zap className="h-3 w-3 shrink-0 text-[#38bdf8]" aria-hidden="true" />
+                        <span>LIGHTNING</span>
+                      </span>
+                    )}
+                  </div>
                   <p className="font-stat mt-0.5 text-[11px] text-[#b4a68e]">
                     Equip a weapon in the Armory to change your fighter name.
                   </p>
@@ -682,7 +716,16 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     </span>
                     <span>·</span>
                     <span>{specialSpec.name}</span>
-                    {winStreak >= 2 && (
+                    {profile.lightningUnlocked && (
+              <span
+                title="Lightning Power Unlocked — Heavy, 3rd Hit & Parry Riposte shoot Piercing Lightning!"
+                className="inline-flex items-center gap-0.5 whitespace-nowrap border border-[#38bdf8]/70 bg-[#0b2a3d] px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#bae6fd]"
+              >
+                <Zap className="h-3 w-3 shrink-0 text-[#38bdf8]" aria-hidden="true" />
+                <span>LIGHTNING</span>
+              </span>
+            )}
+            {winStreak >= 2 && (
                       <>
                         <span>·</span>
                         <span className="inline-flex items-center gap-0.5 font-extrabold uppercase text-[#f7c580]">

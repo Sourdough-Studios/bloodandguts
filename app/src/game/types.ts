@@ -43,7 +43,7 @@ export type PowerPosition = 'normal' | 'admin' | 'god' | 'creator';
 
 export type ProfileId = 'normal' | 'peter_admin' | 'acer_creator';
 
-export type CombatMode = '1v1' | 'ffa' | 'tournament' | 'shadow_king';
+export type CombatMode = '1v1' | 'ffa' | 'tournament' | 'shadow_king' | 'shadow_warlord';
 
 export interface TierMaterialDescriptor {
   primaryHex: string;
@@ -144,6 +144,7 @@ export interface ProfileState {
   unlockedArmors: TierId[];
   unlockedWeapons: WeaponId[];
   unlockedWeaponTiers: TierId[];
+  lightningUnlocked?: boolean;
   potions: Record<PotionId, number>;
   wins: number;
   kos: number;
@@ -200,8 +201,10 @@ export interface FighterState {
   /** Your weapon is your name! */
   displayName: string;
   weaponId: WeaponId;
+  secondaryWeaponId?: WeaponId;
   weaponTier: TierId;
   armorTier: TierId;
+  lightningUnlocked?: boolean;
   specialAbility: SpecialAbilityId;
   positionRank: PowerPosition;
   hitsRemaining: number;
@@ -279,6 +282,7 @@ export interface ProjectileState {
   piercing?: boolean;
   isPowerShot?: boolean;
   isArmorLightning?: boolean;
+  isFireball?: boolean;
   boltColorHex?: string;
   hitTargetIds?: string[];
 }
@@ -348,6 +352,7 @@ export interface PrizeDrop {
   unlockedArmors: TierId[];
   unlockedWeapons: WeaponId[];
   unlockedWeaponTiers: TierId[];
+  unlockedLightning?: boolean;
   potions: Partial<Record<PotionId, number>>;
   headline: string;
   isCreatorProfile?: boolean;
@@ -629,6 +634,13 @@ export type CombatEvent =
       z: number;
       angle: number;
       colorHex: string;
+    }
+  | {
+      type: 'boss_fireball';
+      attackerId: string;
+      x: number;
+      z: number;
+      angle: number;
     }
   | {
       type: 'attack';

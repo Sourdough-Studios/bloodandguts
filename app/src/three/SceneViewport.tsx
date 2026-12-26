@@ -35,6 +35,7 @@ import { createProjectileMesh, type ProjectileModel } from './models/weapons3D';
 import { WoodblockInkPostShader } from './shaders/aaaShaders';
 import {
   createCombatVfx,
+  createFireballGroup,
   createLightningBoltGroup,
   type BossRingVisual,
   type HazardZoneVisual,
@@ -135,7 +136,7 @@ const MOOD_PALETTES: Record<ArenaAtmosphere, MoodLightingPalette> = {
 function modeToAtmosphere(mode: string): ArenaAtmosphere {
   if (mode === 'ffa') return 'sunset';
   if (mode === 'tournament') return 'twilight';
-  if (mode === 'shadow_king') return 'shadow_king';
+  if (mode === 'shadow_king' || mode === 'shadow_warlord') return 'shadow_king';
   return 'day';
 }
 
@@ -557,7 +558,12 @@ export function SceneViewport({
       clearBattleEntities();
       let enemyIdx = 0;
       for (const f of match.fighters) {
-        const rig = createSamuraiRig(f.armorTier, f.weaponId, f.positionRank);
+        const rig = createSamuraiRig(
+          f.armorTier,
+          f.weaponId,
+          f.positionRank,
+          f.secondaryWeaponId,
+        );
         const scale = f.isBoss ? 1.35 : f.positionRank === 'creator' ? 1.08 : 1.0;
         rig.root.scale.setScalar(scale);
         rig.root.userData.baseEmissive = rig.materials.primary.emissiveIntensity;
@@ -1440,6 +1446,10 @@ export function SceneViewport({
           }
           vfx.spawnArmorLightningCast(ev.x, ev.z, ev.angle, ev.colorHex);
           shakeTrauma = Math.min(1, shakeTrauma + 0.22);
+        } else if (ev.type === 'boss_fireball') {
+          soundEngine.playFireballLaunch();
+          vfx.spawnFireballCast(ev.x, ev.z, ev.angle);
+          shakeTrauma = Math.min(1, shakeTrauma + 0.24);
         } else if (ev.type === 'potion_drink') {
           soundEngine.playPotionDrink();
           vfxOriginA.x = ev.x;
@@ -1491,8 +1501,12 @@ export function SceneViewport({
       const player = match.fighters.find((f) => f.isPlayer) ?? match.fighters[0];
       if (!player) return 45;
 
-      // Shadow King dramatic low-angle intro sweep -> glides seamlessly back to player as countdown hits 0
-      if (match.mode === 'shadow_king' && match.phase === 'intro' && !reducedMotion) {
+      // Shadow King / Shadow Warlord dramatic low-angle intro sweep -> glides seamlessly back to player as countdown hits 0
+      if (
+        (match.mode === 'shadow_king' || match.mode === 'shadow_warlord') &&
+        match.phase === 'intro' &&
+        !reducedMotion
+      ) {
         const boss = match.fighters.find((f) => f.isBoss);
         if (boss && match.introTimer > 0.55) {
           const isPortraitIntro = camera.aspect < 0.78;
@@ -1791,13 +1805,19 @@ export function SceneViewport({
           victoryOrbitAngle = 0.35;
           arena.setPillarLayout(
             activeMatch.pillars,
-            activeMatch.mode === 'shadow_king' ? 'obsidian' : 'stone',
+            activeMatch.mode === 'shadow_king' || activeMatch.mode === 'shadow_warlord'
+              ? 'obsidian'
+              : 'stone',
           );
           rebuildBattleRigs(activeMatch, showWireframe);
         }
 
-        // Shadow King arrival roar + crimson sheet-lightning once at match intro start
-        if (activeMatch.mode === 'shadow_king' && activeMatch.phase === 'intro' && !bossIntroRoared) {
+        // Boss arrival roar + crimson sheet-lightning once at match intro start
+        if (
+          (activeMatch.mode === 'shadow_king' || activeMatch.mode === 'shadow_warlord') &&
+          activeMatch.phase === 'intro' &&
+          !bossIntroRoared
+        ) {
           bossIntroRoared = true;
           soundEngine.playBossIntroRoar();
           weather.triggerLightningFlash(0xff2a1f);
@@ -2123,6 +2143,16 @@ export function SceneViewport({
                   spinSpeed: 0,
                   dispose: bolt.dispose,
                 };
+              } else if (p.isFireball) {
+                const fb = createFireballGroup();
+                mesh = {
+                  group: fb.group,
+                  weaponId: p.weaponId,
+                  tierId: p.weaponTier,
+                  spinAxis: 'none',
+                  spinSpeed: 0,
+                  dispose: fb.dispose,
+                };
               } else {
                 mesh = createProjectileMesh(p.weaponId, p.weaponTier);
               }
@@ -2132,16 +2162,21 @@ export function SceneViewport({
             mesh.group.position.set(p.x, p.y, p.z);
             if (
               emitEmberNow &&
-              (p.isArmorLightning || p.weaponId === 'grenade' || p.weaponId === 'grenade_launcher')
+              (p.isArmorLightning ||
+                p.isFireball ||
+                p.weaponId === 'grenade' ||
+                p.weaponId === 'grenade_launcher')
             ) {
               vfxOriginA.x = p.x;
               vfxOriginA.y = p.y;
               vfxOriginA.z = p.z;
               vfx.emitEmberTrail(
                 vfxOriginA,
-                p.isArmorLightning && p.boltColorHex
-                  ? hexStringToNumber(p.boltColorHex)
-                  : hexStringToNumber(TIERS[p.weaponTier].material.emissiveHex),
+                p.isFireball
+                  ? 0xff5a1f
+                  : p.isArmorLightning && p.boltColorHex
+                    ? hexStringToNumber(p.boltColorHex)
+                    : hexStringToNumber(TIERS[p.weaponTier].material.emissiveHex),
               );
             }
             if ((p.fuseTimer ?? 0) > 0) {
@@ -2506,7 +2541,7 @@ export function SceneViewport({
         !(
           phase === 'battle' &&
           activeMatch &&
-          ((activeMatch.mode === 'shadow_king' &&
+          (((activeMatch.mode === 'shadow_king' || activeMatch.mode === 'shadow_warlord') &&
             activeMatch.phase === 'intro' &&
             activeMatch.introTimer > 0.55) ||
             (activeMatch.phase === 'ended' && activeMatch.outcome === 'victory'))

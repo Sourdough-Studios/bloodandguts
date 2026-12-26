@@ -13,6 +13,7 @@ import {
   Sparkles,
   Swords,
   Trophy,
+  Zap,
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import { POTIONS, TIERS, WEAPONS, getSamuraiMasteryTitle } from '../game/catalog';
@@ -188,6 +189,7 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
       tournament.championName,
   );
   const isShadowKingVictory = Boolean(isVictory && matchHud?.mode === 'shadow_king');
+  const isShadowWarlordVictory = Boolean(isVictory && matchHud?.mode === 'shadow_warlord');
   const hasEquippablePrize = Boolean(
     isVictory &&
       lastPrize &&
@@ -204,6 +206,9 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
     const pLabel = `${matchHud.player.displayName.toUpperCase()} (${pTier.toUpperCase()})`;
     if (matchHud.mode === 'shadow_king') {
       return `${pLabel}  VS  SHADOW KING`;
+    }
+    if (matchHud.mode === 'shadow_warlord') {
+      return `${pLabel}  VS  SHADOW WARLORD`;
     }
     const foe = matchHud.enemies[0];
     if (!foe) return null;
@@ -301,7 +306,9 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
               {arcadeMatchupLine && (
                 <div
                   className={`font-stat mx-auto mt-0.5 max-w-[88vw] truncate text-[10px] font-extrabold uppercase tracking-[0.12em] sm:text-xs sm:tracking-[0.16em] ${
-                    matchHud?.mode === 'shadow_king' ? 'text-[#f28a80]' : 'text-[#f7de9c]'
+                    matchHud?.mode === 'shadow_king' || matchHud?.mode === 'shadow_warlord'
+                      ? 'text-[#f28a80]'
+                      : 'text-[#f7de9c]'
                   }`}
                 >
                   {arcadeMatchupLine}
@@ -425,14 +432,14 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                 className={`mx-auto mb-2 flex h-14 w-14 -rotate-3 items-center justify-center border-2 shadow-lg ${
                   isTournamentChampion
                     ? 'border-[#f7de88] bg-[#b8860b] text-[#14100e]'
-                    : isShadowKingVictory
+                    : isShadowKingVictory || isShadowWarlordVictory
                       ? 'hanko-stamp'
                       : isVictory
                         ? 'border-[#e8be5a] bg-[#2a1f10] text-[#e8be5a]'
                         : 'border-[#cf2a1e] bg-[#2b0f0e] text-[#e0382b]'
                 }`}
               >
-                {isTournamentChampion || isShadowKingVictory ? (
+                {isTournamentChampion || isShadowKingVictory || isShadowWarlordVictory ? (
                   <Crown className="h-7 w-7" />
                 ) : isVictory ? (
                   <Trophy className="h-7 w-7" />
@@ -441,18 +448,22 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                 )}
               </div>
 
-              {(isTournamentChampion || isShadowKingVictory) && (
+              {(isTournamentChampion || isShadowKingVictory || isShadowWarlordVictory) && (
                 <div className="hanko-stamp mb-1 inline-flex -rotate-2 items-center gap-1.5 px-3 py-0.5 text-[10px] font-black uppercase tracking-[0.16em]">
                   <Trophy className="h-3 w-3" />
                   <span>
-                    {isTournamentChampion ? 'Grand Final Crest' : 'Shadow King Boss Slain'}
+                    {isTournamentChampion
+                      ? 'Grand Final Crest'
+                      : isShadowWarlordVictory
+                        ? 'Shadow Warlord Boss Slain'
+                        : 'Shadow King Boss Slain'}
                   </span>
                 </div>
               )}
 
               <h2
                 className={`font-brush uppercase tracking-[0.1em] sm:tracking-[0.14em] ${
-                  isTournamentChampion || isShadowKingVictory
+                  isTournamentChampion || isShadowKingVictory || isShadowWarlordVictory
                     ? 'text-2xl text-[#f7de9c] sm:text-3xl'
                     : isVictory
                       ? 'text-3xl text-[#e8be5a]'
@@ -461,11 +472,13 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
               >
                 {isTournamentChampion
                   ? 'Tournament Champion!'
-                  : isShadowKingVictory
-                    ? 'Shadow King Vanquished!'
-                    : isVictory
-                      ? 'Victory!'
-                      : 'Defeat'}
+                  : isShadowWarlordVictory
+                    ? 'Shadow Warlord Vanquished!'
+                    : isShadowKingVictory
+                      ? 'Shadow King Vanquished!'
+                      : isVictory
+                        ? 'Victory!'
+                        : 'Defeat'}
               </h2>
 
               {matchHud.wonWithAcer && (
@@ -539,6 +552,13 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                 )}
 
                 <div className="font-stat mt-2.5 flex flex-wrap gap-1.5">
+                  {lastPrize.unlockedLightning && (
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap border-2 border-[#38bdf8] bg-[#0b2a3d] px-2.5 py-1 text-xs font-black uppercase text-[#bae6fd] shadow">
+                      <Zap className="h-3.5 w-3.5 shrink-0 text-[#38bdf8]" aria-hidden="true" />
+                      Lightning Power Unlocked!
+                    </span>
+                  )}
+
                   {lastPrize.unlockedArmors.map((tierId) => {
                     const tier = TIERS[tierId];
                     return (

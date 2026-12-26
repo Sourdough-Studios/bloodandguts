@@ -132,7 +132,7 @@ const SHADOW_KING_PILLARS: readonly ArenaPillar[] = [
 
 export function getArenaPillarsForMode(mode: CombatMode): readonly ArenaPillar[] {
   if (mode === 'ffa') return FFA_PILLARS;
-  if (mode === 'shadow_king') return SHADOW_KING_PILLARS;
+  if (mode === 'shadow_king' || mode === 'shadow_warlord') return SHADOW_KING_PILLARS;
   return ARENA_PILLARS;
 }
 
@@ -259,7 +259,7 @@ export function getAiDefensiveIq(
   const rank = TIERS[tierId]?.rank ?? 1; // 1..12
   const tierNorm = Math.min(1, Math.max(0, (rank - 1) / 10)); // 0.0 (Emerald) -> 1.0 (Shadow King/Golden Crown)
   const modeBonus =
-    mode === 'shadow_king'
+    mode === 'shadow_king' || mode === 'shadow_warlord'
       ? 0.22
       : mode === 'tournament'
         ? tournamentRound === 3
@@ -341,9 +341,12 @@ function createFighter(params: {
   isAllyAcer?: boolean;
   isBoss?: boolean;
   teamId: string;
+  displayName?: string;
   weaponId: WeaponId;
+  secondaryWeaponId?: WeaponId;
   weaponTier: TierId;
   armorTier: TierId;
+  lightningUnlocked?: boolean;
   specialAbility: SpecialAbilityId;
   positionRank: PowerPosition;
   x: number;
@@ -362,10 +365,12 @@ function createFighter(params: {
     bossSpecialCycleIndex: params.isBoss ? 0 : undefined,
     bossRingCooldown: params.isBoss ? 4.5 : undefined,
     teamId: params.teamId,
-    displayName: getWeaponDisplayName(params.weaponId),
+    displayName: params.displayName ?? getWeaponDisplayName(params.weaponId),
     weaponId: params.weaponId,
+    secondaryWeaponId: params.secondaryWeaponId,
     weaponTier: params.weaponTier,
     armorTier: params.armorTier,
+    lightningUnlocked: Boolean(params.lightningUnlocked),
     specialAbility: params.specialAbility,
     positionRank: params.positionRank,
     hitsRemaining: maxHits,
@@ -606,6 +611,7 @@ export function createMatch(options: CreateMatchOptions): MatchState {
       weaponId: profile.equippedWeapon,
       weaponTier: profile.equippedWeaponTier,
       armorTier: profile.equippedArmor,
+      lightningUnlocked: Boolean(profile.lightningUnlocked),
       specialAbility: profile.equippedSpecial,
       positionRank: profile.position,
       x: playerStartX,
@@ -764,6 +770,30 @@ export function createMatch(options: CreateMatchOptions): MatchState {
         },
       }),
     );
+  } else if (mode === 'shadow_warlord') {
+    fighters.push(
+      createFighter({
+        id: 'boss_shadow_warlord',
+        isPlayer: false,
+        isBoss: true,
+        teamId: 'shadow_warlord_team',
+        displayName: 'Sword & Bow',
+        weaponId: 'sword',
+        secondaryWeaponId: 'bow',
+        weaponTier: 'shadow_king',
+        armorTier: 'shadow_king',
+        specialAbility: 'lava_rise',
+        positionRank: 'god',
+        x: 0,
+        z: -11,
+        facingAngle: 0,
+        potions: {
+          flame_resistance_potion: 2,
+          water_bottle: 2,
+          gold_resistance_potion: 2,
+        },
+      }),
+    );
   }
 
   // Co-op balance: when Acer (20 HP Creator) fights alongside the player, reinforce rivals so the player contributes meaningfully.
@@ -866,6 +896,7 @@ export function generateVictoryPrize(
 
   let hydrobucks = 80;
   let headline = 'Victory Spoils!';
+  let unlockedLightning = false;
 
   const randomPotion = pickRandom(POTION_ORDER, rng);
   potions[randomPotion] = 1;
@@ -926,6 +957,20 @@ export function generateVictoryPrize(
     } else if (lockedStandardTiers.length > 0) {
       unlockedArmors.push(lockedStandardTiers[lockedStandardTiers.length - 1]);
     }
+  } else if (mode === 'shadow_warlord') {
+    hydrobucks = 500;
+    headline = 'Shadow Warlord Defeated!';
+    potions.flame_resistance_potion = 2;
+    potions.water_bottle = 2;
+    potions.gold_resistance_potion = 2;
+    if (!profile.lightningUnlocked) {
+      unlockedLightning = true;
+    } else if (!profile.unlockedArmors.includes('shadow_king')) {
+      unlockedArmors.push('shadow_king');
+      unlockedWeaponTiers.push('shadow_king');
+    } else if (lockedStandardTiers.length > 0) {
+      unlockedArmors.push(lockedStandardTiers[lockedStandardTiers.length - 1]);
+    }
   }
 
   const highlights: MatchCombatStats = combatStats
@@ -939,8 +984,14 @@ export function generateVictoryPrize(
       unlockedArmors,
       unlockedWeapons,
       unlockedWeaponTiers,
+      unlockedLightning,
       potions: profile.infinitePotions ? {} : potions,
-      headline: mode === 'shadow_king' ? 'Creator Vanquished Shadow King!' : `${headline} (Creator)`,
+      headline:
+        mode === 'shadow_king'
+          ? 'Creator Vanquished Shadow King!'
+          : mode === 'shadow_warlord'
+            ? 'Creator Vanquished Shadow Warlord!'
+            : `${headline} (Creator)`,
       isCreatorProfile: true,
       styleRank,
       styleBonusHb: 0,
@@ -953,6 +1004,7 @@ export function generateVictoryPrize(
     unlockedArmors,
     unlockedWeapons,
     unlockedWeaponTiers,
+    unlockedLightning,
     potions,
     headline,
     isCreatorProfile: false,
@@ -2058,10 +2110,15 @@ function executeAttack(
     }
   }
 
-  // Armor-Enabled Lightning Shooting (electric, god, infinite, golden_crown) on heavy, combo_3, or parry_riposte!
-  const lightningSpec = TIERS[attacker.armorTier].armorLightning;
+  // Armor-Enabled OR Shadow-Warlord-Unlocked Lightning Shooting on heavy, combo_3, or parry_riposte!
+  const armorLightningSpec = TIERS[attacker.armorTier].armorLightning;
+  const effectiveLightning = armorLightningSpec
+    ? { boltHex: armorLightningSpec.boltHex, piercing: armorLightningSpec.piercing }
+    : attacker.lightningUnlocked
+      ? { boltHex: '#38bdf8', piercing: true }
+      : null;
   if (
-    lightningSpec &&
+    effectiveLightning &&
     attacker.armorLightningCooldown <= 0 &&
     (attackKind === 'heavy' || attackKind === 'combo_3' || attackKind === 'parry_riposte')
   ) {
@@ -2086,10 +2143,10 @@ function executeAttack(
       aoeRadius: 0,
       isExplosive: false,
       hitsDamage: 1,
-      piercing: lightningSpec.piercing,
+      piercing: effectiveLightning.piercing,
       isArmorLightning: true,
-      boltColorHex: lightningSpec.boltHex,
-      hitTargetIds: lightningSpec.piercing ? [] : undefined,
+      boltColorHex: effectiveLightning.boltHex,
+      hitTargetIds: effectiveLightning.piercing ? [] : undefined,
     });
     events.push({
       type: 'armor_lightning',
@@ -2098,7 +2155,7 @@ function executeAttack(
       x: attacker.x,
       z: attacker.z,
       angle: boltAngle,
-      colorHex: lightningSpec.boltHex,
+      colorHex: effectiveLightning.boltHex,
     });
   }
 }
@@ -2536,8 +2593,92 @@ function updateAiFighter(
     return;
   }
 
+  // Boss II (Shadow Warlord): Mid/Long range (> 4.5u) fires Shadow Bow arrows & blazing Fireballs (3-Fireball Fan in Phase 2!)
+  if (ai.id === 'boss_shadow_warlord' && ai.attackCooldown <= 0 && dist > 4.5 && dist <= 19) {
+    const shootFireball = ai.bossPhase === 2 ? rng() < 0.62 : rng() < 0.48;
+    if (shootFireball) {
+      ai.attackCooldown = ai.bossPhase === 2 ? 0.92 : 1.15;
+      setFighterAction(ai, 'attack', 0.34);
+      const fanIndices = ai.bossPhase === 2 ? [-1, 0, 1] : [0];
+      for (const idx of fanIndices) {
+        const ang = ai.facingAngle + idx * 0.24;
+        state.projectiles.push({
+          id: nextUid('fball'),
+          ownerId: ai.id,
+          teamId: ai.teamId,
+          weaponId: 'bow',
+          weaponTier: 'shadow_king',
+          x: ai.x + Math.sin(ang) * 1.25,
+          y: 1.4,
+          z: ai.z + Math.cos(ang) * 1.25,
+          vx: Math.sin(ang) * 20,
+          vy: 0,
+          vz: Math.cos(ang) * 20,
+          age: 0,
+          maxAge: 1.05,
+          aoeRadius: 2.5,
+          isExplosive: false,
+          isFireball: true,
+          hitsDamage: 1,
+        });
+      }
+      events.push({
+        type: 'boss_fireball',
+        attackerId: ai.id,
+        x: ai.x,
+        z: ai.z,
+        angle: ai.facingAngle,
+      });
+      return;
+    }
+
+    // Fast Shadow Bow arrow volley
+    ai.attackCooldown = ai.bossPhase === 2 ? 0.72 : 0.92;
+    setFighterAction(ai, 'attack', 0.28);
+    const ang = ai.facingAngle;
+    state.projectiles.push({
+      id: nextUid('sarrow'),
+      ownerId: ai.id,
+      teamId: ai.teamId,
+      weaponId: 'bow',
+      weaponTier: 'shadow_king',
+      x: ai.x + Math.sin(ang) * 1.15,
+      y: 1.38,
+      z: ai.z + Math.cos(ang) * 1.15,
+      vx: Math.sin(ang) * 26,
+      vy: 0,
+      vz: Math.cos(ang) * 26,
+      age: 0,
+      maxAge: 0.9,
+      aoeRadius: 0,
+      isExplosive: false,
+      hitsDamage: 1,
+    });
+    events.push({
+      type: 'attack',
+      attackerId: ai.id,
+      weaponId: 'bow',
+      archetype: 'ranged',
+      attackKind: 'combo_1',
+      comboStep: 0,
+      flowCount: ai.flowCount,
+      x: ai.x,
+      z: ai.z,
+      angle: ang,
+    });
+    return;
+  }
+
   // Shadow King Phase 2: 3-Way Trident Storm Fan (deflectable via Perfect Parry!)
-  if (ai.isBoss && ai.bossPhase === 2 && ai.attackCooldown <= 0 && dist > 3.8 && dist <= 15 && rng() < 0.35) {
+  if (
+    ai.isBoss &&
+    ai.weaponId === 'trident' &&
+    ai.bossPhase === 2 &&
+    ai.attackCooldown <= 0 &&
+    dist > 3.8 &&
+    dist <= 15 &&
+    rng() < 0.35
+  ) {
     ai.attackCooldown = 1.05;
     setFighterAction(ai, 'attack', 0.34);
     for (let i = -1; i <= 1; i += 1) {
@@ -2673,7 +2814,7 @@ function stepProjectiles(state: MatchState, dt: number, events: CombatEvent[]): 
       }
     }
     if (hitPillar) {
-      if (proj.isExplosive) {
+      if (proj.isExplosive || proj.isFireball) {
         const blastRadius = Math.max(proj.aoeRadius, 1.4);
         events.push({
           type: 'explosion',
@@ -2774,10 +2915,10 @@ function stepProjectiles(state: MatchState, dt: number, events: CombatEvent[]): 
       proj.isExplosive && proj.y <= 0.15 && (proj.bouncesRemaining ?? 0) <= 0 && proj.fuseTimer == null;
     const expired = proj.age >= proj.maxAge;
 
-    if (hitSomething || hitGround || fuseDetonated || (expired && proj.isExplosive)) {
-      if (proj.isExplosive || (proj.aoeRadius > 0 && !proj.piercing)) {
+    if (hitSomething || hitGround || fuseDetonated || (expired && (proj.isExplosive || proj.isFireball))) {
+      if (proj.isExplosive || proj.isFireball || (proj.aoeRadius > 0 && !proj.piercing)) {
         const blastRadius = Math.max(proj.aoeRadius, 1.4);
-        if (proj.isExplosive) {
+        if (proj.isExplosive || proj.isFireball) {
           events.push({
             type: 'explosion',
             ownerId: proj.ownerId,

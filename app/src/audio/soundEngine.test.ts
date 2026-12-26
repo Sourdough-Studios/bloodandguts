@@ -185,6 +185,7 @@ describe('soundEngine', () => {
       engine.playLastBreath();
       engine.playProjectileDeflect();
       engine.playArmorLightning();
+      engine.playFireballLaunch();
       engine.playHit(true);
       engine.playExplosion();
       engine.playSpecialCast('lava_rise');
@@ -260,6 +261,7 @@ describe('soundEngine', () => {
     expect(typeof soundEngine.playLastBreath).toBe('function');
     expect(typeof soundEngine.playProjectileDeflect).toBe('function');
     expect(typeof soundEngine.playArmorLightning).toBe('function');
+    expect(typeof soundEngine.playFireballLaunch).toBe('function');
     expect(typeof soundEngine.playHit).toBe('function');
     expect(typeof soundEngine.playExplosion).toBe('function');
     expect(typeof soundEngine.playSpecialCast).toBe('function');
@@ -485,6 +487,7 @@ describe('soundEngine', () => {
       ['playLastBreath', () => engine.playLastBreath()],
       ['playProjectileDeflect', () => engine.playProjectileDeflect()],
       ['playArmorLightning', () => engine.playArmorLightning()],
+      ['playFireballLaunch', () => engine.playFireballLaunch()],
       ['playHit(true)', () => engine.playHit(true)],
       ['playExplosion', () => engine.playExplosion()],
       ['playSpecialWarning', () => engine.playSpecialWarning()],

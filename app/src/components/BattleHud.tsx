@@ -180,7 +180,9 @@ const EnemyCard: React.FC<{
             />
           )}
           <span className="font-woodblock truncate uppercase leading-tight">
-            {isBoss ? `SHADOW KING (${enemy.displayName})` : enemy.displayName}
+            {isBoss
+              ? `${enemy.id === 'boss_shadow_warlord' ? 'SHADOW WARLORD' : 'SHADOW KING'} (${enemy.displayName})`
+              : enemy.displayName}
           </span>
           {isLastHit ? (
             <span className="hanko-stamp shrink-0 -rotate-2 px-1.5 py-0 text-[9px] font-black uppercase tracking-wider">

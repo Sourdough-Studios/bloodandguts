@@ -24,7 +24,7 @@ import {
   GRASS_TUFT_COUNT,
   WILDFLOWER_COUNT,
 } from './grasslandsArena';
-import { createCombatVfx, createLightningBoltGroup } from '../vfx/combatVfx';
+import { createCombatVfx, createFireballGroup, createLightningBoltGroup } from '../vfx/combatVfx';
 
 function countPointLights(obj: THREE.Object3D): number {
   let count = 0;
@@ -173,6 +173,17 @@ describe('samuraiRig — Articulated Samurai Warrior & Animations', () => {
     bossRig.updateOverheadHp(12, 15, true);
     expect(bossRig.overheadGroup.visible).toBe(true);
     bossRig.dispose();
+
+    // Boss II: Shadow Warlord dual-armed (Shadow King armor + Sword in hand + Bow on back)
+    const warlordRig = createSamuraiRig('shadow_king', 'sword', 'god', 'bow');
+    expect(warlordRig.secondaryWeaponId).toBe('bow');
+    expect(warlordRig.secondaryWeapon).not.toBeNull();
+    expect(countPointLights(warlordRig.root)).toBe(0);
+    warlordRig.setSecondaryWeapon(null);
+    expect(warlordRig.secondaryWeaponId).toBeNull();
+    warlordRig.setSecondaryWeapon('bow');
+    expect(warlordRig.secondaryWeaponId).toBe('bow');
+    expect(() => warlordRig.dispose()).not.toThrow();
   });
 
   it('animates smoothly across all 11 animation states including KO tumble and victory pose', () => {
@@ -372,6 +383,13 @@ describe('combatVfx — Pooled 3D Combat & Special Ability VFX', () => {
     expect(bolt.group.children.length).toBeGreaterThanOrEqual(4);
     expect(countPointLights(bolt.group)).toBe(0);
     expect(() => bolt.dispose()).not.toThrow();
+
+    // Boss II Shadow Warlord: Fireball cast VFX & blazing 3D fireball mesh
+    vfx.spawnFireballCast(0, 0, Math.PI / 3);
+    const fireball = createFireballGroup();
+    expect(fireball.group.children.length).toBeGreaterThanOrEqual(4);
+    expect(countPointLights(fireball.group)).toBe(0);
+    expect(() => fireball.dispose()).not.toThrow();
 
     expect(countPointLights(vfx.group)).toBe(0);
 

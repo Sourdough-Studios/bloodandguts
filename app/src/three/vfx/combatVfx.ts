@@ -82,6 +82,8 @@ export interface CombatVfxManager {
   spawnArmorLightningCast: (x: number, z: number, angle: number, colorHex?: string | number) => void;
   /** Armor-Enabled Lightning Shooting: crackling electric impact cross-flash + double shock-rings + zig-zag sparks */
   spawnArmorLightningImpact: (x: number, z: number, colorHex?: string | number) => void;
+  /** Boss II Shadow Warlord: blazing furnace fireball cast flash + launch ring + fiery embers */
+  spawnFireballCast: (x: number, z: number, angle: number) => void;
   spawnDashAfterimage: (origin: Vec3Like, yaw: number, colorHex?: number) => void;
   /** Phase 1 & Interplay VFX */
   spawnPerfectParry: (origin: Vec3Like) => void;
@@ -594,6 +596,73 @@ export function createLightningBoltGroup(
       tipGeo.dispose();
       outerMat.dispose();
       coreMat.dispose();
+    },
+  };
+}
+
+/**
+ * Creates a blazing 3D Fireball projectile mesh for Boss II (Shadow Warlord):
+ * molten-gold core + fiery vermilion flame corona + swept trailing flame tail + ember halo ring
+ * (oriented along +Z, zero PointLights, clean dispose()).
+ */
+export function createFireballGroup(): { group: THREE.Group; dispose: () => void } {
+  const root = new THREE.Group();
+  root.name = 'shadow_warlord_fireball';
+
+  const coreGeo = new THREE.SphereGeometry(0.28, 12, 10);
+  const coronaGeo = new THREE.IcosahedronGeometry(0.46, 1);
+  const tailGeo = new THREE.ConeGeometry(0.36, 1.15, 10);
+  tailGeo.rotateX(-Math.PI / 2);
+  const haloGeo = new THREE.TorusGeometry(0.42, 0.045, 6, 16);
+
+  const coreMat = new THREE.MeshBasicMaterial({
+    color: 0xfff4c2,
+    transparent: true,
+    opacity: 0.98,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const coronaMat = new THREE.MeshBasicMaterial({
+    color: 0xff4d0a,
+    transparent: true,
+    opacity: 0.85,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const tailMat = new THREE.MeshBasicMaterial({
+    color: 0xff881a,
+    transparent: true,
+    opacity: 0.72,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const haloMat = new THREE.MeshBasicMaterial({
+    color: 0xffcc33,
+    transparent: true,
+    opacity: 0.82,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+
+  const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+  const coronaMesh = new THREE.Mesh(coronaGeo, coronaMat);
+  const tailMesh = new THREE.Mesh(tailGeo, tailMat);
+  tailMesh.position.z = -0.58;
+  const haloMesh = new THREE.Mesh(haloGeo, haloMat);
+
+  root.add(coreMesh, coronaMesh, tailMesh, haloMesh);
+
+  return {
+    group: root,
+    dispose() {
+      coreGeo.dispose();
+      coronaGeo.dispose();
+      tailGeo.dispose();
+      haloGeo.dispose();
+      coreMat.dispose();
+      coronaMat.dispose();
+      tailMat.dispose();
+      haloMat.dispose();
     },
   };
 }
@@ -1702,6 +1771,55 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
         -2,
         0.86,
         i % 3 === 0 ? 0xffffff : hex
+      );
+    }
+  }
+
+  function spawnFireballCast(x: number, z: number, angle: number): void {
+    const fx = Math.sin(angle);
+    const fz = Math.cos(angle);
+    const origin: Vec3Like = { x, y: 0, z };
+
+    spawnAnimeCrossFlash({ x: x + fx * 0.7, y: 1.25, z: z + fz * 0.7 }, 0xff5500, 1.65);
+    spawnBurstRing(origin, 1.22, 0xff4d0a, 0xffe066, 0.28, 2.6, 0.32);
+
+    // 18 forward-blasting fiery embers
+    for (let i = 0; i < 18; i++) {
+      const spread = (nextRand() - 0.5) * 1.1;
+      const a = angle + spread;
+      const spd = 4.8 + nextRand() * 6.4;
+      emitAdditive(
+        x + fx * 0.6 + (nextRand() - 0.5) * 0.3,
+        1.18 + (nextRand() - 0.5) * 0.3,
+        z + fz * 0.6 + (nextRand() - 0.5) * 0.3,
+        Math.sin(a) * spd,
+        0.8 + (nextRand() - 0.3) * 3.2,
+        Math.cos(a) * spd,
+        0.26 + nextRand() * 0.18,
+        0.82 + nextRand() * 0.48,
+        -5,
+        0.94,
+        i % 3 === 0 ? 0xffe066 : 0xff4d0a
+      );
+    }
+
+    // 8 dark furnace smoke puffs
+    for (let i = 0; i < 8; i++) {
+      const spread = (nextRand() - 0.5) * 1.2;
+      const a = angle + spread;
+      const spd = 2.0 + nextRand() * 2.8;
+      emitAlpha(
+        x + fx * 0.5,
+        1.15 + (nextRand() - 0.5) * 0.25,
+        z + fz * 0.5,
+        Math.sin(a) * spd,
+        0.8 + nextRand() * 1.2,
+        Math.cos(a) * spd,
+        0.38 + nextRand() * 0.2,
+        0.72 + nextRand() * 0.42,
+        -1.0,
+        0.92,
+        0x241614
       );
     }
   }
@@ -3567,6 +3685,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     updateStormRing,
     spawnArmorLightningCast,
     spawnArmorLightningImpact,
+    spawnFireballCast,
     spawnDashAfterimage,
     spawnPerfectParry,
     spawnGuardBlock,

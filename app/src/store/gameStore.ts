@@ -53,6 +53,7 @@ export interface FighterHudSummary {
   bossPhase?: 1 | 2;
   displayName: string;
   weaponId: WeaponId;
+  secondaryWeaponId?: WeaponId;
   armorTier: TierId;
   specialAbility: SpecialAbilityId;
   positionRank: FighterState['positionRank'];
@@ -145,6 +146,10 @@ export function hydrateProfile(
       ...defaults.potions,
       ...(saved?.potions ?? {}),
     },
+    lightningUnlocked:
+      typeof saved?.lightningUnlocked === 'boolean'
+        ? saved.lightningUnlocked
+        : Boolean(defaults.lightningUnlocked),
     winStreak: typeof saved?.winStreak === 'number' && Number.isFinite(saved.winStreak)
       ? Math.max(0, Math.floor(saved.winStreak))
       : 0,
@@ -234,6 +239,7 @@ export function buildMatchHudSnapshot(match: MatchState): MatchHudSnapshot {
       bossPhase: f.bossPhase,
       displayName: f.displayName,
       weaponId: f.weaponId,
+      secondaryWeaponId: f.secondaryWeaponId,
       armorTier: f.armorTier,
       specialAbility: f.specialAbility,
       positionRank: f.positionRank,
@@ -1148,7 +1154,8 @@ export const useGameStore = create<GameState>((set, get) => ({
           if (
             prize.unlockedArmors.length > 0 ||
             prize.unlockedWeapons.length > 0 ||
-            prize.unlockedWeaponTiers.length > 0
+            prize.unlockedWeaponTiers.length > 0 ||
+            prize.unlockedLightning
           ) {
             hasUnseenArmoryUnlock = true;
           }
@@ -1177,6 +1184,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             unlockedArmors: nextArmors,
             unlockedWeapons: nextWeapons,
             unlockedWeaponTiers: nextWeaponTiers,
+            lightningUnlocked: Boolean(profile.lightningUnlocked || prize.unlockedLightning),
             potions: nextPotions,
             wins: profile.wins + 1,
             winStreak: nextWinStreak,
