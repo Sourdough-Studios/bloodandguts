@@ -971,6 +971,19 @@ export function SceneViewport({
           vfxOriginA.y = 0.1;
           vfxOriginA.z = ev.z;
           vfx.spawnHeavyWindup(vfxOriginA, 0xf97316);
+          // Sekiro-style crimson-gold telegraph glint right on the weapon tip for crisp Perfect Parry timing
+          const windupRig = fighterRigs.get(ev.attackerId);
+          if (windupRig) {
+            sampleWeaponBladeWorld(windupRig, bladeBase, bladeTip);
+            vfxOriginA.x = bladeTip.x;
+            vfxOriginA.y = bladeTip.y;
+            vfxOriginA.z = bladeTip.z;
+          } else {
+            vfxOriginA.x = ev.x;
+            vfxOriginA.y = 1.45;
+            vfxOriginA.z = ev.z;
+          }
+          vfx.spawnAnimeCrossFlash(vfxOriginA, 0xff9e2c, 0.72);
         } else if (ev.type === 'guard_block') {
           soundEngine.playGuardBlock();
           if (ev.defenderId === 'player' || ev.attackerId === 'player') {

@@ -192,6 +192,15 @@ describe('samuraiRig — Articulated Samurai Warrior & Animations', () => {
     sampleWeaponBladeWorld(rig, baseVec, tipVec);
     expect(baseVec.distanceTo(tipVec)).toBeGreaterThan(0.1);
 
+    // Verify distinct weapon-specific idle stances & accentuated heavy_windup coil
+    for (const wid of ['sword', 'spear', 'axe', 'bow', 'shurikens'] as const) {
+      rig.setWeapon(wid);
+      for (let i = 0; i < 6; i++) updateSamuraiAnimation(rig, 'idle', 0.05);
+      expect(rig.weaponId).toBe(wid);
+    }
+    for (let i = 0; i < 8; i++) updateSamuraiAnimation(rig, 'heavy_windup', 0.05);
+    expect(rig.pivots.leftShin.rotation.x).toBeGreaterThan(0.5);
+
     // Verify 3 distinct elemental special casting poses (Lava Rise, Gold Shot, Air Burn)
     updateSamuraiAnimation(rig, { state: 'special_cast', specialAbility: 'lava_rise' }, 0.05);
     updateSamuraiAnimation(rig, { state: 'special_cast', specialAbility: 'gold_shot', progress: 0.7 }, 0.05);

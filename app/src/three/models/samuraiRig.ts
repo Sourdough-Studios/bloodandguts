@@ -1185,28 +1185,119 @@ export function updateSamuraiAnimation(
 
   switch (nextState) {
     case 'idle': {
-      // Athletic grounded samurai stance with slight knee sink & elbow cock
+      // Weapon-specific heroic martial stances (0 extra draw calls, zero allocations!)
       const breathe = Math.sin(t * 2.4);
-      hipsY = 0.93 + breathe * 0.016;
-      torsoRotX = 0.06 + breathe * 0.022;
-      torsoRotY = -0.18 + Math.sin(t * 1.1) * 0.05;
-      headRotY = 0.16;
-      leftLegX = -0.12;
-      rightLegX = 0.08;
-      leftLegY = 0.22;
-      rightLegY = -0.22;
-      leftLegZ = -0.14;
-      rightLegZ = 0.14;
-      leftKneeX = 0.22;
-      rightKneeX = 0.18;
-      leftArmX = isForwardRanged ? -0.76 + breathe * 0.04 : -0.26 + breathe * 0.04;
-      leftElbowX = isForwardRanged ? -0.45 : -0.36;
-      rightArmX = isForwardRanged ? -0.92 - breathe * 0.04 : -0.46 - breathe * 0.04;
-      rightElbowX = isForwardRanged ? -0.28 : -0.42;
-      leftArmZ = 0.28;
-      rightArmY = isForwardRanged ? 0 : -0.26;
-      rightArmZ = isForwardRanged ? -0.18 : -0.34;
-      if (isForwardRanged) weaponMountX = 1.18;
+      const wid = rig.weaponId;
+      if (wid === 'spear' || wid === 'trident') {
+        // Athletic angled pike stance: wider planted footwork, polearm angled forward-high
+        hipsY = 0.91 + breathe * 0.015;
+        torsoRotX = 0.08 + breathe * 0.02;
+        torsoRotY = -0.3 + Math.sin(t * 1.1) * 0.04;
+        headRotY = 0.28;
+        leftLegX = -0.24;
+        rightLegX = 0.22;
+        leftLegY = 0.26;
+        rightLegY = -0.24;
+        leftLegZ = -0.16;
+        rightLegZ = 0.16;
+        leftKneeX = 0.34;
+        rightKneeX = 0.26;
+        leftArmX = -0.68 + breathe * 0.04;
+        leftElbowX = -0.58;
+        leftArmZ = 0.24;
+        rightArmX = -0.62 - breathe * 0.04;
+        rightElbowX = -0.45;
+        rightArmY = -0.18;
+        rightArmZ = -0.32;
+        weaponMountX = baseGripX - 0.32;
+      } else if (wid === 'axe') {
+        // Heavy power-rested stance: grounded low hips, axe held high/diagonal ready to cleave
+        hipsY = 0.89 + breathe * 0.014;
+        torsoRotX = 0.07 + breathe * 0.02;
+        torsoRotY = -0.24 + Math.sin(t * 1.0) * 0.04;
+        headRotY = 0.22;
+        leftLegX = -0.18;
+        rightLegX = 0.16;
+        leftLegY = 0.24;
+        rightLegY = -0.24;
+        leftLegZ = -0.18;
+        rightLegZ = 0.18;
+        leftKneeX = 0.38;
+        rightKneeX = 0.36;
+        leftArmX = -0.42 + breathe * 0.03;
+        leftElbowX = -0.55;
+        leftArmZ = 0.34;
+        rightArmX = -0.94 - breathe * 0.04;
+        rightElbowX = -0.72;
+        rightArmY = -0.22;
+        rightArmZ = -0.42;
+        weaponMountX = baseGripX - 0.42;
+      } else if (wid === 'bow' || wid === 'crossbow') {
+        // Focused archer ready posture: body angled sideways, weapon poised dead-level
+        hipsY = 0.92 + breathe * 0.014;
+        torsoRotX = 0.04 + breathe * 0.018;
+        torsoRotY = -0.44 + Math.sin(t * 1.0) * 0.03;
+        headRotY = 0.42;
+        leftLegX = -0.2;
+        rightLegX = 0.18;
+        leftLegY = 0.28;
+        rightLegY = -0.26;
+        leftLegZ = -0.14;
+        rightLegZ = 0.14;
+        leftKneeX = 0.26;
+        rightKneeX = 0.24;
+        leftArmX = -0.96 + breathe * 0.03;
+        leftElbowX = -0.35;
+        leftArmZ = 0.22;
+        rightArmX = -1.04 - breathe * 0.03;
+        rightElbowX = -0.32;
+        rightArmZ = -0.16;
+        weaponMountX = 1.24;
+      } else if (wid === 'shurikens' || wid === 'grenade' || wid === 'grenade_launcher') {
+        // Nimble low shinobi / grenadier crouch with poised throwing/firing arm
+        hipsY = 0.87 + breathe * 0.015;
+        torsoRotX = 0.15 + breathe * 0.022;
+        torsoRotY = -0.26 + Math.sin(t * 1.3) * 0.05;
+        headRotX = -0.1;
+        headRotY = 0.24;
+        leftLegX = -0.26;
+        rightLegX = 0.22;
+        leftLegY = 0.26;
+        rightLegY = -0.26;
+        leftLegZ = -0.17;
+        rightLegZ = 0.17;
+        leftKneeX = 0.46;
+        rightKneeX = 0.42;
+        leftArmX = isForwardRanged ? -0.82 + breathe * 0.03 : -0.58 + breathe * 0.04;
+        leftElbowX = -0.78;
+        leftArmZ = 0.36;
+        rightArmX = isForwardRanged ? -0.98 - breathe * 0.03 : -0.72 - breathe * 0.04;
+        rightElbowX = isForwardRanged ? -0.28 : -0.68;
+        rightArmY = isForwardRanged ? 0 : -0.32;
+        rightArmZ = isForwardRanged ? -0.18 : -0.44;
+        if (isForwardRanged) weaponMountX = 1.18;
+      } else {
+        // Sword / Dagger: Crisp martial Chudan-no-kamae ready guard
+        hipsY = 0.93 + breathe * 0.016;
+        torsoRotX = 0.06 + breathe * 0.022;
+        torsoRotY = -0.18 + Math.sin(t * 1.1) * 0.05;
+        headRotY = 0.16;
+        leftLegX = -0.12;
+        rightLegX = 0.08;
+        leftLegY = 0.22;
+        rightLegY = -0.22;
+        leftLegZ = -0.14;
+        rightLegZ = 0.14;
+        leftKneeX = 0.22;
+        rightKneeX = 0.18;
+        leftArmX = -0.32 + breathe * 0.04;
+        leftElbowX = -0.44;
+        rightArmX = -0.48 - breathe * 0.04;
+        rightElbowX = -0.44;
+        leftArmZ = 0.28;
+        rightArmY = -0.26;
+        rightArmZ = -0.34;
+      }
       break;
     }
 
@@ -1755,25 +1846,26 @@ export function updateSamuraiAnimation(
     }
 
     case 'heavy_windup': {
-      const tremor = Math.sin(st * 28) * 0.04;
-      hipsY = 0.84;
-      torsoRotX = -0.24;
-      torsoRotY = -0.74;
-      headRotY = 0.58;
-      leftLegX = -0.38;
-      leftKneeX = 0.58;
-      rightLegX = 0.36;
-      rightKneeX = 0.42;
-      rightArmX = -2.35 + tremor;
-      rightElbowX = -0.82;
-      rightArmY = -0.35;
-      rightArmZ = -0.35;
-      leftArmX = -1.55 + tremor;
-      leftElbowX = -0.78;
-      leftArmZ = 0.25;
-      weaponMountX = baseGripX - 0.15;
-      capeTarget = 0.34;
-      blend = 24;
+      // Accentuated shoulder/elbow pullback & athletic knee sink for unmistakable Sekiro-style Heavy Guard-Break telegraph!
+      const tremor = Math.sin(st * 30) * 0.045;
+      hipsY = 0.8;
+      torsoRotX = -0.3;
+      torsoRotY = -0.88;
+      headRotY = 0.72;
+      leftLegX = -0.46;
+      leftKneeX = 0.72;
+      rightLegX = 0.42;
+      rightKneeX = 0.56;
+      rightArmX = -2.55 + tremor;
+      rightElbowX = -0.95;
+      rightArmY = -0.48;
+      rightArmZ = -0.42;
+      leftArmX = -1.68 + tremor;
+      leftElbowX = -0.86;
+      leftArmZ = 0.3;
+      weaponMountX = baseGripX - 0.22;
+      capeTarget = 0.38;
+      blend = 28;
       break;
     }
 
