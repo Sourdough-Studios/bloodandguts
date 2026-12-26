@@ -349,14 +349,12 @@ export interface MaterialLibrary {
 export interface TierMaterialSet {
   tierId: TierId;
   palette: TierPalette;
-  primary: THREE.MeshToonMaterial;
-  secondary: THREE.MeshToonMaterial;
-  accent: THREE.MeshToonMaterial;
-  cloth: THREE.MeshToonMaterial;
-  blade: THREE.MeshToonMaterial;
-  grip: THREE.MeshToonMaterial;
-  /** Bold charcoal Sumi-e BackSide ink outline material */
-  outline: THREE.MeshBasicMaterial;
+  primary: THREE.MeshStandardMaterial;
+  secondary: THREE.MeshStandardMaterial;
+  accent: THREE.MeshStandardMaterial;
+  cloth: THREE.MeshStandardMaterial;
+  blade: THREE.MeshStandardMaterial;
+  grip: THREE.MeshStandardMaterial;
   setWireframe: (enabled: boolean) => void;
   dispose: () => void;
 }
@@ -745,9 +743,6 @@ export function getTierMaterials(tierId: string): TierMaterialSet {
   const palette = TIER_PALETTES[resolvedId];
   const textures: THREE.Texture[] = [];
 
-  const gradientMap = createToonGradientMap();
-  textures.push(gradientMap);
-
   const armorBundle = createArmorTextureBundle(palette, 256);
   if (armorBundle) {
     textures.push(armorBundle.colorMap, armorBundle.bumpMap);
@@ -757,81 +752,81 @@ export function getTierMaterials(tierId: string): TierMaterialSet {
   const clothTex = createClothWeaveTexture(clothHex, palette.clothAccentHex, palette.seed);
   if (clothTex) textures.push(clothTex);
 
-  const primary = new THREE.MeshToonMaterial({
+  const primary = new THREE.MeshStandardMaterial({
     color: palette.primaryColor,
     map: armorBundle?.colorMap ?? null,
     bumpMap: armorBundle?.bumpMap ?? null,
     bumpScale: palette.bumpScale,
-    gradientMap,
+    roughness: palette.roughness,
+    metalness: palette.metalness,
     emissive: palette.armorEmissive,
     emissiveIntensity: palette.armorEmissiveIntensity,
   });
 
-  const secondary = new THREE.MeshToonMaterial({
+  const secondary = new THREE.MeshStandardMaterial({
     color: palette.secondaryColor,
     bumpMap: armorBundle?.bumpMap ?? null,
     bumpScale: palette.bumpScale * 0.5,
-    gradientMap,
+    roughness: Math.max(0.14, palette.roughness - 0.08),
+    metalness: Math.min(0.98, palette.metalness + 0.12),
     emissive: palette.armorEmissive,
     emissiveIntensity: palette.armorEmissiveIntensity * 0.5,
   });
 
-  const accent = new THREE.MeshToonMaterial({
+  const accent = new THREE.MeshStandardMaterial({
     color: palette.accentColor,
-    gradientMap,
+    roughness: 0.2,
+    metalness: 0.35,
     emissive: palette.accentEmissive,
     emissiveIntensity: palette.accentEmissiveIntensity,
   });
 
-  const cloth = new THREE.MeshToonMaterial({
+  const cloth = new THREE.MeshStandardMaterial({
     color: palette.clothColor,
     map: clothTex,
-    gradientMap,
+    roughness: 0.86,
+    metalness: 0.06,
     side: THREE.DoubleSide,
   });
 
-  // Guilty Gear / Genshin / Okami Fresnel Rim-Light & Screen-Space Ink Shadow Cross-Hatching
-  applyOkamiRimHatchShader(primary, {
+  // Silky Ghost of Tsushima / BotW Fresnel rim-glow (hatchStrength: 0.0 -> ZERO black line artifacts!)
+  applyOkamiRimHatchShader(primary as unknown as THREE.MeshToonMaterial, {
     rimColor: palette.accentEmissive,
-    rimStrength: 0.72,
-    hatchStrength: 0.52,
+    rimStrength: 0.65,
+    hatchStrength: 0.0,
   });
-  applyOkamiRimHatchShader(secondary, {
+  applyOkamiRimHatchShader(secondary as unknown as THREE.MeshToonMaterial, {
     rimColor: 0xfff0c8,
-    rimStrength: 0.58,
-    hatchStrength: 0.36,
+    rimStrength: 0.55,
+    hatchStrength: 0.0,
   });
-  applyOkamiRimHatchShader(cloth, {
+  applyOkamiRimHatchShader(cloth as unknown as THREE.MeshToonMaterial, {
     rimColor: palette.accentEmissive,
-    rimStrength: 0.45,
-    hatchStrength: 0.62,
+    rimStrength: 0.4,
+    hatchStrength: 0.0,
   });
 
-  const blade = new THREE.MeshToonMaterial({
+  const blade = new THREE.MeshStandardMaterial({
     color: palette.bladeColor,
-    gradientMap,
+    roughness: 0.16,
+    metalness: 0.95,
     emissive: palette.bladeEmissive,
     emissiveIntensity: palette.bladeEmissiveIntensity,
   });
 
-  const grip = new THREE.MeshToonMaterial({
+  const grip = new THREE.MeshStandardMaterial({
     color: palette.gripColor,
-    gradientMap,
+    roughness: 0.84,
+    metalness: 0.12,
   });
 
-  const outline = new THREE.MeshBasicMaterial({
-    color: 0x120e0d,
-    side: THREE.BackSide,
-  });
-
-  const allMaterials: THREE.Material[] = [
+  const allMaterials: THREE.MeshStandardMaterial[] = [
     primary,
     secondary,
     accent,
     cloth,
     blade,
     grip,
-    outline,
   ];
 
   return {
@@ -843,12 +838,9 @@ export function getTierMaterials(tierId: string): TierMaterialSet {
     cloth,
     blade,
     grip,
-    outline,
     setWireframe(enabled: boolean) {
       for (const mat of allMaterials) {
-        if ('wireframe' in mat) {
-          (mat as THREE.MeshToonMaterial | THREE.MeshBasicMaterial).wireframe = enabled;
-        }
+        mat.wireframe = enabled;
       }
     },
     dispose() {

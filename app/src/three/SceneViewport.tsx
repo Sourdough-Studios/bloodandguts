@@ -112,6 +112,13 @@ const WARM_TINT_PALETTES: Record<ArenaAtmosphere, THREE.Color> = {
   shadow_king: new THREE.Color(0xffb0a8),
 };
 
+const BLOOM_BY_MOOD: Record<ArenaAtmosphere, number> = {
+  day: 0.22,
+  sunset: 0.28,
+  twilight: 0.26,
+  shadow_king: 0.32,
+};
+
 // Curated Ukiyo-e Woodblock × Lighting Director Presets (pre-allocated — zero per-frame allocations)
 const MOOD_PALETTES: Record<ArenaAtmosphere, MoodLightingPalette> = {
   day: buildMoodPalette('day'),
@@ -268,9 +275,11 @@ export function SceneViewport({
     const renderPass = new RenderPass(scene, camera);
     const inkPass = new ShaderPass(WoodblockInkPostShader);
     inkPass.uniforms.uResolution.value.set(width * dpr0, height * dpr0);
-    inkPass.uniforms.uEdgeStrength.value = 0.65;
-    inkPass.uniforms.uPaperStrength.value = 0.045;
-    inkPass.uniforms.uVignetteStrength.value = 0.22;
+    // Phase A: Zero black outline lines around 3D models — silky painterly washi texture + warm cinematic bloom lift
+    inkPass.uniforms.uEdgeStrength.value = 0.0;
+    inkPass.uniforms.uPaperStrength.value = 0.038;
+    inkPass.uniforms.uVignetteStrength.value = 0.20;
+    inkPass.uniforms.uBloomStrength.value = BLOOM_BY_MOOD.day;
     (inkPass.uniforms.uWarmTint.value as THREE.Color).copy(WARM_TINT_PALETTES.day);
     const outputPass = new OutputPass();
     composer.addPass(renderPass);
@@ -2190,7 +2199,11 @@ export function SceneViewport({
         postImpactFlash = 0;
       }
       inkPass.uniforms.uTime.value = elapsed;
+      inkPass.uniforms.uEdgeStrength.value = 0.0;
       inkPass.uniforms.uImpactFlash.value = store.reducedMotion ? 0 : postImpactFlash;
+      const targetBloom = BLOOM_BY_MOOD[desiredAtmosphere] + (store.reducedMotion ? 0 : postImpactFlash * 0.14);
+      inkPass.uniforms.uBloomStrength.value +=
+        (targetBloom - inkPass.uniforms.uBloomStrength.value) * moodAlpha;
       (inkPass.uniforms.uWarmTint.value as THREE.Color).lerp(
         WARM_TINT_PALETTES[desiredAtmosphere],
         moodAlpha,

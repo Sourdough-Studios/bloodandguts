@@ -15,7 +15,7 @@ const ALL_MOODS: GrassMood[] = ['day', 'sunset', 'twilight', 'shadow_king'];
 
 describe('AAA Open-Source-Inspired GLSL Shaders', () => {
   describe('1. Ghost of Tsushima / Breath of the Wild Instanced Grass Wind Shader', () => {
-    it('creates a ShaderMaterial with complete GLSL sources and uniforms', () => {
+    it('creates a ShaderMaterial with complete GLSL sources, multi-tone meadow variation, and uniforms', () => {
       const mat = createTsushimaGrassMaterial();
 
       expect(mat).toBeInstanceOf(THREE.ShaderMaterial);
@@ -29,6 +29,7 @@ describe('AAA Open-Source-Inspired GLSL Shaders', () => {
       expect(mat.vertexShader).toContain('uBlasts[4]');
       expect(mat.vertexShader).toContain('uWindDir');
       expect(mat.vertexShader).toContain('uWindStrength');
+      expect(mat.vertexShader).toContain('vMeadowPatch');
 
       expect(mat.fragmentShader).toContain('uBaseColor');
       expect(mat.fragmentShader).toContain('uTipColor');
@@ -36,6 +37,7 @@ describe('AAA Open-Source-Inspired GLSL Shaders', () => {
       expect(mat.fragmentShader).toContain('uFogColor');
       expect(mat.fragmentShader).toContain('uFogDensity');
       expect(mat.fragmentShader).toContain('vWindCrest');
+      expect(mat.fragmentShader).toContain('vMeadowPatch');
 
       // Verify uniform types & defaults
       expect(mat.uniforms.uTime.value).toBe(0);
@@ -90,58 +92,63 @@ describe('AAA Open-Source-Inspired GLSL Shaders', () => {
     });
   });
 
-  describe('2. Guilty Gear / Genshin / Okami Rim-Lit & Shadow-Hatched Toon Enhancement', () => {
-    it('attaches okamiUniforms and injects Fresnel rim + shadow cross-hatching into MeshToonMaterial', () => {
-      const mat = new THREE.MeshToonMaterial({ color: 0x1e8a59 });
-      applyOkamiRimHatchShader(mat, {
-        rimColor: 0xffd27d,
-        rimStrength: 0.72,
-        hatchStrength: 0.8,
-      });
+  describe('2. Tsushima / BotW / Okami Fresnel Rim-Light Shader (Standard + Toon)', () => {
+    it('supports MeshStandardMaterial and MeshToonMaterial cleanly with hatchStrength = 0.0 default', () => {
+      const targets = [
+        new THREE.MeshStandardMaterial({ color: 0x1e8a59, metalness: 0.7, roughness: 0.32 }),
+        new THREE.MeshToonMaterial({ color: 0x1e8a59 }),
+      ];
 
-      const okamiUniforms = mat.userData.okamiUniforms as OkamiUniforms;
-      expect(okamiUniforms).toBeDefined();
-      expect(okamiUniforms.uOkamiRimColor.value.getHex()).toBe(0xffd27d);
-      expect(okamiUniforms.uOkamiRimStrength.value).toBe(0.72);
-      expect(okamiUniforms.uOkamiHatchStrength.value).toBe(0.8);
-      expect(mat.customProgramCacheKey()).toBe('okami-rim-hatch-v1');
+      for (const mat of targets) {
+        applyOkamiRimHatchShader(mat, {
+          rimColor: 0xffd27d,
+          rimStrength: 0.68,
+        });
 
-      // Simulate Three.js onBeforeCompile invocation
-      const mockShader = {
-        uniforms: {} as Record<string, THREE.IUniform>,
-        vertexShader: 'void main() {}',
-        fragmentShader: [
-          '#include <common>',
-          'void main() {',
-          '#include <lights_fragment_end>',
-          '#include <dithering_fragment>',
-          '}',
-        ].join('\n'),
-      };
-      mat.onBeforeCompile(
-        mockShader as unknown as THREE.WebGLProgramParametersWithUniforms,
-        {} as THREE.WebGLRenderer
-      );
+        const okamiUniforms = mat.userData.okamiUniforms as OkamiUniforms;
+        expect(okamiUniforms).toBeDefined();
+        expect(okamiUniforms.uOkamiRimColor.value.getHex()).toBe(0xffd27d);
+        expect(okamiUniforms.uOkamiRimStrength.value).toBe(0.68);
+        // Default hatchStrength is 0.0 -> zero harsh black line artifacts!
+        expect(okamiUniforms.uOkamiHatchStrength.value).toBe(0.0);
+        expect(mat.customProgramCacheKey()).toBe('okami-rim-hatch-v2');
 
-      expect(mockShader.uniforms.uOkamiRimColor).toBe(okamiUniforms.uOkamiRimColor);
-      expect(mockShader.uniforms.uOkamiRimStrength).toBe(okamiUniforms.uOkamiRimStrength);
-      expect(mockShader.uniforms.uOkamiHatchStrength).toBe(okamiUniforms.uOkamiHatchStrength);
-      expect(mockShader.fragmentShader).toContain('uniform vec3 uOkamiRimColor;');
-      expect(mockShader.fragmentShader).toContain('smoothstep( 0.56, 0.90');
-      expect(mockShader.fragmentShader).toContain('gl_FragCoord.x + gl_FragCoord.y');
+        // Simulate Three.js onBeforeCompile invocation
+        const mockShader = {
+          uniforms: {} as Record<string, THREE.IUniform>,
+          vertexShader: 'void main() {}',
+          fragmentShader: [
+            '#include <common>',
+            'void main() {',
+            '#include <lights_fragment_end>',
+            '#include <dithering_fragment>',
+            '}',
+          ].join('\n'),
+        };
+        mat.onBeforeCompile(
+          mockShader as unknown as THREE.WebGLProgramParametersWithUniforms,
+          {} as THREE.WebGLRenderer
+        );
 
-      // Zero-allocation rim color update
-      const colorObj = okamiUniforms.uOkamiRimColor.value;
-      updateOkamiRimColor(mat, 0xff2436, 0.95);
-      expect(okamiUniforms.uOkamiRimColor.value).toBe(colorObj);
-      expect(okamiUniforms.uOkamiRimColor.value.getHex()).toBe(0xff2436);
-      expect(okamiUniforms.uOkamiRimStrength.value).toBe(0.95);
+        expect(mockShader.uniforms.uOkamiRimColor).toBe(okamiUniforms.uOkamiRimColor);
+        expect(mockShader.uniforms.uOkamiRimStrength).toBe(okamiUniforms.uOkamiRimStrength);
+        expect(mockShader.uniforms.uOkamiHatchStrength).toBe(okamiUniforms.uOkamiHatchStrength);
+        expect(mockShader.fragmentShader).toContain('uniform vec3 uOkamiRimColor;');
+        expect(mockShader.fragmentShader).toContain('okamiCrispRim');
 
-      expect(() => mat.dispose()).not.toThrow();
+        // Zero-allocation rim color update
+        const colorObj = okamiUniforms.uOkamiRimColor.value;
+        updateOkamiRimColor(mat, 0xff2436, 0.95);
+        expect(okamiUniforms.uOkamiRimColor.value).toBe(colorObj);
+        expect(okamiUniforms.uOkamiRimColor.value.getHex()).toBe(0xff2436);
+        expect(okamiUniforms.uOkamiRimStrength.value).toBe(0.95);
+
+        expect(() => mat.dispose()).not.toThrow();
+      }
     });
 
     it('is idempotent when applied twice to the same material', () => {
-      const mat = new THREE.MeshToonMaterial({ color: 0xcf2e17 });
+      const mat = new THREE.MeshStandardMaterial({ color: 0xcf2e17 });
       applyOkamiRimHatchShader(mat, { rimColor: 0xffaa44, rimStrength: 0.5 });
       const firstHook = mat.onBeforeCompile;
       applyOkamiRimHatchShader(mat, { rimColor: 0x66ccff, rimStrength: 0.85 });
@@ -150,13 +157,14 @@ describe('AAA Open-Source-Inspired GLSL Shaders', () => {
       const uniforms = mat.userData.okamiUniforms as OkamiUniforms;
       expect(uniforms.uOkamiRimColor.value.getHex()).toBe(0x66ccff);
       expect(uniforms.uOkamiRimStrength.value).toBe(0.85);
+      expect(uniforms.uOkamiHatchStrength.value).toBe(0.0);
 
       mat.dispose();
     });
   });
 
-  describe('3. Maxime Heckel / Okami Woodblock Ink-Edge & Washi Paper Post-Processing Shader', () => {
-    it('defines all required ShaderPass uniforms and compiles cleanly into Three.js ShaderPass', () => {
+  describe('3. Painterly Washi & Cinematic Warm Bloom Post-Processing Shader', () => {
+    it('defaults uEdgeStrength to 0.0 (zero black outlines), softens paper grain, and includes warm bloom', () => {
       expect(WoodblockInkPostShader.vertexShader.trim().length).toBeGreaterThan(50);
       expect(WoodblockInkPostShader.fragmentShader.trim().length).toBeGreaterThan(300);
 
@@ -168,6 +176,7 @@ describe('AAA Open-Source-Inspired GLSL Shaders', () => {
         'uPaperStrength',
         'uVignetteStrength',
         'uImpactFlash',
+        'uBloomStrength',
         'uWarmTint',
       ] as const;
 
@@ -176,10 +185,16 @@ describe('AAA Open-Source-Inspired GLSL Shaders', () => {
         expect(WoodblockInkPostShader.fragmentShader).toContain(name);
       }
 
+      // Phase A: Zero black outline lines & silky soft washi paper grain
+      expect(WoodblockInkPostShader.uniforms.uEdgeStrength.value).toBe(0.0);
+      expect(WoodblockInkPostShader.uniforms.uPaperStrength.value).toBe(0.045);
+      expect(WoodblockInkPostShader.uniforms.uBloomStrength.value).toBeGreaterThan(0.15);
+
       const pass = new ShaderPass(WoodblockInkPostShader);
       expect(pass.material).toBeInstanceOf(THREE.ShaderMaterial);
       expect(pass.uniforms.uResolution.value).toBeInstanceOf(THREE.Vector2);
       expect(pass.uniforms.uWarmTint.value).toBeInstanceOf(THREE.Color);
+      expect(pass.uniforms.uEdgeStrength.value).toBe(0.0);
       expect(pass.uniforms.uImpactFlash.value).toBe(0);
 
       // Cloned uniforms must not mutate the shared shader template

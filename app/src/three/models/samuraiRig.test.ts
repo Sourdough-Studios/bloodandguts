@@ -62,13 +62,12 @@ describe('materialFactory — 12 Armor & Weapon Tiers', () => {
       const mats = getTierMaterials(tierId);
       expect(mats.tierId).toBe(tierId);
       expect(mats.palette).toBe(TIER_PALETTES[tierId]);
-      expect(mats.primary).toBeInstanceOf(THREE.MeshToonMaterial);
-      expect(mats.secondary).toBeInstanceOf(THREE.MeshToonMaterial);
-      expect(mats.accent).toBeInstanceOf(THREE.MeshToonMaterial);
-      expect(mats.cloth).toBeInstanceOf(THREE.MeshToonMaterial);
-      expect(mats.blade).toBeInstanceOf(THREE.MeshToonMaterial);
-      expect(mats.grip).toBeInstanceOf(THREE.MeshToonMaterial);
-      expect(mats.outline).toBeInstanceOf(THREE.MeshBasicMaterial);
+      expect(mats.primary).toBeInstanceOf(THREE.MeshStandardMaterial);
+      expect(mats.secondary).toBeInstanceOf(THREE.MeshStandardMaterial);
+      expect(mats.accent).toBeInstanceOf(THREE.MeshStandardMaterial);
+      expect(mats.cloth).toBeInstanceOf(THREE.MeshStandardMaterial);
+      expect(mats.blade).toBeInstanceOf(THREE.MeshStandardMaterial);
+      expect(mats.grip).toBeInstanceOf(THREE.MeshStandardMaterial);
 
       primaryColors.add(mats.primary.color.getHex());
 
@@ -144,8 +143,11 @@ describe('samuraiRig — Articulated Samurai Warrior & Animations', () => {
     expect(rig.contactShadow).toBeInstanceOf(THREE.Mesh);
     expect(rig.contactShadow.castShadow).toBe(false);
     expect(countPointLights(rig.root)).toBe(0);
-    // Per-pivot batching + Sumi-e BackSide ink outlines keep samurai rig draw calls lean (<= 58 meshes)
-    expect(countMeshes(rig.root)).toBeLessThanOrEqual(58);
+    // Per-pivot batching with ZERO black outline hulls keeps samurai rig ultra-lean (<= 45 meshes)
+    expect(countMeshes(rig.root)).toBeLessThanOrEqual(45);
+    let outlineCount = 0;
+    rig.root.traverse((o) => { if (o.name === 'sumi_ink_outline') outlineCount++; });
+    expect(outlineCount).toBe(0);
 
     rig.setWeapon('trident');
     expect(rig.weaponId).toBe('trident');

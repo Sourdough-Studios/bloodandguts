@@ -5,10 +5,14 @@ import * as THREE from 'three';
  *
  * 1. Tsushima / Breath of the Wild Instanced Grass Wind Shader
  *    (inspired by SimonDev Quick_Grass [MIT] & James Smyth three-grass-demo [MIT])
- * 2. Guilty Gear / Genshin / Okami Rim-Lit & Shadow-Hatched Toon Enhancement
+ * 2. Ghost of Tsushima / Breath of the Wild / Okami Fresnel Rim-Light Shader
  *    (inspired by ZaneAtega Three-js-Anime-Shader [MIT] & three-liltoon [MIT])
- * 3. Maxime Heckel / Okami Woodblock Ink-Edge & Washi Paper Post-Processing Shader
+ *    — supports both MeshStandardMaterial and MeshToonMaterial, default hatchStrength = 0.0
+ *      (zero harsh black lines!)
+ * 3. Painterly Washi & Cinematic Warm Bloom Post-Processing Shader
  *    (inspired by Maxime Heckel "On Crafting Painterly Shaders" & Three.js ShaderPass)
+ *    — default uEdgeStrength = 0.0 (zero black outlines around 3D models!), silky washi grain,
+ *      warm highlight bloom lift on bright VFX/gold/embers, and crisp filmic contrast.
  *
  * All shaders are WebGL1 & WebGL2 safe, avoid per-frame heap allocations, and
  * dispose cleanly via standard Three.js material disposal.
@@ -48,32 +52,32 @@ interface GrassMoodPalette {
 
 const GRASS_MOOD_PALETTES: Record<GrassMood, GrassMoodPalette> = {
   day: {
-    baseHex: 0x2e4021,
-    tipHex: 0x8d9551,
-    plumeHex: 0xf2e6bc,
-    sunHex: 0xfff3d4,
+    baseHex: 0x2c4220,
+    tipHex: 0x8e9d4f,
+    plumeHex: 0xf7ebc2,
+    sunHex: 0xfff5d6,
     sunDir: [26, 24, -34],
     windDir: [0.86, 0.51],
-    windStrength: 0.42,
+    windStrength: 0.44,
     fogHex: 0xdfd3b8,
     fogDensity: 0.0062,
   },
   sunset: {
-    baseHex: 0x3b2a1c,
-    tipHex: 0xb87439,
-    plumeHex: 0xffcf87,
-    sunHex: 0xffa852,
+    baseHex: 0x3b281a,
+    tipHex: 0xc27a38,
+    plumeHex: 0xffd791,
+    sunHex: 0xffb05c,
     sunDir: [34, 13, -38],
     windDir: [0.92, 0.39],
-    windStrength: 0.56,
+    windStrength: 0.58,
     fogHex: 0xd98a58,
     fogDensity: 0.0085,
   },
   twilight: {
-    baseHex: 0x172433,
-    tipHex: 0x3d5c6e,
-    plumeHex: 0xc2d8f0,
-    sunHex: 0xcce0ff,
+    baseHex: 0x162436,
+    tipHex: 0x416478,
+    plumeHex: 0xcce0f8,
+    sunHex: 0xd4e6ff,
     sunDir: [22, 30, -32],
     windDir: [0.78, 0.63],
     windStrength: 0.62,
@@ -81,13 +85,13 @@ const GRASS_MOOD_PALETTES: Record<GrassMood, GrassMoodPalette> = {
     fogDensity: 0.0105,
   },
   shadow_king: {
-    baseHex: 0x1d1118,
-    tipHex: 0x542c38,
-    plumeHex: 0xd9736a,
-    sunHex: 0xff8a75,
+    baseHex: 0x1e1018,
+    tipHex: 0x5c2e3c,
+    plumeHex: 0xe67c72,
+    sunHex: 0xff927d,
     sunDir: [28, 17, -36],
     windDir: [0.84, -0.54],
-    windStrength: 0.58,
+    windStrength: 0.6,
     fogHex: 0x260c14,
     fogDensity: 0.0118,
   },
@@ -102,6 +106,7 @@ uniform vec4 uBlasts[4];
 varying float vHeight;
 varying float vWindCrest;
 varying float vColorVariation;
+varying float vMeadowPatch;
 varying float vFogDepth;
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
@@ -127,16 +132,21 @@ void main() {
   vec2 worldXZ = instanceOriginWorld.xz;
   float tuftSeed = hash21(floor(worldXZ * 10.0) * 0.1 + 0.37);
 
+  // Broad painterly sunlit-vs-emerald meadow patch variation across the arena
+  float patchA = sin(worldXZ.x * 0.085 + 0.7) * cos(worldXZ.y * 0.075 - 0.4);
+  float patchB = sin((worldXZ.x - worldXZ.y) * 0.055 + 1.9);
+  float meadowPatch = clamp((patchA * 0.6 + patchB * 0.4) * 0.5 + 0.5, 0.0, 1.0);
+
   vec2 windDir = normalize(uWindDir + vec2(0.0001, 0.0));
   vec2 windPerp = vec2(-windDir.y, windDir.x);
 
   // Dual-octave rolling Tsushima meadow wind waves
   float broadPhase = dot(worldXZ, windDir) * 0.14 - uTime * 2.15 + sin(worldXZ.x * 0.06 - worldXZ.y * 0.05) * 1.35;
-  float gustWave = sin(broadPhase) * 0.65 + 0.35;
+  float gustWave = sin(broadPhase) * 0.55 + 0.45;
   float flutterPhase = dot(worldXZ, windPerp) * 0.38 - uTime * 4.4 + tuftSeed * 6.2831853;
   float flutter = sin(flutterPhase) * 0.24;
 
-  float windMag = (gustWave * 0.85 + flutter) * uWindStrength;
+  float windMag = (gustWave * 0.88 + flutter) * uWindStrength;
   vec2 totalDispXZ = windDir * windMag + windPerp * (flutter * uWindStrength * 0.45);
 
   // GPU radial blast-wave deflection (dashes, parries, explosions, KOs)
@@ -164,14 +174,15 @@ void main() {
 
   // Approximate bent world normal for backlit translucency & rim sheen
   vec3 baseWorldNormal = normalize(mat3(modelMatrix) * (mat3(instMat) * normal) + vec3(0.0, 0.0001, 0.0));
-  vec3 bentNormal = normalize(baseWorldNormal + vec3(totalDispXZ.x * 0.35, 0.25, totalDispXZ.y * 0.35) * bendWeight);
+  vec3 bentNormal = normalize(baseWorldNormal + vec3(totalDispXZ.x * 0.38, 0.26, totalDispXZ.y * 0.38) * bendWeight);
 
   vec4 mvPosition = viewMatrix * worldPosition;
   gl_Position = projectionMatrix * mvPosition;
 
   vHeight = hFactor;
-  vWindCrest = clamp(gustWave * 0.8 + blastEnergy * 0.45, 0.0, 1.0);
+  vWindCrest = clamp(gustWave * 0.85 + blastEnergy * 0.48, 0.0, 1.0);
   vColorVariation = tuftSeed;
+  vMeadowPatch = meadowPatch;
   vFogDepth = -mvPosition.z;
   vWorldPos = worldPosition.xyz;
   vWorldNormal = bentNormal;
@@ -190,17 +201,23 @@ uniform float uFogDensity;
 varying float vHeight;
 varying float vWindCrest;
 varying float vColorVariation;
+varying float vMeadowPatch;
 varying float vFogDepth;
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
 
 void main() {
-  // Root -> Reed -> Sunlit Susuki Plume woodblock gradient
-  vec3 grassCol = mix(uBaseColor, uTipColor, smoothstep(0.0, 0.62, vHeight));
-  grassCol = mix(grassCol, uPlumeColor, smoothstep(0.58, 1.0, vHeight));
+  // Multi-tone sunlit meadow variation (warm golden patches vs lush jade-sage hollows)
+  vec3 warmTip = mix(uTipColor, uPlumeColor, 0.24);
+  vec3 coolTip = uTipColor * vec3(0.86, 0.98, 0.90);
+  vec3 variedTip = mix(coolTip, warmTip, vMeadowPatch);
 
-  // Subtle organic per-tuft woodblock pigment shift
-  float toneShift = 0.88 + vColorVariation * 0.24;
+  // Root -> Reed -> Sunlit Susuki Plume painterly gradient
+  vec3 grassCol = mix(uBaseColor, variedTip, smoothstep(0.0, 0.60, vHeight));
+  grassCol = mix(grassCol, uPlumeColor, smoothstep(0.56, 1.0, vHeight));
+
+  // Subtle organic per-tuft pigment shift
+  float toneShift = 0.87 + vColorVariation * 0.26;
   grassCol *= toneShift;
 
   vec3 N = normalize(vWorldNormal);
@@ -212,16 +229,18 @@ void main() {
 
   // Soft wrap-diffuse illumination + grounded root ambient occlusion
   float ndl = clamp(dot(N, L) * 0.5 + 0.5, 0.0, 1.0);
-  float rootAO = mix(0.54, 1.0, smoothstep(0.0, 0.42, vHeight));
-  vec3 litColor = grassCol * (0.48 + 0.62 * ndl) * rootAO;
+  float rootAO = mix(0.50, 1.0, smoothstep(0.0, 0.44, vHeight));
+  vec3 litColor = grassCol * (0.48 + 0.64 * ndl) * rootAO;
 
-  // Sun-backlit subsurface translucency through thin pampas reeds
-  float backLight = pow(clamp(dot(V, -L), 0.0, 1.0), 3.0);
-  float translucency = backLight * smoothstep(0.22, 1.0, vHeight) * 0.52;
-  litColor += uSunColor * grassCol * translucency;
+  // Silky sun-backlit subsurface translucency through thin pampas blade tips
+  float backLight = pow(clamp(dot(V, -L), 0.0, 1.0), 2.6);
+  float grazingLift = pow(1.0 - abs(dot(N, V)), 2.2) * 0.28;
+  float tipMask = smoothstep(0.20, 0.98, vHeight);
+  float translucency = (backLight * 0.64 + grazingLift) * tipMask;
+  litColor += uSunColor * mix(grassCol, uPlumeColor, 0.35) * translucency;
 
-  // Rolling Tsushima wind-crest sheen shimmering across bent plumes
-  float crestSheen = smoothstep(0.32, 0.96, vWindCrest) * smoothstep(0.35, 1.0, vHeight) * 0.34;
+  // Sweeping Ghost of Tsushima wind-crest highlights riding bent plumes
+  float crestSheen = smoothstep(0.28, 0.94, vWindCrest) * smoothstep(0.32, 1.0, vHeight) * 0.42;
   litColor += uSunColor * crestSheen;
 
   // Smooth exponential-squared distance fog matching Three.js FogExp2
@@ -360,8 +379,10 @@ export function updateTsushimaGrassUniforms(
 }
 
 /* -------------------------------------------------------------------------- */
-/* 2. Guilty Gear / Genshin / Okami Rim-Lit & Shadow-Hatched Toon Enhancement */
+/* 2. Tsushima / BotW / Okami Fresnel Rim-Light Shader (Standard + Toon)      */
 /* -------------------------------------------------------------------------- */
+
+export type OkamiRimTargetMaterial = THREE.MeshStandardMaterial | THREE.MeshToonMaterial;
 
 export interface OkamiRimHatchOptions {
   rimColor?: number;
@@ -386,31 +407,39 @@ const OKAMI_LIGHTS_END_CHUNK = /* glsl */ `
 {
   vec3 okamiN = normalize( normal );
   vec3 okamiV = normalize( vViewPosition );
-  float okamiFresnel = smoothstep( 0.56, 0.90, 1.0 - abs( dot( okamiN, okamiV ) ) );
-  totalEmissiveRadiance += uOkamiRimColor * ( okamiFresnel * uOkamiRimStrength );
+  float okamiNdv = 1.0 - abs( dot( okamiN, okamiV ) );
+  // Silky Ghost of Tsushima / Breath of the Wild dual-layer Fresnel rim-light
+  float okamiSoftRim = smoothstep( 0.42, 0.88, okamiNdv ) * 0.42;
+  float okamiCrispRim = smoothstep( 0.64, 0.94, okamiNdv ) * 0.78;
+  float okamiSkyBias = 0.58 + 0.42 * clamp( okamiN.y * 0.5 + 0.5, 0.0, 1.0 );
+  float okamiRim = ( okamiSoftRim + okamiCrispRim ) * okamiSkyBias;
+  totalEmissiveRadiance += uOkamiRimColor * ( okamiRim * uOkamiRimStrength );
 
-  vec3 okamiLit = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse;
-  float okamiLuma = dot( okamiLit, vec3( 0.2126, 0.7152, 0.0722 ) );
-  float okamiShadowMask = smoothstep( 0.34, 0.08, okamiLuma );
-  if ( okamiShadowMask > 0.001 && uOkamiHatchStrength > 0.001 ) {
-    float diagA = smoothstep( 0.55, 0.92, sin( ( gl_FragCoord.x + gl_FragCoord.y ) * 0.78 ) );
-    float deepMask = smoothstep( 0.19, 0.04, okamiLuma );
-    float diagB = smoothstep( 0.62, 0.94, sin( ( gl_FragCoord.x - gl_FragCoord.y ) * 0.78 ) ) * deepMask;
-    float hatchInk = clamp( diagA * 0.72 + diagB * 0.55, 0.0, 1.0 ) * okamiShadowMask;
-    float hatchShade = 1.0 - hatchInk * uOkamiHatchStrength * 0.42;
-    reflectedLight.directDiffuse *= hatchShade;
-    reflectedLight.indirectDiffuse *= hatchShade;
+  if ( uOkamiHatchStrength > 0.001 ) {
+    vec3 okamiLit = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse;
+    float okamiLuma = dot( okamiLit, vec3( 0.2126, 0.7152, 0.0722 ) );
+    float okamiShadowMask = smoothstep( 0.34, 0.08, okamiLuma );
+    if ( okamiShadowMask > 0.001 ) {
+      float diagA = smoothstep( 0.55, 0.92, sin( ( gl_FragCoord.x + gl_FragCoord.y ) * 0.78 ) );
+      float deepMask = smoothstep( 0.19, 0.04, okamiLuma );
+      float diagB = smoothstep( 0.62, 0.94, sin( ( gl_FragCoord.x - gl_FragCoord.y ) * 0.78 ) ) * deepMask;
+      float hatchInk = clamp( diagA * 0.72 + diagB * 0.55, 0.0, 1.0 ) * okamiShadowMask;
+      float hatchShade = 1.0 - hatchInk * uOkamiHatchStrength * 0.42;
+      reflectedLight.directDiffuse *= hatchShade;
+      reflectedLight.indirectDiffuse *= hatchShade;
+    }
   }
 }
 `;
 
 export function applyOkamiRimHatchShader(
-  mat: THREE.MeshToonMaterial,
+  mat: OkamiRimTargetMaterial,
   opts: OkamiRimHatchOptions = {}
 ): void {
   const rimColor = opts.rimColor ?? 0xfff0d4;
-  const rimStrength = opts.rimStrength ?? 0.58;
-  const hatchStrength = opts.hatchStrength ?? 0.65;
+  const rimStrength = opts.rimStrength ?? 0.52;
+  // Default 0.0 eliminates harsh black hatching lines for clean painterly Tsushima/BotW look
+  const hatchStrength = opts.hatchStrength ?? 0.0;
 
   let okamiUniforms = mat.userData.okamiUniforms as OkamiUniforms | undefined;
   if (!okamiUniforms) {
@@ -453,12 +482,12 @@ export function applyOkamiRimHatchShader(
     }
   };
 
-  mat.customProgramCacheKey = () => 'okami-rim-hatch-v1';
+  mat.customProgramCacheKey = () => 'okami-rim-hatch-v2';
   mat.needsUpdate = true;
 }
 
 export function updateOkamiRimColor(
-  mat: THREE.MeshToonMaterial,
+  mat: OkamiRimTargetMaterial,
   hexColor: number,
   strength?: number
 ): void {
@@ -471,7 +500,7 @@ export function updateOkamiRimColor(
 }
 
 /* -------------------------------------------------------------------------- */
-/* 3. Maxime Heckel / Okami Woodblock Ink-Edge & Washi Paper Post-Processing  */
+/* 3. Painterly Washi & Cinematic Warm Bloom Post-Processing Shader           */
 /* -------------------------------------------------------------------------- */
 
 const WOODBLOCK_INK_POST_VERTEX_SHADER = /* glsl */ `
@@ -491,6 +520,7 @@ uniform float uEdgeStrength;
 uniform float uPaperStrength;
 uniform float uVignetteStrength;
 uniform float uImpactFlash;
+uniform float uBloomStrength;
 uniform vec3 uWarmTint;
 
 varying vec2 vUv;
@@ -498,6 +528,12 @@ varying vec2 vUv;
 float luma(vec3 c) {
   float l = dot(max(c, vec3(0.0)), vec3(0.299, 0.587, 0.114));
   return l / (1.0 + l);
+}
+
+vec3 brightHighlight(vec3 c) {
+  float lum = dot(max(c, vec3(0.0)), vec3(0.299, 0.587, 0.114));
+  float mask = smoothstep(0.68, 1.35, lum);
+  return max(c, vec3(0.0)) * mask;
 }
 
 float hash12(vec2 p) {
@@ -511,42 +547,61 @@ void main() {
   vec2 texel = 1.0 / safeRes;
 
   vec4 centerSample = texture2D(tDiffuse, vUv);
-  vec3 baseCol = centerSample.rgb;
+  vec3 col = max(centerSample.rgb, vec3(0.0));
 
-  // Fast 3x3 Luminance Sobel Ink-Contour Accent
-  float tl = luma(texture2D(tDiffuse, vUv + vec2(-texel.x,  texel.y)).rgb);
-  float tc = luma(texture2D(tDiffuse, vUv + vec2(     0.0,  texel.y)).rgb);
-  float tr = luma(texture2D(tDiffuse, vUv + vec2( texel.x,  texel.y)).rgb);
-  float ml = luma(texture2D(tDiffuse, vUv + vec2(-texel.x,      0.0)).rgb);
-  float mr = luma(texture2D(tDiffuse, vUv + vec2( texel.x,      0.0)).rgb);
-  float bl = luma(texture2D(tDiffuse, vUv + vec2(-texel.x, -texel.y)).rgb);
-  float bc = luma(texture2D(tDiffuse, vUv + vec2(     0.0, -texel.y)).rgb);
-  float br = luma(texture2D(tDiffuse, vUv + vec2( texel.x, -texel.y)).rgb);
+  // Optional Sobel contour accent (default uEdgeStrength = 0.0 -> ZERO black outlines!)
+  float inkEdge = 0.0;
+  if (uEdgeStrength > 0.001 || uImpactFlash > 0.001) {
+    float tl = luma(texture2D(tDiffuse, vUv + vec2(-texel.x,  texel.y)).rgb);
+    float tc = luma(texture2D(tDiffuse, vUv + vec2(     0.0,  texel.y)).rgb);
+    float tr = luma(texture2D(tDiffuse, vUv + vec2( texel.x,  texel.y)).rgb);
+    float ml = luma(texture2D(tDiffuse, vUv + vec2(-texel.x,      0.0)).rgb);
+    float mr = luma(texture2D(tDiffuse, vUv + vec2( texel.x,      0.0)).rgb);
+    float bl = luma(texture2D(tDiffuse, vUv + vec2(-texel.x, -texel.y)).rgb);
+    float bc = luma(texture2D(tDiffuse, vUv + vec2(     0.0, -texel.y)).rgb);
+    float br = luma(texture2D(tDiffuse, vUv + vec2( texel.x, -texel.y)).rgb);
 
-  float gx = -tl - 2.0 * ml - bl + tr + 2.0 * mr + br;
-  float gy = -tl - 2.0 * tc - tr + bl + 2.0 * bc + br;
-  float edgeMag = length(vec2(gx, gy));
-  float inkEdge = smoothstep(0.14, 0.46, edgeMag);
+    float gx = -tl - 2.0 * ml - bl + tr + 2.0 * mr + br;
+    float gy = -tl - 2.0 * tc - tr + bl + 2.0 * bc + br;
+    float edgeMag = length(vec2(gx, gy));
+    inkEdge = smoothstep(0.16, 0.48, edgeMag);
 
-  vec3 sumiInk = vec3(0.08, 0.07, 0.075);
-  float edgeMix = clamp(inkEdge * uEdgeStrength, 0.0, 0.85);
-  vec3 col = mix(baseCol, sumiInk, edgeMix);
+    if (uEdgeStrength > 0.001) {
+      vec3 sumiInk = vec3(0.08, 0.07, 0.075);
+      col = mix(col, sumiInk, clamp(inkEdge * uEdgeStrength, 0.0, 0.85));
+    }
+  }
 
-  // Subtle warm woodblock print color harmony
-  col = mix(col, col * uWarmTint, 0.22);
+  // Cinematic warm bloom / highlight lift on bright VFX, gold armor, lanterns & embers
+  if (uBloomStrength > 0.001) {
+    vec2 bloomOff = texel * 2.4;
+    vec3 b0 = brightHighlight(texture2D(tDiffuse, vUv + vec2( bloomOff.x,  bloomOff.y)).rgb);
+    vec3 b1 = brightHighlight(texture2D(tDiffuse, vUv + vec2(-bloomOff.x,  bloomOff.y)).rgb);
+    vec3 b2 = brightHighlight(texture2D(tDiffuse, vUv + vec2( bloomOff.x, -bloomOff.y)).rgb);
+    vec3 b3 = brightHighlight(texture2D(tDiffuse, vUv + vec2(-bloomOff.x, -bloomOff.y)).rgb);
+    vec3 bloomAvg = (b0 + b1 + b2 + b3) * 0.25;
+    col += bloomAvg * mix(vec3(1.0, 0.94, 0.82), uWarmTint, 0.45) * uBloomStrength;
+  }
 
-  // Procedural Washi rice-paper fiber grain (stationary screen-space paper texture)
-  vec2 px = vUv * safeRes;
-  float fineGrain = hash12(floor(px * 0.75)) - 0.5;
-  float hFiber = hash12(vec2(floor(px.y * 0.5), floor(px.x * 0.06))) - 0.5;
-  float vFiber = hash12(vec2(floor(px.x * 0.5), floor(px.y * 0.06))) - 0.5;
-  float washi = (fineGrain * 0.55 + hFiber * 0.3 + vFiber * 0.15) * uPaperStrength;
-  col += vec3(washi * 1.05, washi * 0.98, washi * 0.84);
+  // Crisp filmic painterly contrast & warm color harmony
+  vec3 graded = col * col * (3.0 - 2.0 * clamp(col, 0.0, 1.0));
+  col = mix(col, graded, 0.14);
+  col = mix(col, col * uWarmTint, 0.18);
+
+  // Silky low-noise Washi rice-paper fiber texture (zero harsh speckling)
+  if (uPaperStrength > 0.001) {
+    vec2 px = vUv * safeRes;
+    float softGrain = hash12(floor(px * 0.5)) - 0.5;
+    float hFiber = hash12(vec2(floor(px.y * 0.35), floor(px.x * 0.04))) - 0.5;
+    float vFiber = hash12(vec2(floor(px.x * 0.35), floor(px.y * 0.04))) - 0.5;
+    float washi = (softGrain * 0.35 + hFiber * 0.42 + vFiber * 0.23) * uPaperStrength;
+    col += vec3(washi * 1.04, washi * 0.98, washi * 0.86);
+  }
 
   // Cinematic atmospheric vignette framing the arena
-  vec2 centered = (vUv - 0.5) * vec2(1.15, 1.0);
+  vec2 centered = (vUv - 0.5) * vec2(1.14, 1.0);
   float vigDist = dot(centered, centered);
-  float vignette = 1.0 - smoothstep(0.18, 0.78, vigDist) * uVignetteStrength;
+  float vignette = 1.0 - smoothstep(0.20, 0.82, vigDist) * uVignetteStrength;
   col *= vignette;
 
   // Brief high-contrast Kurosawa gold-ink flash on Perfect Parry / Guard Break / KO
@@ -554,9 +609,9 @@ void main() {
     float flash = clamp(uImpactFlash, 0.0, 1.0);
     float cLuma = luma(col);
     float highContrast = smoothstep(0.28, 0.72, cLuma);
-    vec3 kurosawaGold = mix(vec3(0.06, 0.05, 0.05), vec3(1.0, 0.89, 0.58), highContrast);
-    kurosawaGold = mix(kurosawaGold, vec3(1.0, 0.96, 0.82), inkEdge * 0.85);
-    col = mix(col, kurosawaGold, flash * 0.55);
+    vec3 kurosawaGold = mix(vec3(0.06, 0.05, 0.05), vec3(1.0, 0.90, 0.60), highContrast);
+    kurosawaGold = mix(kurosawaGold, vec3(1.0, 0.96, 0.84), inkEdge * 0.78);
+    col = mix(col, kurosawaGold, flash * 0.52);
     col += vec3(0.18, 0.14, 0.06) * flash * (0.4 + 0.6 * sin(uTime * 30.0) * 0.1 + 0.5);
   }
 
@@ -574,6 +629,7 @@ export interface WoodblockInkPostShaderDefinition {
     uPaperStrength: { value: number };
     uVignetteStrength: { value: number };
     uImpactFlash: { value: number };
+    uBloomStrength: { value: number };
     uWarmTint: { value: THREE.Color };
   };
   vertexShader: string;
@@ -586,10 +642,11 @@ export const WoodblockInkPostShader: WoodblockInkPostShaderDefinition = {
     tDiffuse: { value: null },
     uResolution: { value: new THREE.Vector2(1280, 720) },
     uTime: { value: 0 },
-    uEdgeStrength: { value: 0.44 },
-    uPaperStrength: { value: 0.06 },
-    uVignetteStrength: { value: 0.28 },
+    uEdgeStrength: { value: 0.0 },
+    uPaperStrength: { value: 0.045 },
+    uVignetteStrength: { value: 0.24 },
     uImpactFlash: { value: 0 },
+    uBloomStrength: { value: 0.24 },
     uWarmTint: { value: new THREE.Color(0xfff4e0) },
   },
   vertexShader: WOODBLOCK_INK_POST_VERTEX_SHADER,

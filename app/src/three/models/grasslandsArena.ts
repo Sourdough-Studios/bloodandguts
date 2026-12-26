@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { createToonGradientMap } from '../materialFactory';
 import { createTsushimaGrassMaterial, updateTsushimaGrassUniforms } from '../shaders/aaaShaders';
 
 export const ARENA_COMBAT_RADIUS = 24;
@@ -344,12 +343,17 @@ function createWoodblockSunTexture(
     ctx.fill();
   }
 
-  // Horizontal Ukiyo-e sumi-ink cloud bands slicing cleanly across the celestial disc!
-  ctx.fillStyle = variant === 'moon' ? 'rgba(24, 34, 66, 0.68)' : 'rgba(22, 16, 18, 0.68)';
+  // Soft painterly atmospheric cloud wisps drifting across the celestial disc (zero harsh black stripes!)
+  ctx.fillStyle =
+    variant === 'moon'
+      ? 'rgba(170, 198, 240, 0.36)'
+      : variant === 'eclipse'
+        ? 'rgba(165, 28, 36, 0.42)'
+        : 'rgba(255, 222, 168, 0.42)';
   const bands: Array<[number, number, number, number]> = [
-    [size * 0.1, size * 0.55, size * 0.78, size * 0.038],
-    [size * 0.22, size * 0.64, size * 0.68, size * 0.048],
-    [size * 0.06, size * 0.74, size * 0.86, size * 0.032],
+    [size * 0.12, size * 0.57, size * 0.76, size * 0.032],
+    [size * 0.24, size * 0.66, size * 0.64, size * 0.038],
+    [size * 0.08, size * 0.75, size * 0.82, size * 0.028],
   ];
   for (const [bx, by, bw, bh] of bands) {
     ctx.beginPath();
@@ -975,18 +979,16 @@ export function createGrasslandsArena(): GrasslandsArena {
     return m;
   };
 
-  const toonGradient = createToonGradientMap();
-  textures.push(toonGradient);
-
-  // --- 1. WEATHERED UKIYO-E WOODBLOCK MEADOW BATTLEGROUND ---
+  // --- 1. PAINTERLY MEADOW BATTLEGROUND (Ghost of Tsushima + BotW richness, zero black outlines!) ---
   const meadowTex = createWoodblockMeadowTexture(512);
   if (meadowTex) textures.push(meadowTex);
 
   const groundMat = trackMat(
-    new THREE.MeshToonMaterial({
+    new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: meadowTex,
-      gradientMap: toonGradient,
+      roughness: 0.92,
+      metalness: 0.02,
     })
   );
   const ground = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(ARENA_TERRAIN_RADIUS, 64)), groundMat);
@@ -995,11 +997,12 @@ export function createGrasslandsArena(): GrasslandsArena {
   ground.name = 'grasslands_ground';
   group.add(ground);
 
-  // Scarred ochre-clay duel boundary ring + sumi-ink inner hairline
+  // Scarred ochre-clay duel boundary ring
   const dirtRingMat = trackMat(
-    new THREE.MeshToonMaterial({
-      color: 0x9c7a4c,
-      gradientMap: toonGradient,
+    new THREE.MeshStandardMaterial({
+      color: 0xa48050,
+      roughness: 0.95,
+      metalness: 0.02,
       polygonOffset: true,
       polygonOffsetFactor: -1,
     })
@@ -1153,36 +1156,39 @@ export function createGrasslandsArena(): GrasslandsArena {
   if (stoneTex) textures.push(stoneTex.map, stoneTex.bumpMap);
 
   const crimsonLacquerMat = trackMat(
-    new THREE.MeshToonMaterial({
+    new THREE.MeshStandardMaterial({
       color: crimsonWood ? 0xffffff : 0xb82b1d,
       map: crimsonWood?.map ?? null,
       bumpMap: crimsonWood?.bumpMap ?? null,
       bumpScale: 0.035,
-      gradientMap: toonGradient,
+      roughness: 0.42,
+      metalness: 0.14,
     })
   );
   const blackLacquerMat = trackMat(
-    new THREE.MeshToonMaterial({
+    new THREE.MeshStandardMaterial({
       color: darkWood ? 0xffffff : 0x1f1a18,
       map: darkWood?.map ?? null,
       bumpMap: darkWood?.bumpMap ?? null,
       bumpScale: 0.025,
-      gradientMap: toonGradient,
+      roughness: 0.48,
+      metalness: 0.18,
     })
   );
   const stoneMat = trackMat(
-    new THREE.MeshToonMaterial({
+    new THREE.MeshStandardMaterial({
       color: stoneTex ? 0xffffff : 0x7b7c72,
       map: stoneTex?.map ?? null,
       bumpMap: stoneTex?.bumpMap ?? null,
       bumpScale: 0.055,
-      gradientMap: toonGradient,
+      roughness: 0.9,
+      metalness: 0.05,
     })
   );
-  const goldTrimMat = trackMat(new THREE.MeshToonMaterial({ color: 0xdba63b, gradientMap: toonGradient }));
-  const ropeMat = trackMat(new THREE.MeshToonMaterial({ color: 0xb89652, gradientMap: toonGradient }));
-  const paperMat = trackMat(new THREE.MeshToonMaterial({ color: 0xf4ead5, gradientMap: toonGradient }));
-  const ofudaRedMat = trackMat(new THREE.MeshToonMaterial({ color: 0xcf2a1e, gradientMap: toonGradient }));
+  const goldTrimMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe2ae3f, roughness: 0.28, metalness: 0.86 }));
+  const ropeMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xb89652, roughness: 0.92, metalness: 0.02 }));
+  const paperMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xf4ead5, roughness: 0.86, metalness: 0.0 }));
+  const ofudaRedMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xcf2a1e, roughness: 0.78, metalness: 0.04 }));
   const lanternGlowMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xfff3c4,
@@ -1222,20 +1228,21 @@ export function createGrasslandsArena(): GrasslandsArena {
   const barkTex = createWoodLacquerTextures('#3d2a1f', '#1a110c', 3104);
   if (barkTex) textures.push(barkTex.map, barkTex.bumpMap);
   const barkMat = trackMat(
-    new THREE.MeshToonMaterial({
+    new THREE.MeshStandardMaterial({
       color: barkTex ? 0xffffff : 0x3d2a1f,
       map: barkTex?.map ?? null,
       bumpMap: barkTex?.bumpMap ?? null,
       bumpScale: 0.05,
-      gradientMap: toonGradient,
+      roughness: 0.92,
+      metalness: 0.02,
     })
   );
-  const mapleMat = trackMat(new THREE.MeshToonMaterial({ color: 0xc4281c, gradientMap: toonGradient }));
-  const mapleLightMat = trackMat(new THREE.MeshToonMaterial({ color: 0xe65929, gradientMap: toonGradient }));
-  const sakuraMat = trackMat(new THREE.MeshToonMaterial({ color: 0xebbac4, gradientMap: toonGradient }));
-  const sakuraLightMat = trackMat(new THREE.MeshToonMaterial({ color: 0xfaf0e6, gradientMap: toonGradient }));
-  const pineMat = trackMat(new THREE.MeshToonMaterial({ color: 0x263b30, gradientMap: toonGradient }));
-  const pineLightMat = trackMat(new THREE.MeshToonMaterial({ color: 0x3a5443, gradientMap: toonGradient }));
+  const mapleMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xc4281c, roughness: 0.8, metalness: 0.02 }));
+  const mapleLightMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe65929, roughness: 0.76, metalness: 0.02 }));
+  const sakuraMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xebbac4, roughness: 0.78, metalness: 0.02 }));
+  const sakuraLightMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xfaf0e6, roughness: 0.74, metalness: 0.02 }));
+  const pineMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x263b30, roughness: 0.86, metalness: 0.02 }));
+  const pineLightMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x3a5443, roughness: 0.82, metalness: 0.02 }));
 
   const speciesOrder: Array<'maple' | 'sakura' | 'pine'> = ['maple', 'pine', 'sakura'];
   for (let i = 0; i < 16; i++) {
@@ -1252,8 +1259,8 @@ export function createGrasslandsArena(): GrasslandsArena {
   }
 
   // Storytelling Battlefield Perimeter Props: 12 Planted Broken Katanas + 6 Leaning War-Banners (Sashimono)
-  const steelBladeMat = trackMat(new THREE.MeshToonMaterial({ color: 0xcad0d6, gradientMap: toonGradient }));
-  const indigoBannerMat = trackMat(new THREE.MeshToonMaterial({ color: 0x253559, gradientMap: toonGradient }));
+  const steelBladeMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xd0d6dc, roughness: 0.22, metalness: 0.92 }));
+  const indigoBannerMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x253559, roughness: 0.84, metalness: 0.04 }));
 
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2 + 0.32 + (rand() - 0.5) * 0.15;
@@ -1277,11 +1284,13 @@ export function createGrasslandsArena(): GrasslandsArena {
     staticPropsRoot.add(banner);
   }
 
-  // Stepped Ukiyo-e Ink-Wash Mountain Silhouettes
+  // Painterly atmospheric layered mountain silhouettes
   const mountainMat = trackMat(
-    new THREE.MeshToonMaterial({
+    new THREE.MeshStandardMaterial({
       vertexColors: true,
-      gradientMap: toonGradient,
+      roughness: 0.96,
+      metalness: 0.0,
+      flatShading: true,
     })
   );
   const ridgeGeos = [
