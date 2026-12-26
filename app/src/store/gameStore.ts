@@ -328,6 +328,7 @@ export interface GameState {
   armoryPreviewEvent: ArmoryPreviewEvent | null;
   armoryPreviewArmor: TierId | null;
   armoryPreviewWeapon: WeaponId | null;
+  hasUnseenArmoryUnlock: boolean;
 
   // Helpers / selectors
   getActiveProfile: () => ProfileState;
@@ -453,6 +454,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   armoryPreviewEvent: null,
   armoryPreviewArmor: null,
   armoryPreviewWeapon: null,
+  hasUnseenArmoryUnlock: false,
 
   getActiveProfile: () => {
     const s = get();
@@ -460,7 +462,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   setPhase: (phase) => set({ phase }),
-  openArmory: () => set({ phase: 'armory' }),
+  openArmory: () => set({ phase: 'armory', hasUnseenArmoryUnlock: false }),
   closeArmory: () => set({ phase: 'title', armoryPreviewArmor: null, armoryPreviewWeapon: null }),
   toggleWireframe: () => set((s) => ({ showWireframe: !s.showWireframe })),
   toggleStats: () => set((s) => ({ showStats: !s.showStats })),
@@ -520,6 +522,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       tournament: null,
       armoryPreviewArmor: null,
       armoryPreviewWeapon: null,
+      hasUnseenArmoryUnlock: false,
     }));
     persistFromState(get());
   },
@@ -545,6 +548,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       allyAcer: false,
       tournament: null,
       lastPrize: null,
+      hasUnseenArmoryUnlock: false,
     });
     persistFromState(get());
   },
@@ -833,6 +837,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     let profile = s.profiles[s.activeProfileId];
     let tournament = s.tournament;
     let lastPrize = s.lastPrize;
+    let hasUnseenArmoryUnlock = s.hasUnseenArmoryUnlock;
 
     for (const ev of events) {
       if (ev.type === 'battle_start') {
@@ -948,6 +953,13 @@ export const useGameStore = create<GameState>((set, get) => ({
           for (const wt of prize.unlockedWeaponTiers) {
             if (!nextWeaponTiers.includes(wt)) nextWeaponTiers.push(wt);
           }
+          if (
+            prize.unlockedArmors.length > 0 ||
+            prize.unlockedWeapons.length > 0 ||
+            prize.unlockedWeaponTiers.length > 0
+          ) {
+            hasUnseenArmoryUnlock = true;
+          }
           const nextPotions = { ...profile.potions };
           if (!profile.infinitePotions) {
             for (const [pid, count] of Object.entries(prize.potions)) {
@@ -1003,6 +1015,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       profiles: profileChanged ? { ...s.profiles, [profile.id]: profile } : s.profiles,
       tournament,
       lastPrize,
+      hasUnseenArmoryUnlock,
       banners: activeBanners,
       matchHud: buildMatchHudSnapshot(match),
     });

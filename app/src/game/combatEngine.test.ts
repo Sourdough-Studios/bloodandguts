@@ -1086,4 +1086,30 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     expect(acer.infinitePotions).toBe(true);
     expect(useGameStore.getState().buyPotion('water_bottle').ok).toBe(true);
   });
+
+  it('sets hasUnseenArmoryUnlock on new armor/weapon prize unlocks and clears cleanly on openArmory and switchProfile', () => {
+    useGameStore.getState().resetProfiles();
+    expect(useGameStore.getState().hasUnseenArmoryUnlock).toBe(false);
+
+    // Defeating Shadow King unlocks Golden Crown -> sets hasUnseenArmoryUnlock = true
+    const skMatch = createMatch({
+      mode: 'shadow_king',
+      profile: useGameStore.getState().getActiveProfile(),
+      rng: makeSeededRng(77),
+    });
+    useGameStore.getState().handleCombatEvents(
+      [{ type: 'match_end', outcome: 'victory', winnerNames: ['Sword'], withAcer: false }],
+      skMatch,
+    );
+    expect(useGameStore.getState().hasUnseenArmoryUnlock).toBe(true);
+
+    // Opening Armory clears the badge
+    useGameStore.getState().openArmory();
+    expect(useGameStore.getState().hasUnseenArmoryUnlock).toBe(false);
+
+    // Switching profile also clears the badge
+    useGameStore.setState({ hasUnseenArmoryUnlock: true });
+    useGameStore.getState().switchProfile('peter_admin');
+    expect(useGameStore.getState().hasUnseenArmoryUnlock).toBe(false);
+  });
 });

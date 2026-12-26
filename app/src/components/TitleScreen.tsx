@@ -98,6 +98,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   const allyAcer = useGameStore((s) => s.allyAcer);
   const viewMode = useGameStore((s) => s.viewMode);
   const muted = useGameStore((s) => s.muted);
+  const hasUnseenArmoryUnlock = useGameStore(
+    (s) => (s as typeof s & { hasUnseenArmoryUnlock?: boolean }).hasUnseenArmoryUnlock ?? false,
+  );
 
   const switchProfile = useGameStore((s) => s.switchProfile);
   const setMode = useGameStore((s) => s.setMode);
@@ -561,10 +564,17 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   <button
                     type="button"
                     onClick={handleArmory}
-                    className={`flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-amber-400/50 bg-[#231a14] px-4 text-sm font-extrabold uppercase tracking-[0.12em] text-amber-200 transition-colors hover:border-amber-300 hover:bg-[#2f2218] ${FOCUS_RING}`}
+                    className={`flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl border bg-[#231a14] px-4 text-sm font-extrabold uppercase tracking-[0.12em] text-amber-200 transition-colors hover:border-amber-300 hover:bg-[#2f2218] ${
+                      hasUnseenArmoryUnlock ? 'border-amber-300' : 'border-amber-400/50'
+                    } ${FOCUS_RING}`}
                   >
                     <ShoppingBag className="h-4 w-4 shrink-0 text-amber-400" />
                     <span>Armory &amp; Shop</span>
+                    {hasUnseenArmoryUnlock && (
+                      <span className="shrink-0 rounded-full bg-amber-400 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-black">
+                        NEW
+                      </span>
+                    )}
                   </button>
                 </div>
               </div>
@@ -639,10 +649,17 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 <button
                   type="button"
                   onClick={handleArmory}
-                  className={`flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-amber-400/50 bg-[#231a14] px-3 text-xs font-extrabold uppercase tracking-[0.08em] text-amber-200 transition-colors hover:border-amber-300 hover:bg-[#2f2218] sm:text-sm ${FOCUS_RING}`}
+                  className={`flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border bg-[#231a14] px-3 text-xs font-extrabold uppercase tracking-[0.08em] text-amber-200 transition-colors hover:border-amber-300 hover:bg-[#2f2218] sm:text-sm ${
+                    hasUnseenArmoryUnlock ? 'border-amber-300' : 'border-amber-400/50'
+                  } ${FOCUS_RING}`}
                 >
                   <ShoppingBag className="h-4 w-4 shrink-0 text-amber-400" />
-                  <span>Armory &amp; Shop</span>
+                  <span className="truncate">Armory &amp; Shop</span>
+                  {hasUnseenArmoryUnlock && (
+                    <span className="shrink-0 rounded-full bg-amber-400 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-black">
+                      NEW
+                    </span>
+                  )}
                 </button>
               </div>
             </div>

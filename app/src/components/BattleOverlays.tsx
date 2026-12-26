@@ -57,6 +57,9 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
   const lastPrize = useGameStore((s) => s.lastPrize);
   const muted = useGameStore((s) => s.muted);
   const reducedMotion = useGameStore((s) => s.reducedMotion);
+  const hasUnseenArmoryUnlock = useGameStore(
+    (s) => (s as typeof s & { hasUnseenArmoryUnlock?: boolean }).hasUnseenArmoryUnlock ?? false,
+  );
 
   const nextTournamentRound = useGameStore((s) => s.nextTournamentRound);
   const rematch = useGameStore((s) => s.rematch);
@@ -254,6 +257,11 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
               <div className="text-lg font-black uppercase tracking-[0.14em] text-amber-300 sm:text-3xl sm:tracking-[0.16em]">
                 {activeBanner.text}
               </div>
+              {matchHud?.mode === 'shadow_king' && (
+                <div className="mt-0.5 text-[11px] font-black uppercase tracking-[0.2em] text-red-300 sm:text-xs">
+                  THE SHADOW KING AWAITS...
+                </div>
+              )}
               {introCountdownNum !== null ? (
                 <div className="mt-0.5 text-xs font-black uppercase tracking-[0.2em] text-white sm:mt-1 sm:text-sm">
                   FIGHT IN {introCountdownNum}...
@@ -671,10 +679,17 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                     if (onOpenArmory) onOpenArmory();
                     else openArmory();
                   }}
-                  className={`flex min-h-[46px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-amber-400/45 bg-[#231a14] text-xs font-extrabold uppercase tracking-wider text-amber-200 hover:border-amber-300 ${FOCUS_RING}`}
+                  className={`flex min-h-[46px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border bg-[#231a14] text-xs font-extrabold uppercase tracking-wider text-amber-200 hover:border-amber-300 ${
+                    hasUnseenArmoryUnlock ? 'border-amber-300' : 'border-amber-400/45'
+                  } ${FOCUS_RING}`}
                 >
                   <ShoppingBag className="h-4 w-4" />
-                  Armory
+                  <span>Armory</span>
+                  {hasUnseenArmoryUnlock && (
+                    <span className="shrink-0 rounded-full bg-amber-400 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-black">
+                      NEW
+                    </span>
+                  )}
                 </button>
 
                 <button
