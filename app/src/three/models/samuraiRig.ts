@@ -1115,8 +1115,57 @@ export function updateSamuraiAnimation(
       const { swing, blend: curveBlend } = evalThreePhaseSwing(prog);
       blend = curveBlend;
 
-      if (comboStep === 1) {
-        // Combo Hit 2: Snappy reverse backhand diagonal slash (left -> right)
+      if (rig.weaponId === 'axe') {
+        // Axe 3-Hit Archetype: Under-cleave -> Horizontal backhand smash -> Leaping overhead slam!
+        if (comboStep === 1) {
+          hipsY = 0.85;
+          torsoRotX = 0.24;
+          torsoRotY = 1.05 - swing * 2.15;
+          rightArmX = -1.45;
+          rightArmY = 0.9 - swing * 1.9;
+          rightElbowX = -0.35;
+          leftArmX = -1.15;
+          leftElbowX = -0.45;
+          leftLegX = -0.48;
+          leftKneeX = 0.62;
+          rightLegX = 0.42;
+          rightKneeX = 0.35;
+          weaponMountX = baseGripX + 0.35;
+          capeTarget = 0.36;
+          capeRoll = -0.26;
+        } else if (comboStep === 2) {
+          // Leaping overhead earth-shattering Axe slam!
+          const leap = prog > 0.12 && prog < 0.56 ? Math.sin(((prog - 0.12) / 0.44) * Math.PI) * 0.38 : 0;
+          hipsY = 0.86 + leap - Math.max(0, swing) * 0.16;
+          torsoRotX = -0.38 + (swing + 0.35) * 0.78;
+          rightArmX = -2.75 + (swing + 0.35) * 1.65;
+          rightElbowX = -0.5 + Math.max(0, swing) * 0.45;
+          leftArmX = -2.55 + (swing + 0.35) * 1.5;
+          leftElbowX = -0.55 + Math.max(0, swing) * 0.45;
+          leftLegX = -0.52;
+          leftKneeX = 0.72;
+          rightLegX = 0.44;
+          rightKneeX = 0.52;
+          weaponMountX = baseGripX + 0.35;
+          capeTarget = 0.42;
+        } else {
+          // Heavy upward-diagonal under-cleave opener
+          hipsY = 0.84;
+          torsoRotX = 0.28 - Math.max(0, swing) * 0.35;
+          torsoRotY = -0.82 + swing * 1.65;
+          rightArmX = -0.65 - swing * 1.45;
+          rightElbowX = -0.45;
+          leftArmX = -0.55 - swing * 1.15;
+          leftElbowX = -0.55;
+          leftLegX = -0.44;
+          leftKneeX = 0.58;
+          rightLegX = 0.38;
+          rightKneeX = 0.34;
+          weaponMountX = baseGripX + 0.28;
+          capeTarget = 0.34;
+        }
+      } else if (comboStep === 1) {
+        // Sword/Dagger Combo Hit 2: Snappy reverse backhand diagonal slash (left -> right)
         hipsY = 0.87;
         torsoRotX = 0.22;
         torsoRotY = 0.92 - swing * 1.92;
@@ -1135,7 +1184,7 @@ export function updateSamuraiAnimation(
         capeTarget = 0.34;
         capeRoll = -0.22;
       } else if (comboStep === 2) {
-        // Combo Hit 3: Signature 360° spinning crescent Finisher!
+        // Sword/Dagger Combo Hit 3: Signature 360° spinning crescent Finisher!
         hipsY = 0.86 + Math.sin(prog * Math.PI) * 0.14;
         hipsRotY = prog * Math.PI * 2;
         torsoRotX = 0.26;
@@ -1178,25 +1227,28 @@ export function updateSamuraiAnimation(
     }
 
     case 'melee_thrust': {
+      // Spear / Trident 3-Hit Archetype: Double jab -> Deep lunging impale / hurl!
       const prog = explicitProgress !== undefined ? explicitProgress : Math.min(1, st / 0.28);
       const { swing, blend: curveBlend } = evalThreePhaseSwing(prog);
       blend = curveBlend;
       const lunge = Math.max(-0.35, swing);
-      hipsY = 0.82;
-      torsoRotX = 0.28 + lunge * 0.22;
-      torsoRotY = -0.55 + lunge * 0.18;
-      headRotY = 0.42;
-      rightArmX = -1.52 - lunge * 0.22;
-      rightElbowX = -0.85 + Math.max(0, lunge) * 0.8; // Uncoils elbow straight on thrust!
+      const isFinisher = comboStep === 2;
+      const isSecondJab = comboStep === 1;
+      hipsY = isFinisher ? 0.76 : 0.84;
+      torsoRotX = (isFinisher ? 0.42 : 0.26) + lunge * 0.24;
+      torsoRotY = (isSecondJab ? 0.45 : -0.58) + lunge * 0.22;
+      headRotY = -torsoRotY * 0.65;
+      rightArmX = (isSecondJab ? -1.72 : -1.52) - lunge * (isFinisher ? 0.38 : 0.22);
+      rightElbowX = -0.92 + Math.max(0, lunge) * 0.88;
       rightArmZ = -0.05;
-      leftArmX = 0.42 * lunge;
-      leftElbowX = -0.5;
-      leftLegX = -0.68 * Math.max(0.2, lunge);
-      leftKneeX = 0.82;
-      rightLegX = 0.58 * Math.max(0.2, lunge);
+      leftArmX = isFinisher ? 0.65 * lunge : -0.85 + lunge * 0.45;
+      leftElbowX = -0.55;
+      leftLegX = (isFinisher ? -0.85 : -0.62) * Math.max(0.2, lunge);
+      leftKneeX = isFinisher ? 0.96 : 0.78;
+      rightLegX = (isFinisher ? 0.72 : 0.52) * Math.max(0.2, lunge);
       rightKneeX = 0.25;
-      weaponMountX = baseGripX + 0.22;
-      capeTarget = 0.36;
+      weaponMountX = baseGripX + (isFinisher ? 0.34 : 0.22);
+      capeTarget = isFinisher ? 0.42 : 0.34;
       break;
     }
 
@@ -1224,42 +1276,61 @@ export function updateSamuraiAnimation(
     }
 
     case 'ranged_aim': {
+      // Draw-pullback + firing recoil kick when progress advances
+      const prog = explicitProgress !== undefined ? explicitProgress : Math.min(1, st / 0.35);
+      const recoil = prog > 0.55 ? Math.sin(((prog - 0.55) / 0.45) * Math.PI) * 0.22 : 0;
       hipsY = 0.9;
-      torsoRotY = -0.36;
-      torsoRotX = 0.08;
-      headRotY = 0.34;
-      leftArmX = -1.38;
+      torsoRotY = -0.38;
+      torsoRotX = 0.08 - recoil;
+      headRotY = 0.36;
+      leftArmX = -1.38 - recoil * 0.6;
       leftElbowX = -0.25;
       leftArmZ = 0.18;
-      rightArmX = -1.32;
-      rightElbowX = -0.42;
+      rightArmX = -1.32 - recoil * 0.7;
+      rightElbowX = -0.45 - (1 - recoil) * 0.25;
       rightArmZ = -0.22;
       leftLegX = -0.28;
       leftKneeX = 0.38;
       rightLegX = 0.24;
       rightKneeX = 0.22;
-      weaponMountX = isForwardRanged ? 1.65 : baseGripX;
+      weaponMountX = isForwardRanged ? 1.65 - recoil * 0.4 : baseGripX;
       break;
     }
 
     case 'ranged_throw': {
+      // Shurikens / Grenade 3-Hit Archetype: Sidearm flick -> Cross-body whip -> 360° Spin-Fan toss!
       const prog = explicitProgress !== undefined ? explicitProgress : Math.min(1, st / 0.26);
       const { swing, blend: curveBlend } = evalThreePhaseSwing(prog);
       blend = curveBlend;
-      hipsY = 0.9;
-      torsoRotY = -0.62 + swing * 1.28;
-      torsoRotX = 0.16;
-      rightArmX = -2.15 + (swing + 0.35) * 1.45;
-      rightElbowX = -0.85 + Math.max(0, swing) * 0.78;
-      rightArmZ = -0.42;
-      leftArmX = -0.5;
-      leftElbowX = -0.65;
-      leftArmZ = 0.45;
-      leftLegX = -0.34;
-      leftKneeX = 0.45;
-      rightLegX = 0.3;
-      rightKneeX = 0.25;
-      capeTarget = 0.32;
+      if (comboStep === 2) {
+        hipsY = 0.9 + Math.sin(prog * Math.PI) * 0.16;
+        hipsRotY = prog * Math.PI * 2;
+        torsoRotX = 0.14;
+        rightArmX = -1.35;
+        rightArmZ = -0.85;
+        rightElbowX = -0.15;
+        leftArmX = -1.25;
+        leftArmZ = 0.85;
+        leftElbowX = -0.2;
+        capeTarget = 0.4;
+        capeRoll = 0.28;
+      } else {
+        const flip = comboStep === 1 ? -1 : 1;
+        hipsY = 0.9;
+        torsoRotY = flip * (-0.65 + swing * 1.35);
+        torsoRotX = 0.16;
+        rightArmX = -2.15 + (swing + 0.35) * 1.45;
+        rightElbowX = -0.85 + Math.max(0, swing) * 0.78;
+        rightArmZ = flip * -0.42;
+        leftArmX = -0.5;
+        leftElbowX = -0.65;
+        leftArmZ = 0.45;
+        leftLegX = -0.34;
+        leftKneeX = 0.45;
+        rightLegX = 0.3;
+        rightKneeX = 0.25;
+        capeTarget = 0.32;
+      }
       break;
     }
 

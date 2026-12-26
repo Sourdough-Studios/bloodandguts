@@ -230,6 +230,7 @@ function createFighter(params: {
     parryWindowTimer: 0,
     heavyWindupTimer: 0,
     heavyPending: false,
+    poiseCharges: 0,
     swingActiveTimer: 0,
     flowCount: 0,
     flowTimer: 0,
@@ -906,8 +907,20 @@ function applyHitsToFighter(
     }
   }
 
-  // Quick Strike beats Heavy Windup: interrupts the glowing windup cleanly!
-  const interruptedHeavy = !isHeavyStrike && target.action === 'heavy_windup';
+  // Quick Strike beats Heavy Windup — EXCEPT Axe Unstoppable Poise absorbs 1 light hit without canceling windup!
+  const axePoiseAbsorbed = !isHeavyStrike && target.action === 'heavy_windup' && target.poiseCharges > 0;
+  if (axePoiseAbsorbed) {
+    target.poiseCharges -= 1;
+    events.push({
+      type: 'weapon_special_proc',
+      fighterId: target.id,
+      weaponId: target.weaponId,
+      kind: 'poise',
+      x: target.x,
+      z: target.z,
+    });
+  }
+  const interruptedHeavy = !isHeavyStrike && target.action === 'heavy_windup' && !axePoiseAbsorbed;
   if (interruptedHeavy) {
     target.heavyPending = false;
     target.heavyWindupTimer = 0;
@@ -916,31 +929,54 @@ function applyHitsToFighter(
   target.hitsRemaining = Math.max(0, target.hitsRemaining - hits);
   target.hitFlashTimer = 0.25;
 
-  // Dynamic invuln: short (0.22s) on Combo 1-2 / rapid weapons so 3-hit combos flow; full 0.65s on Finisher/Heavy/Riposte/Special!
+  // Dynamic invuln: Dagger gets ultra-tight 0.18s flurry i-frames; Combo 1-2 gets 0.22s; Finishers/Heavy/Special get full 0.65s!
   const isRapidComboHit =
     !bypassDashIframe &&
     !isHeavyStrike &&
     (attackKind === 'combo_1' || attackKind === 'combo_2') &&
     WEAPONS[weaponId].archetype !== 'explosive';
-  target.invulnTimer = isRapidComboHit ? COMBO_HIT_INVULN_SECONDS : POST_HIT_INVULN_SECONDS;
+  target.invulnTimer = isRapidComboHit
+    ? weaponId === 'dagger'
+      ? 0.18
+      : COMBO_HIT_INVULN_SECONDS
+    : POST_HIT_INVULN_SECONDS;
   target.flowCount = 0;
   target.flowTimer = 0;
-
-  const flowBonus = attackKind === 'combo_3' || attackKind === 'parry_riposte' ? 2 : 1;
-  bumpFlow(attacker, flowBonus, events, state);
 
   const srcX = originX ?? attacker?.x ?? target.x;
   const srcZ = originZ ?? attacker?.z ?? target.z;
   const dx = target.x - srcX;
   const dz = target.z - srcZ;
   const dist = Math.hypot(dx, dz);
+
+  // Spear Tipper Sweetspot: outer 35% of Spear reach grants +1 bonus Flow + 1.5x knockback!
+  const isSpearTipper =
+    weaponId === 'spear' &&
+    attacker !== undefined &&
+    dist >= WEAPONS.spear.range * 0.65;
+  if (isSpearTipper && attacker) {
+    events.push({
+      type: 'weapon_special_proc',
+      fighterId: attacker.id,
+      weaponId: 'spear',
+      kind: 'tipper',
+      x: target.x,
+      z: target.z,
+    });
+  }
+
+  const flowBonus =
+    (attackKind === 'combo_3' || attackKind === 'parry_riposte' ? 2 : 1) + (isSpearTipper ? 1 : 0);
+  bumpFlow(attacker, flowBonus, events, state);
+
   let kb = getWeaponKnockback(weaponId);
   if (isHeavyStrike) kb = Math.max(2.6, kb * 1.45);
   else if (attackKind === 'combo_3') kb = Math.max(2.1, kb * 1.8);
   else if (attackKind === 'parry_riposte') kb = Math.max(2.4, kb * 1.6);
   else if (attackKind === 'dash_strike') kb = Math.max(1.6, kb * 1.25);
+  if (isSpearTipper) kb *= 1.5;
 
-  if (dist > 0.001 && kb > 0) {
+  if (dist > 0.001 && kb > 0 && !axePoiseAbsorbed) {
     const pushed = clampToArena(target.x + (dx / dist) * kb, target.z + (dz / dist) * kb);
     target.x = pushed.x;
     target.z = pushed.z;
@@ -1025,12 +1061,22 @@ function applyHitsToFighter(
       z: target.z,
     });
   } else if (
+    !axePoiseAbsorbed &&
     target.action !== 'casting_special' &&
     target.action !== 'drinking_potion' &&
     target.action !== 'guard_broken'
   ) {
-    target.action = interruptedHeavy ? 'staggered' : 'hit';
-    target.actionTimer = interruptedHeavy ? 0.5 : isHeavyStrike ? 0.45 : isHeavyWeapon(weaponId) || hits >= 2 ? 0.28 : 0.18;
+    const isDaggerShadowStep = weaponId === 'dagger' && attackKind === 'dash_strike';
+    target.action = interruptedHeavy || isDaggerShadowStep ? 'staggered' : 'hit';
+    target.actionTimer = interruptedHeavy
+      ? 0.5
+      : isDaggerShadowStep
+        ? 0.42
+        : isHeavyStrike
+          ? 0.45
+          : isHeavyWeapon(weaponId) || hits >= 2
+            ? 0.28
+            : 0.18;
   }
 }
 
@@ -1083,8 +1129,11 @@ export function triggerDrinkPotion(
 function startHeavyWindup(attacker: FighterState, events: CombatEvent[]): void {
   if (!attacker.alive || attacker.heavyPending) return;
   attacker.guardActive = false;
+  attacker.swingActiveTimer = 0;
   attacker.heavyPending = true;
   attacker.heavyWindupTimer = HEAVY_WINDUP_SECONDS;
+  // Axe Unstoppable Poise: absorbs 1 light hit during Heavy Windup without canceling!
+  attacker.poiseCharges = attacker.weaponId === 'axe' ? 1 : 0;
   setFighterAction(attacker, 'heavy_windup', HEAVY_WINDUP_SECONDS);
   events.push({
     type: 'heavy_windup',
@@ -1128,7 +1177,9 @@ function executeAttack(
       const rdist = Math.hypot(rdx, rdz);
       if (rdist > 0.01) {
         attacker.facingAngle = Math.atan2(rdx, rdz);
-        const closeStep = Math.min(4.2, Math.max(0, rdist - 1.5));
+        // Sword gets +25% longer Parry Riposte auto-close (5.25u vs 4.2u)!
+        const maxClose = attacker.weaponId === 'sword' ? 5.25 : 4.2;
+        const closeStep = Math.min(maxClose, Math.max(0, rdist - 1.5));
         const closed = clampToArena(
           attacker.x + (rdx / rdist) * closeStep,
           attacker.z + (rdz / rdist) * closeStep,
@@ -1153,6 +1204,32 @@ function executeAttack(
     attacker.comboStep = 0;
     attacker.comboWindowTimer = COMBO_WINDOW_SECONDS;
     attacker.dashStrikeWindowTimer = 0;
+    // Dagger Shadow-Step Dash-Strike: blinks behind nearest target within 6.0u to flank!
+    if (attacker.weaponId === 'dagger') {
+      const flankTarget = findNearestEnemy(attacker, fighters);
+      if (flankTarget) {
+        const fdx = flankTarget.x - attacker.x;
+        const fdz = flankTarget.z - attacker.z;
+        const fdist = Math.hypot(fdx, fdz);
+        if (fdist > 0.01 && fdist <= 6.2) {
+          const behind = clampToArena(
+            flankTarget.x + (fdx / fdist) * 1.45,
+            flankTarget.z + (fdz / fdist) * 1.45,
+          );
+          attacker.x = behind.x;
+          attacker.z = behind.z;
+          attacker.facingAngle = Math.atan2(flankTarget.x - attacker.x, flankTarget.z - attacker.z);
+          events.push({
+            type: 'weapon_special_proc',
+            fighterId: attacker.id,
+            weaponId: 'dagger',
+            kind: 'shadow_step',
+            x: attacker.x,
+            z: attacker.z,
+          });
+        }
+      }
+    }
     events.push({
       type: 'dash_strike',
       attackerId: attacker.id,
@@ -1211,7 +1288,9 @@ function executeAttack(
   const baseLunge = getMeleeLunge(attacker.weaponId);
   const lunge =
     attackKind === 'dash_strike'
-      ? 2.4
+      ? attacker.weaponId === 'dagger'
+        ? 0.4
+        : 2.4
       : attackKind === 'parry_riposte'
         ? 0.65
         : isHeavyStrike
@@ -1262,11 +1341,17 @@ function executeAttack(
                 ? weapon.range * 1.15
                 : weapon.range;
     const baseArc = weapon.swingArcRad || 1.25;
-    const arcMult = attackKind === 'combo_3' ? 1.35 : 1.0;
-    const halfArc =
-      (isHeavyStrike || attackKind === 'parry_riposte'
-        ? Math.max(baseArc, 1.8)
-        : baseArc * arcMult) * 0.5;
+    let arcRad = baseArc;
+    if (attackKind === 'combo_3' && weapon.id === 'axe') {
+      arcRad = Math.PI * 2; // 360° Whirlwind Axe Finisher!
+    } else if (attackKind === 'combo_3' && weapon.id === 'spear') {
+      arcRad = 2.2; // Wide Sweeping Halberd Finisher!
+    } else if (isHeavyStrike || attackKind === 'parry_riposte') {
+      arcRad = Math.max(baseArc, 1.8);
+    } else if (attackKind === 'combo_3') {
+      arcRad = baseArc * 1.35;
+    }
+    const halfArc = arcRad * 0.5;
     for (const target of fighters) {
       if (!target.alive || target.id === attacker.id || target.teamId === attacker.teamId) continue;
       const dx = target.x - attacker.x;
@@ -1335,18 +1420,99 @@ function executeAttack(
     }
   }
 
-  // Ranged / Explosive / Trident thrown projectiles
-  if (weapon.projectileCount > 0 && weapon.projectileSpeed > 0) {
-    const count = weapon.projectileCount;
-    const spreadStep = count > 1 ? 0.14 : 0;
+  // Ranged / Explosive / Trident 3rd-hit Surge / Shuriken 5-star Ricochet Fan
+  const shouldFireProjectile =
+    weapon.projectileCount > 0 &&
+    weapon.projectileSpeed > 0 &&
+    (weapon.id !== 'trident' || attackKind === 'combo_3' || isHeavyStrike);
+
+  if (shouldFireProjectile) {
+    let count = weapon.projectileCount;
+    let spreadStep = count > 1 ? 0.14 : 0;
+    let speedMult = 1.0;
+    let aoeMult = 1.0;
+    let piercing = false;
+    let isPowerShot = false;
+    let bouncesRemaining = 0;
+    let fuseTimer: number | undefined;
+    let customVy: number | undefined;
+
+    if (weapon.id === 'bow' && isHeavyStrike) {
+      // Bow Hold-Attack = Power-Shot: faster piercing arrow + heavy knockback
+      speedMult = 1.45;
+      piercing = true;
+      isPowerShot = true;
+      events.push({
+        type: 'weapon_special_proc',
+        fighterId: attacker.id,
+        weaponId: 'bow',
+        kind: 'power_shot',
+        x: attacker.x,
+        z: attacker.z,
+      });
+    } else if (weapon.id === 'crossbow' && attackKind === 'combo_3') {
+      // Crossbow 3rd bolt = heavy piercing bolt
+      speedMult = 1.25;
+      piercing = true;
+      isPowerShot = true;
+    } else if (weapon.id === 'grenade') {
+      if (isHeavyStrike) {
+        // Hold-Attack = short-fuse airburst
+        bouncesRemaining = 0;
+        aoeMult = 1.25;
+        customVy = 4.6;
+      } else {
+        // Standard Grenade: 1 crisp ground bounce + 0.55s blinking fuse!
+        bouncesRemaining = 1;
+        fuseTimer = 0.55;
+      }
+    } else if (weapon.id === 'grenade_launcher' && isHeavyStrike) {
+      // Hold-Attack = Cluster Mortar high arc with wider blast
+      aoeMult = 1.45;
+      speedMult = 0.85;
+      customVy = 9.2;
+      isPowerShot = true;
+    } else if (weapon.id === 'trident') {
+      // Trident 3rd-hit Finisher / Heavy hurls piercing surge!
+      piercing = true;
+      aoeMult = 1.25;
+      events.push({
+        type: 'weapon_special_proc',
+        fighterId: attacker.id,
+        weaponId: 'trident',
+        kind: 'trident_surge',
+        x: attacker.x,
+        z: attacker.z,
+      });
+    } else if (weapon.id === 'shurikens') {
+      if (attackKind === 'combo_2') {
+        // Tight 3-star line
+        spreadStep = 0.04;
+      } else if (attackKind === 'combo_3') {
+        // 5-star Ricochet Fan!
+        count = 5;
+        spreadStep = 0.13;
+        bouncesRemaining = 1;
+        events.push({
+          type: 'weapon_special_proc',
+          fighterId: attacker.id,
+          weaponId: 'shurikens',
+          kind: 'shuriken_fan',
+          x: attacker.x,
+          z: attacker.z,
+        });
+      }
+    }
+
     const startOffset = -((count - 1) * spreadStep) * 0.5;
+    const projSpeed = weapon.projectileSpeed * speedMult;
 
     for (let i = 0; i < count; i += 1) {
       const angle = attacker.facingAngle + startOffset + i * spreadStep;
       const dirX = Math.sin(angle);
       const dirZ = Math.cos(angle);
       const isExplosive = weapon.archetype === 'explosive';
-      const maxAge = Math.max(0.4, weapon.range / weapon.projectileSpeed);
+      const maxAge = Math.max(0.55, (weapon.range * (bouncesRemaining > 0 ? 1.65 : 1.0)) / projSpeed);
 
       projectiles.push({
         id: nextUid('proj'),
@@ -1357,14 +1523,19 @@ function executeAttack(
         x: attacker.x + dirX * 1.1,
         y: 1.35,
         z: attacker.z + dirZ * 1.1,
-        vx: dirX * weapon.projectileSpeed,
-        vy: isExplosive ? (weapon.id === 'grenade' ? 6.2 : 3.2) : 0,
-        vz: dirZ * weapon.projectileSpeed,
+        vx: dirX * projSpeed,
+        vy: customVy ?? (isExplosive ? (weapon.id === 'grenade' ? 6.2 : 3.2) : 0),
+        vz: dirZ * projSpeed,
         age: 0,
         maxAge,
-        aoeRadius: weapon.aoeRadius,
+        aoeRadius: weapon.aoeRadius * aoeMult,
         isExplosive,
         hitsDamage: weapon.hitsPerStrike,
+        bouncesRemaining,
+        fuseTimer,
+        piercing,
+        isPowerShot,
+        hitTargetIds: piercing ? [] : undefined,
       });
     }
   }
@@ -1636,11 +1807,59 @@ function stepProjectiles(state: MatchState, dt: number, events: CombatEvent[]): 
       proj.y += proj.vy * dt;
     }
 
+    // Grenade 1 crisp ground bounce + 0.55s blinking fuse!
+    if (proj.isExplosive && proj.y <= 0.15 && (proj.bouncesRemaining ?? 0) > 0) {
+      proj.y = 0.16;
+      proj.bouncesRemaining = (proj.bouncesRemaining ?? 1) - 1;
+      proj.vy = Math.abs(proj.vy) * 0.48 + 2.4;
+      proj.vx *= 0.62;
+      proj.vz *= 0.62;
+      events.push({
+        type: 'projectile_bounce',
+        projectileId: proj.id,
+        weaponId: proj.weaponId,
+        x: proj.x,
+        z: proj.z,
+      });
+    }
+
+    // Tick grenade fuse once it has bounced
+    let fuseDetonated = false;
+    if (proj.isExplosive && (proj.bouncesRemaining ?? 0) === 0 && typeof proj.fuseTimer === 'number') {
+      proj.fuseTimer -= dt;
+      if (proj.fuseTimer <= 0) {
+        fuseDetonated = true;
+      }
+    }
+
+    // Shuriken 5-star Ricochet Fan: 1 bounce off the arena perimeter!
+    const radialDist = Math.hypot(proj.x, proj.z);
+    if (!proj.isExplosive && radialDist >= state.arenaRadius - 0.5 && (proj.bouncesRemaining ?? 0) > 0) {
+      proj.bouncesRemaining = (proj.bouncesRemaining ?? 1) - 1;
+      const nx = proj.x / Math.max(0.001, radialDist);
+      const nz = proj.z / Math.max(0.001, radialDist);
+      const dot = proj.vx * nx + proj.vz * nz;
+      if (dot > 0) {
+        proj.vx -= 2 * dot * nx;
+        proj.vz -= 2 * dot * nz;
+      }
+      proj.x = nx * (state.arenaRadius - 0.65);
+      proj.z = nz * (state.arenaRadius - 0.65);
+      events.push({
+        type: 'projectile_bounce',
+        projectileId: proj.id,
+        weaponId: proj.weaponId,
+        x: proj.x,
+        z: proj.z,
+      });
+    }
+
     let hitSomething = false;
     let directHitTarget: FighterState | null = null;
 
     for (const fighter of state.fighters) {
       if (!fighter.alive || fighter.teamId === proj.teamId) continue;
+      if (proj.hitTargetIds?.includes(fighter.id)) continue;
       const dist = Math.hypot(fighter.x - proj.x, fighter.z - proj.z);
       if (dist <= FIGHTER_HIT_RADIUS + 0.35) {
         hitSomething = true;
@@ -1650,11 +1869,12 @@ function stepProjectiles(state: MatchState, dt: number, events: CombatEvent[]): 
     }
 
     const outOfBounds = Math.hypot(proj.x, proj.z) > state.arenaRadius + 1;
-    const hitGround = proj.isExplosive && proj.y <= 0.15;
+    const hitGround =
+      proj.isExplosive && proj.y <= 0.15 && (proj.bouncesRemaining ?? 0) <= 0 && proj.fuseTimer == null;
     const expired = proj.age >= proj.maxAge;
 
-    if (hitSomething || hitGround || (expired && proj.isExplosive)) {
-      if (proj.isExplosive || proj.aoeRadius > 0) {
+    if (hitSomething || hitGround || fuseDetonated || (expired && proj.isExplosive)) {
+      if (proj.isExplosive || (proj.aoeRadius > 0 && !proj.piercing)) {
         const blastRadius = Math.max(proj.aoeRadius, 1.4);
         if (proj.isExplosive) {
           events.push({
@@ -1680,9 +1900,12 @@ function stepProjectiles(state: MatchState, dt: number, events: CombatEvent[]): 
               state,
               proj.x,
               proj.z,
+              false,
+              Boolean(proj.isPowerShot),
             );
           }
         }
+        continue;
       } else if (directHitTarget) {
         applyHitsToFighter(
           directHitTarget,
@@ -1694,7 +1917,17 @@ function stepProjectiles(state: MatchState, dt: number, events: CombatEvent[]): 
           state,
           proj.x,
           proj.z,
+          false,
+          Boolean(proj.isPowerShot),
         );
+        if (proj.piercing) {
+          proj.hitTargetIds?.push(directHitTarget.id);
+          if (!expired && !outOfBounds) {
+            remaining.push(proj);
+          }
+          continue;
+        }
+        continue;
       }
       continue;
     }
@@ -2031,6 +2264,18 @@ export function stepMatch(
       player.vz = dashDirZ * DASH_SPEED;
       setFighterAction(player, 'dash', DASH_DURATION);
       player.dashCooldown = DASH_COOLDOWN;
+      // Crossbow Dash-Reload: immediately resets attackCooldown to 0!
+      if (player.weaponId === 'crossbow') {
+        player.attackCooldown = 0;
+        events.push({
+          type: 'weapon_special_proc',
+          fighterId: player.id,
+          weaponId: 'crossbow',
+          kind: 'dash_reload',
+          x: player.x,
+          z: player.z,
+        });
+      }
       events.push({
         type: 'dash',
         fighterId: player.id,

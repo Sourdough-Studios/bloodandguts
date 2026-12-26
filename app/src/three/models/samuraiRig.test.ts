@@ -241,9 +241,12 @@ describe('combatVfx — Pooled 3D Combat & Special Ability VFX', () => {
     vfx.spawnDustPuffs({ x: 0, z: 2 }, 6);
     vfx.spawnRageTransition({ x: 0, z: -4 });
     vfx.spawnAnimeCrossFlash({ x: 0, y: 1.2, z: 0 }, 0xffe680, 1.5);
-    vfx.updateBladeTrail('p1', { x: 0, y: 1, z: 0 }, { x: 0, y: 2.1, z: 0.2 }, true, 0x5effa8);
-    vfx.updateBladeTrail('p1', { x: 0.2, y: 1, z: 0.1 }, { x: 0.8, y: 1.9, z: 0.6 }, true, 0x5effa8);
-    vfx.updateBladeTrail('p1', { x: 0.2, y: 1, z: 0.1 }, { x: 0.8, y: 1.9, z: 0.6 }, false, 0x5effa8);
+    vfx.updateBladeTrail('p1', { x: 0, y: 1, z: 0 }, { x: 0, y: 2.1, z: 0.2 }, true, 0x5effa8, 'flame');
+    vfx.updateBladeTrail('p1', { x: 0.2, y: 1, z: 0.1 }, { x: 0.8, y: 1.9, z: 0.6 }, true, 0xff1c42, 'shadow_king');
+    vfx.updateBladeTrail('p1', { x: 0.2, y: 1, z: 0.1 }, { x: 0.8, y: 1.9, z: 0.6 }, false, 0x5effa8, 'emerald');
+    vfx.spawnGroundDecal({ x: 1, z: -2 }, 'scorch', 1.6);
+    vfx.spawnGroundDecal({ x: -1, z: 2 }, 'crack', 1.5);
+    vfx.spawnGroundDecal({ x: 0, z: 0 }, 'fissure', 2.2);
 
     expect(countPointLights(vfx.group)).toBe(0);
 

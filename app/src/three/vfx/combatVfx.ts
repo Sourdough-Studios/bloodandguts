@@ -6,6 +6,8 @@ export interface Vec3Like {
   z: number;
 }
 
+export type GroundDecalKind = 'scorch' | 'crack' | 'fissure';
+
 export interface CombatVfxManager {
   group: THREE.Group;
   spawnLavaRise: (origin: Vec3Like) => void;
@@ -27,14 +29,17 @@ export interface CombatVfxManager {
   spawnRageTransition: (origin: Vec3Like) => void;
   /** 40ms anime 4-point impact cross-flash + strike-plane shock-ring */
   spawnAnimeCrossFlash: (origin: Vec3Like, colorHex?: number, scale?: number) => void;
-  /** 16-segment blade-mounted dynamic ribbon trail (zero per-frame allocations) */
+  /** 16-segment blade-mounted dynamic ribbon trail with 12-tier elemental signatures */
   updateBladeTrail: (
     entityId: string,
     baseWorld: Vec3Like,
     tipWorld: Vec3Like,
     active: boolean,
-    colorHex?: number
+    colorHex?: number,
+    tierId?: string
   ) => void;
+  /** 16-slot pooled polygonOffset ground decals (scorch / crack / molten fissure) */
+  spawnGroundDecal: (origin: Vec3Like, kind?: GroundDecalKind, scale?: number) => void;
   update: (dt: number) => void;
   clear: () => void;
   dispose: () => void;
@@ -43,6 +48,7 @@ export interface CombatVfxManager {
 /** Dual-blend 512-slot GPU particle pool (2 draw calls total) */
 export const ADDITIVE_PARTICLE_COUNT = 320;
 export const ALPHA_PARTICLE_COUNT = 192;
+export const GROUND_DECAL_COUNT = 16;
 const RIBBON_POOL_SIZE = 6;
 const RIBBON_SEGMENTS = 16;
 
@@ -66,10 +72,14 @@ interface GoldShotSlot {
   age: number;
   duration: number;
   root: THREE.Group;
+  chargeSphere: THREE.Mesh;
+  chargeMat: THREE.MeshBasicMaterial;
   innerBeam: THREE.Mesh;
   innerBeamMat: THREE.MeshBasicMaterial;
   outerBeam: THREE.Mesh;
   outerBeamMat: THREE.MeshBasicMaterial;
+  shockRings: THREE.Mesh[];
+  shockRingMat: THREE.MeshBasicMaterial;
   impactRing: THREE.Mesh;
   impactMat: THREE.MeshBasicMaterial;
   orbs: THREE.Mesh[];
@@ -80,6 +90,14 @@ interface GoldShotSlot {
   toX: number;
   toY: number;
   toZ: number;
+}
+
+interface GroundDecalSlot {
+  active: boolean;
+  age: number;
+  duration: number;
+  mesh: THREE.Mesh;
+  mat: THREE.MeshBasicMaterial;
 }
 
 interface AirBurnSlot {
@@ -179,6 +197,7 @@ interface RibbonSlot {
   entityId: string;
   fadeTimer: number;
   sampleCount: number;
+  emitCounter: number;
   colorR: number;
   colorG: number;
   colorB: number;
@@ -276,6 +295,53 @@ function createHexShieldTexture(size = 128): THREE.CanvasTexture | null {
   return tex;
 }
 
+function createGroundDecalTexture(kind: GroundDecalKind, size = 128): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const half = size * 0.5;
+  ctx.clearRect(0, 0, size, size);
+
+  if (kind === 'scorch') {
+    const grad = ctx.createRadialGradient(half, half, 4, half, half, half * 0.92);
+    grad.addColorStop(0.0, 'rgba(18, 12, 10, 0.92)');
+    grad.addColorStop(0.45, 'rgba(32, 22, 16, 0.65)');
+    grad.addColorStop(0.78, 'rgba(48, 30, 18, 0.22)');
+    grad.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  } else {
+    // Cracked earth or glowing molten fissure spokes
+    const grad = ctx.createRadialGradient(half, half, 2, half, half, half * 0.85);
+    grad.addColorStop(0.0, kind === 'fissure' ? 'rgba(255, 96, 16, 0.88)' : 'rgba(28, 22, 18, 0.82)');
+    grad.addColorStop(0.55, kind === 'fissure' ? 'rgba(60, 18, 8, 0.52)' : 'rgba(36, 28, 22, 0.4)');
+    grad.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+
+    ctx.strokeStyle = kind === 'fissure' ? 'rgba(255, 175, 45, 0.95)' : 'rgba(14, 10, 8, 0.9)';
+    ctx.lineWidth = kind === 'fissure' ? 3.2 : 2.6;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + (i % 2) * 0.18;
+      ctx.beginPath();
+      ctx.moveTo(half, half);
+      const midR = half * 0.42;
+      const endR = half * (0.72 + (i % 3) * 0.08);
+      ctx.lineTo(half + Math.cos(a + 0.12) * midR, half + Math.sin(a + 0.12) * midR);
+      ctx.lineTo(half + Math.cos(a - 0.08) * endR, half + Math.sin(a - 0.08) * endR);
+      ctx.stroke();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function createCrossStarGeometry(): THREE.BufferGeometry {
   // Razor-sharp 4-point anime impact star (8 triangles, centered at origin)
   const positions = new Float32Array([
@@ -324,6 +390,12 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
   if (slashGradTex) textures.push(slashGradTex);
   const hexShieldTex = createHexShieldTexture();
   if (hexShieldTex) textures.push(hexShieldTex);
+  const scorchDecalTex = createGroundDecalTexture('scorch');
+  if (scorchDecalTex) textures.push(scorchDecalTex);
+  const crackDecalTex = createGroundDecalTexture('crack');
+  if (crackDecalTex) textures.push(crackDecalTex);
+  const fissureDecalTex = createGroundDecalTexture('fissure');
+  if (fissureDecalTex) textures.push(fissureDecalTex);
 
   // Shared reusable geometries
   const spireGeo = trackGeo(new THREE.ConeGeometry(0.54, 3.6, 5));
@@ -520,6 +592,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
       entityId: '',
       fadeTimer: 0,
       sampleCount: 0,
+      emitCounter: 0,
       colorR: 1,
       colorG: 1,
       colorB: 1,
@@ -531,6 +604,33 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
       tipHist: new Float32Array(RIBBON_SEGMENTS * 3),
     });
   }
+
+  // --- 16-SLOT POOLED GROUND DECALS (scorch / crack / molten fissure, polygonOffset, 6-9s fade) ---
+  const decalPlaneGeo = trackGeo(new THREE.PlaneGeometry(2.6, 2.6));
+  const decalPool: GroundDecalSlot[] = [];
+  for (let d = 0; d < GROUND_DECAL_COUNT; d++) {
+    const mat = trackMat(
+      new THREE.MeshBasicMaterial({
+        map: scorchDecalTex,
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      })
+    );
+    const mesh = new THREE.Mesh(decalPlaneGeo, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.y = 0.025 + (d % 4) * 0.002;
+    mesh.visible = false;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    group.add(mesh);
+    decalPool.push({ active: false, age: 0, duration: 7.5, mesh, mat });
+  }
+  let decalCursor = 0;
 
   // --- POOL 1: LAVA RISE ---
   const lavaPool: LavaSlot[] = [];
@@ -614,11 +714,20 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     });
   }
 
-  // --- POOL 2: GOLD SHOT ---
+  // --- POOL 2: MULTI-STAGE GOLD SHOT (inward charge implosion -> rail-beam pierced by 5 perpendicular shock-rings) ---
   const goldShotPool: GoldShotSlot[] = [];
   for (let i = 0; i < 4; i++) {
     const root = new THREE.Group();
     root.visible = false;
+
+    const chargeMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xffe066, transparent: true, opacity: 0.9,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      })
+    );
+    const chargeSphere = new THREE.Mesh(flashSphereGeo, chargeMat);
+    root.add(chargeSphere);
 
     const innerBeamMat = trackMat(
       new THREE.MeshBasicMaterial({
@@ -637,6 +746,19 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     );
     const outerBeam = new THREE.Mesh(outerBeamGeo, outerBeamMat);
     root.add(outerBeam);
+
+    const shockRingMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xfff0a8, transparent: true, opacity: 0.9,
+        side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
+      })
+    );
+    const shockRings: THREE.Mesh[] = [];
+    for (let r = 0; r < 5; r++) {
+      const sr = new THREE.Mesh(ringGeo, shockRingMat);
+      root.add(sr);
+      shockRings.push(sr);
+    }
 
     const impactMat = trackMat(
       new THREE.MeshBasicMaterial({
@@ -663,7 +785,8 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
 
     group.add(root);
     goldShotPool.push({
-      active: false, age: 0, duration: 0.72, root, innerBeam, innerBeamMat, outerBeam, outerBeamMat,
+      active: false, age: 0, duration: 0.8, root, chargeSphere, chargeMat,
+      innerBeam, innerBeamMat, outerBeam, outerBeamMat, shockRings, shockRingMat,
       impactRing, impactMat, orbs, orbMat, fromX: 0, fromY: 1, fromZ: 0, toX: 0, toY: 1, toZ: 5,
     });
   }
@@ -964,12 +1087,28 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     slot.ringMat.opacity = 0.94;
   }
 
+  function spawnGroundDecal(origin: Vec3Like, kind: GroundDecalKind = 'scorch', scale = 1.4): void {
+    const slot = decalPool[decalCursor];
+    decalCursor = (decalCursor + 1) % decalPool.length;
+    slot.active = true;
+    slot.age = 0;
+    slot.duration = kind === 'fissure' ? 8.5 : 7.0;
+    slot.mesh.visible = true;
+    slot.mesh.position.set(origin.x, 0.025 + (decalCursor % 4) * 0.002, origin.z);
+    slot.mesh.rotation.z = nextRand() * Math.PI * 2;
+    slot.mesh.scale.setScalar(scale);
+    slot.mat.map = kind === 'fissure' ? fissureDecalTex : kind === 'crack' ? crackDecalTex : scorchDecalTex;
+    slot.mat.needsUpdate = true;
+    slot.mat.opacity = 0.88;
+  }
+
   function updateBladeTrail(
     entityId: string,
     baseWorld: Vec3Like,
     tipWorld: Vec3Like,
     active: boolean,
-    colorHex = 0x5effa8
+    colorHex = 0x5effa8,
+    tierId?: string
   ): void {
     let slot = ribbonPool.find((r) => r.entityId === entityId);
     if (!slot) {
@@ -977,16 +1116,17 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
       slot = ribbonPool.find((r) => r.entityId === '' || r.fadeTimer <= 0) ?? ribbonPool[0];
       slot.entityId = entityId;
       slot.sampleCount = 0;
+      slot.emitCounter = 0;
     }
 
     if (active) {
       slot.fadeTimer = 0.16;
+      const tier = tierId ? tierId.toLowerCase() : '';
       scratchColor.setHex(colorHex);
       slot.colorR = scratchColor.r;
       slot.colorG = scratchColor.g;
       slot.colorB = scratchColor.b;
 
-      // Shift ring history back by 1 segment
       for (let s = RIBBON_SEGMENTS - 1; s > 0; s--) {
         const dst = s * 3;
         const src = (s - 1) * 3;
@@ -1006,7 +1146,6 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
       const tz = tipWorld.z;
 
       if (slot.sampleCount === 0) {
-        // Prime entire strip at first point to avoid stretching from origin
         for (let s = 0; s < RIBBON_SEGMENTS; s++) {
           const o = s * 3;
           slot.baseHist[o] = bx; slot.baseHist[o + 1] = by; slot.baseHist[o + 2] = bz;
@@ -1018,6 +1157,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
       }
       slot.sampleCount = Math.min(RIBBON_SEGMENTS, slot.sampleCount + 1);
 
+      const isDarkTier = tier === 'shadow_king' || tier === 'obsidian';
       const pArr = slot.posAttr.array as Float32Array;
       const cArr = slot.colAttr.array as Float32Array;
       for (let s = 0; s < RIBBON_SEGMENTS; s++) {
@@ -1031,18 +1171,46 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
         pArr[vBase + 5] = slot.tipHist[h + 2];
 
         const life = Math.pow(1 - s / (RIBBON_SEGMENTS - 1), 1.6);
-        // Base = tier tint fading out; Tip = hot white-gold core blending into tier tint
-        cArr[vBase + 0] = slot.colorR * life * 0.65;
-        cArr[vBase + 1] = slot.colorG * life * 0.65;
-        cArr[vBase + 2] = slot.colorB * life * 0.65;
-        cArr[vBase + 3] = (0.45 + slot.colorR * 0.55) * life;
-        cArr[vBase + 4] = (0.45 + slot.colorG * 0.55) * life;
-        cArr[vBase + 5] = (0.45 + slot.colorB * 0.55) * life;
+        if (isDarkTier) {
+          // Dark-core base + blazing crimson/violet rim at tip
+          cArr[vBase + 0] = slot.colorR * life * 0.28;
+          cArr[vBase + 1] = slot.colorG * life * 0.14;
+          cArr[vBase + 2] = slot.colorB * life * 0.28;
+          cArr[vBase + 3] = (0.25 + slot.colorR * 0.75) * life;
+          cArr[vBase + 4] = (0.1 + slot.colorG * 0.75) * life;
+          cArr[vBase + 5] = (0.25 + slot.colorB * 0.75) * life;
+        } else {
+          cArr[vBase + 0] = slot.colorR * life * 0.65;
+          cArr[vBase + 1] = slot.colorG * life * 0.65;
+          cArr[vBase + 2] = slot.colorB * life * 0.65;
+          cArr[vBase + 3] = (0.45 + slot.colorR * 0.55) * life;
+          cArr[vBase + 4] = (0.45 + slot.colorG * 0.55) * life;
+          cArr[vBase + 5] = (0.45 + slot.colorB * 0.55) * life;
+        }
       }
       slot.posAttr.needsUpdate = true;
       slot.colAttr.needsUpdate = true;
       slot.mat.opacity = 0.88;
       slot.mesh.visible = slot.sampleCount >= 2;
+
+      // 12-Tier elemental trailing micro-particles (throttled to every 2nd sample for 60 FPS)
+      slot.emitCounter++;
+      if (slot.sampleCount >= 2 && slot.emitCounter % 2 === 0) {
+        if (tier === 'flame') {
+          emitAdditive(tx, ty, tz, (nextRand() - 0.5) * 1.4, 1.8 + nextRand() * 1.8, (nextRand() - 0.5) * 1.4, 0.32, 0.7, -2, 0.96, 0xff6b1a);
+        } else if (tier === 'electric') {
+          emitAdditive(tx, ty, tz, (nextRand() - 0.5) * 4.5, (nextRand() - 0.5) * 3.5, (nextRand() - 0.5) * 4.5, 0.18, 0.65, 0, 0.92, 0x7cf4ff);
+        } else if (tier === 'golden_crown' || tier === 'god' || tier === 'gold') {
+          emitAdditive(tx, ty, tz, (nextRand() - 0.5) * 1.6, 1.2 + nextRand() * 1.4, (nextRand() - 0.5) * 1.6, 0.34, 0.72, -1, 0.96, 0xffe46b);
+        } else if (tier === 'shadow_king' || tier === 'obsidian') {
+          emitAlpha(tx, ty, tz, (nextRand() - 0.5) * 1.2, 0.8 + nextRand() * 1.0, (nextRand() - 0.5) * 1.2, 0.36, 0.8, 0, 0.94, 0x180e1c);
+          emitAdditive(tx, ty, tz, (nextRand() - 0.5) * 2.0, 1.2, (nextRand() - 0.5) * 2.0, 0.24, 0.6, -4, 0.95, tier === 'shadow_king' ? 0xff1c42 : 0x9b5cff);
+        } else if (tier === 'infinite' || tier === 'creative') {
+          emitAdditive(tx, ty, tz, (nextRand() - 0.5) * 2.2, 1.4, (nextRand() - 0.5) * 2.2, 0.32, 0.68, -1, 0.96, tier === 'infinite' ? 0x7df9ff : 0xff5ef0);
+        } else if (tier) {
+          emitAdditive(tx, ty, tz, (nextRand() - 0.5) * 1.6, 1.0, (nextRand() - 0.5) * 1.6, 0.24, 0.55, -5, 0.95, colorHex);
+        }
+      }
     } else if (slot.sampleCount > 0) {
       slot.sampleCount = 0;
     }
@@ -1121,8 +1289,9 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
         i % 2 === 0 ? 0xff771a : 0xffdf4d
       );
     }
-    // Dark volcanic ash plume via NormalBlending Pool B
-    spawnDustPuffs(origin, 10, 0x2c2220);
+    // Dark volcanic ash plume + molten fissure ground decal
+    spawnDustPuffs(origin, 12, 0x2c2220);
+    spawnGroundDecal(origin, 'fissure', 2.4);
   }
 
   function spawnGoldShot(from: Vec3Like, to: Vec3Like): void {
@@ -1141,6 +1310,10 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     const midY = (slot.fromY + slot.toY) * 0.5;
     const midZ = (slot.fromZ + slot.toZ) * 0.5;
 
+    slot.chargeSphere.position.set(slot.fromX, slot.fromY, slot.fromZ);
+    slot.chargeSphere.scale.setScalar(1.8);
+    slot.chargeMat.opacity = 0.92;
+
     slot.innerBeam.position.set(midX, midY, midZ);
     slot.innerBeam.lookAt(slot.toX, slot.toY, slot.toZ);
     slot.innerBeam.scale.set(1, 1, dist);
@@ -1149,14 +1322,26 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     slot.outerBeam.lookAt(slot.toX, slot.toY, slot.toZ);
     slot.outerBeam.scale.set(1, 1, dist);
 
+    // 5 perpendicular expanding shock-rings piercing the rail-beam
+    for (let r = 0; r < slot.shockRings.length; r++) {
+      const f = (r + 1) / (slot.shockRings.length + 1);
+      const sr = slot.shockRings[r];
+      sr.position.set(slot.fromX + dx * f, slot.fromY + dy * f, slot.fromZ + dz * f);
+      sr.lookAt(slot.toX, slot.toY, slot.toZ);
+      sr.scale.setScalar(0.35);
+    }
+
     slot.impactRing.position.set(slot.toX, 0.08, slot.toZ);
     slot.impactRing.scale.setScalar(0.5);
     slot.innerBeamMat.opacity = 0.96;
     slot.outerBeamMat.opacity = 0.78;
+    slot.shockRingMat.opacity = 0.92;
     slot.impactMat.opacity = 0.92;
     slot.orbMat.opacity = 0.98;
 
     spawnAnimeCrossFlash({ x: slot.toX, y: slot.toY, z: slot.toZ }, 0xffd700, 1.85);
+    spawnGroundDecal({ x: midX, z: midZ }, 'scorch', 1.4);
+    spawnGroundDecal({ x: slot.toX, z: slot.toZ }, 'scorch', 1.8);
     for (let i = 0; i < 20; i++) {
       const f = i / 20;
       emitAdditive(
@@ -1178,13 +1363,14 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     slot.root.position.set(origin.x, origin.y ?? 0, origin.z);
     slot.ringMat.opacity = 0.92;
     slot.coreMat.opacity = 0.52;
+    spawnGroundDecal(origin, 'scorch', 2.0);
     for (let i = 0; i < 22; i++) {
       const a = (i / 22) * Math.PI * 2;
       emitAdditive(
         origin.x + Math.cos(a) * 1.4, 0.3 + nextRand() * 1.5, origin.z + Math.sin(a) * 1.4,
         -Math.sin(a) * 4.8, 4.8 + nextRand() * 3.2, Math.cos(a) * 4.8,
         0.5 + nextRand() * 0.4, 1.0 + nextRand() * 0.6, -1.5, 0.96,
-        i % 2 === 0 ? 0xff451c : 0xffb733
+        i % 3 === 0 ? 0xffb8d0 : i % 2 === 0 ? 0xff451c : 0xffb733
       );
     }
   }
@@ -1246,8 +1432,9 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     slot.ringMat.opacity = 0.95;
     spawnAnimeCrossFlash({ x: origin.x, y: (origin.y ?? 0) + 1.0, z: origin.z }, 0xff771a, 2.0);
     spawnHitSparks({ x: origin.x, y: (origin.y ?? 0) + 0.8, z: origin.z }, 0xff4d0a);
-    // Dark billowing explosion smoke puffs (NormalBlending Pool B!)
+    // Dark billowing explosion smoke puffs (NormalBlending Pool B!) + scorch decal
     spawnDustPuffs({ x: origin.x, y: (origin.y ?? 0) + 0.5, z: origin.z }, 14, 0x261d1a);
+    spawnGroundDecal(origin, 'scorch', Math.max(1.4, radius * 0.55));
   }
 
   function spawnDashAfterimage(origin: Vec3Like, yaw: number, colorHex = 0x5effa8): void {
@@ -1276,6 +1463,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     spawnAnimeCrossFlash({ x: origin.x, y: (origin.y ?? 0) + 1.2, z: origin.z }, 0xffe066, 2.4);
     spawnHitSparks({ x: origin.x, y: (origin.y ?? 0) + 1.1, z: origin.z }, 0xffe066);
     spawnDustPuffs(origin, 12, 0x7d6d54);
+    spawnGroundDecal(origin, 'crack', 2.2);
   }
 
   function spawnPerfectParry(origin: Vec3Like): void {
@@ -1301,6 +1489,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
   function spawnGuardShatter(origin: Vec3Like): void {
     spawnAnimeCrossFlash({ x: origin.x, y: (origin.y ?? 0) + 1.2, z: origin.z }, 0xff2244, 1.9);
     spawnBurstRing(origin, 1.15, 0xff2244, 0xff9944, 0.5, 4.2, 0.5);
+    spawnGroundDecal(origin, 'crack', 1.45);
     for (let i = 0; i < 24; i++) {
       const a = nextRand() * Math.PI * 2;
       const spd = 5.0 + nextRand() * 5.5;
@@ -1489,18 +1678,20 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
       s.ringMat.opacity = (1 - p) * 0.9;
     }
 
-    // Lava Rise
+    // Multi-Stage Lava Rise (sequential center-to-outer obsidian-lava spire eruptions!)
     for (let i = 0; i < lavaPool.length; i++) {
       const s = lavaPool[i];
       if (!s.active) continue;
       s.age += safeDt;
       const p = s.age / s.duration;
       if (p >= 1) { s.active = false; s.root.visible = false; continue; }
-      const rise = p < 0.28 ? p / 0.28 : 1 - ((p - 0.28) / 0.72) * 0.45;
       for (let k = 0; k < s.spires.length; k++) {
+        const delay = k === 0 ? 0.0 : 0.06 + (k % 3) * 0.055;
+        const localP = Math.max(0, Math.min(1, (p - delay) / (1 - delay)));
+        const rise = localP < 0.25 ? localP / 0.25 : 1 - ((localP - 0.25) / 0.75) * 0.45;
         const sp = s.spires[k];
         const co = s.coreSpires[k];
-        const hScale = Math.max(0.05, rise * (k === 0 ? 1.35 : 0.85 + (k % 3) * 0.22));
+        const hScale = Math.max(0.02, rise * (k === 0 ? 1.42 : 0.85 + (k % 3) * 0.24));
         sp.scale.set(1, hScale, 1);
         sp.position.y = hScale * 1.1;
         co.scale.set(1, hScale * 1.04, 1);
@@ -1515,19 +1706,31 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
       s.coreMat.opacity = fade * 0.92;
     }
 
-    // Gold Shot
+    // Multi-Stage Gold Shot (inward charge implosion -> rail-beam + 5 expanding shock-rings)
     for (let i = 0; i < goldShotPool.length; i++) {
       const s = goldShotPool[i];
       if (!s.active) continue;
       s.age += safeDt;
       const p = s.age / s.duration;
       if (p >= 1) { s.active = false; s.root.visible = false; continue; }
-      const beamScale = 1.35 - p * 0.85;
+
+      // Stage 0: Inward charge implosion (0..0.18)
+      const chargeP = Math.min(1, p / 0.18);
+      s.chargeSphere.scale.setScalar(Math.max(0.01, (1 - chargeP) * 1.8));
+      s.chargeMat.opacity = (1 - chargeP) * 0.92;
+
+      const beamScale = 1.4 - p * 0.9;
       s.innerBeam.scale.x = beamScale; s.innerBeam.scale.y = beamScale;
-      s.outerBeam.scale.x = beamScale * 1.3; s.outerBeam.scale.y = beamScale * 1.3;
+      s.outerBeam.scale.x = beamScale * 1.35; s.outerBeam.scale.y = beamScale * 1.35;
       s.innerBeamMat.opacity = (1 - p) * 0.96;
-      s.outerBeamMat.opacity = (1 - p) * 0.76;
-      s.impactRing.scale.setScalar(0.6 + p * 3.4);
+      s.outerBeamMat.opacity = (1 - p) * 0.78;
+      s.shockRingMat.opacity = (1 - p) * 0.92;
+      for (let r = 0; r < s.shockRings.length; r++) {
+        const ringDelay = r * 0.06;
+        const rp = Math.max(0, Math.min(1, (p - ringDelay) / 0.7));
+        s.shockRings[r].scale.setScalar(0.35 + rp * 2.1);
+      }
+      s.impactRing.scale.setScalar(0.6 + p * 3.6);
       s.impactMat.opacity = (1 - p) * 0.92;
       s.orbMat.opacity = (1 - p) * 0.98;
       for (let k = 0; k < s.orbs.length; k++) {
@@ -1542,6 +1745,16 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
         );
         s.orbs[k].scale.setScalar(0.8 + Math.sin(f * Math.PI) * 0.6);
       }
+    }
+
+    // Ground Decals (fade cleanly over 6-9s)
+    for (let i = 0; i < decalPool.length; i++) {
+      const d = decalPool[i];
+      if (!d.active) continue;
+      d.age += safeDt;
+      const p = d.age / d.duration;
+      if (p >= 1) { d.active = false; d.mesh.visible = false; continue; }
+      d.mat.opacity = p > 0.65 ? ((1 - p) / 0.35) * 0.88 : 0.88;
     }
 
     // Air Burn
@@ -1668,6 +1881,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     alphaMesh.instanceMatrix.needsUpdate = true;
 
     for (const r of ribbonPool) { r.entityId = ''; r.sampleCount = 0; r.fadeTimer = 0; r.mesh.visible = false; }
+    for (const d of decalPool) { d.active = false; d.mesh.visible = false; }
     for (const s of crossFlashPool) { s.active = false; s.root.visible = false; }
     for (const s of lavaPool) { s.active = false; s.root.visible = false; }
     for (const s of goldShotPool) { s.active = false; s.root.visible = false; }
@@ -1708,6 +1922,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     spawnRageTransition,
     spawnAnimeCrossFlash,
     updateBladeTrail,
+    spawnGroundDecal,
     update,
     clear,
     dispose,

@@ -587,6 +587,134 @@ describe('Combat Engine Simulation', () => {
     expect(player.action).toBe('parry_riposte');
     expect(player.specialCooldown).toBeLessThan(cdBeforeRiposte - 3.0);
   });
+
+  it('implements distinct Phase 2 tactical loops across weapons (Spear tipper, Axe poise, Crossbow Dash-Reload, Grenade bounce, Trident 3rd-hit surge, Shuriken ricochet)', () => {
+    const profiles = createDefaultProfiles();
+    const match = createMatch({ mode: '1v1', profile: profiles.normal, rng: makeSeededRng(31) });
+    match.phase = 'fighting';
+    match.introTimer = 0;
+
+    const player = match.fighters.find((f) => f.isPlayer)!;
+    const enemy = match.fighters.find((f) => !f.isPlayer)!;
+    enemy.maxHits = 20;
+    enemy.hitsRemaining = 20;
+    enemy.attackCooldown = 99;
+    enemy.specialCooldown = 99;
+
+    // 1. Spear Tipper Sweetspot (outer 35% of 4.9u reach -> >=3.185u grants +1 bonus Flow & weapon_special_proc 'tipper')
+    player.weaponId = 'spear';
+    player.x = 0;
+    player.z = 0;
+    enemy.x = 0;
+    enemy.z = -4.0;
+    player.flowCount = 0;
+    const tipperEvs = stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(31));
+    expect(tipperEvs.some((e) => e.type === 'weapon_special_proc' && e.kind === 'tipper')).toBe(true);
+    expect(player.flowCount).toBeGreaterThanOrEqual(2);
+
+    // 2. Axe Unstoppable Poise absorbs 1 light hit during heavy_windup without canceling windup!
+    match.hitstopTimer = 0;
+    player.weaponId = 'axe';
+    player.attackCooldown = 0;
+    player.x = 0;
+    player.z = 0;
+    enemy.x = 0;
+    enemy.z = -1.8;
+    enemy.weaponId = 'sword';
+    enemy.attackCooldown = 99;
+    stepMatch(match, { ...IDLE_INPUT, heavyAttack: true }, 0.016, makeSeededRng(31));
+    expect(player.heavyPending).toBe(true);
+    expect(player.poiseCharges).toBe(1);
+    enemy.attackCooldown = 0;
+    const poiseEvs = stepMatch(match, IDLE_INPUT, 0.016, () => 0.99);
+    expect(poiseEvs.some((e) => e.type === 'weapon_special_proc' && e.kind === 'poise')).toBe(true);
+    expect(player.heavyPending).toBe(true); // Windup NOT canceled!
+    expect(player.poiseCharges).toBe(0);
+
+    // 3. Crossbow Dash-Reload resets attackCooldown to 0 on Dash!
+    match.hitstopTimer = 0;
+    player.heavyPending = false;
+    player.action = 'idle';
+    player.actionTimer = 0;
+    player.weaponId = 'crossbow';
+    player.attackCooldown = 0.6;
+    player.dashCooldown = 0;
+    const reloadEvs = stepMatch(match, { ...IDLE_INPUT, dash: true }, 0.016, makeSeededRng(31));
+    expect(reloadEvs.some((e) => e.type === 'weapon_special_proc' && e.kind === 'dash_reload')).toBe(true);
+    expect(player.attackCooldown).toBe(0);
+
+    // 4. Trident 3rd-hit Surge: hits 1-2 are melee only, hit 3 hurls a piercing surge projectile!
+    match.hitstopTimer = 0;
+    match.projectiles = [];
+    player.weaponId = 'trident';
+    player.action = 'idle';
+    player.actionTimer = 0;
+    player.comboStep = 0;
+    player.comboWindowTimer = 0;
+    player.attackCooldown = 0;
+    player.x = 0;
+    player.z = 0;
+    enemy.x = 0;
+    enemy.z = -10;
+    enemy.attackCooldown = 99;
+    stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(31));
+    expect(match.projectiles).toHaveLength(0);
+    player.attackCooldown = 0;
+    stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(31));
+    expect(match.projectiles).toHaveLength(0);
+    player.attackCooldown = 0;
+    const surgeEvs = stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(31));
+    expect(surgeEvs.some((e) => e.type === 'weapon_special_proc' && e.kind === 'trident_surge')).toBe(true);
+    expect(match.projectiles).toHaveLength(1);
+    expect(match.projectiles[0].piercing).toBe(true);
+
+    // 5. Grenade 1 ground bounce + 0.55s fuse!
+    match.hitstopTimer = 0;
+    match.projectiles = [];
+    player.weaponId = 'grenade';
+    player.comboStep = 0;
+    player.comboWindowTimer = 0;
+    player.attackCooldown = 0;
+    player.x = 0;
+    player.z = 0;
+    enemy.x = 18;
+    enemy.z = 0;
+    stepMatch(match, { ...IDLE_INPUT, attack: true, aimAngle: 0 }, 0.016, makeSeededRng(31));
+    expect(match.projectiles).toHaveLength(1);
+    expect(match.projectiles[0].bouncesRemaining).toBe(1);
+    let bounced = false;
+    for (let i = 0; i < 40; i += 1) {
+      const evs = stepMatch(match, IDLE_INPUT, 0.04, makeSeededRng(31));
+      if (evs.some((e) => e.type === 'projectile_bounce' && e.weaponId === 'grenade')) {
+        bounced = true;
+        break;
+      }
+    }
+    expect(bounced).toBe(true);
+
+    // 6. Shurikens 3rd combo hit fires 5-star Ricochet Fan that bounces off arena perimeter!
+    match.hitstopTimer = 0;
+    match.projectiles = [];
+    player.weaponId = 'shurikens';
+    player.comboStep = 1;
+    player.comboWindowTimer = 0.8;
+    player.attackCooldown = 0;
+    player.x = 0;
+    player.z = 20.0;
+    const fanEvs = stepMatch(match, { ...IDLE_INPUT, attack: true, aimAngle: 0 }, 0.016, makeSeededRng(31));
+    expect(fanEvs.some((e) => e.type === 'weapon_special_proc' && e.kind === 'shuriken_fan')).toBe(true);
+    expect(match.projectiles).toHaveLength(5);
+    expect(match.projectiles[0].bouncesRemaining).toBe(1);
+    let ricocheted = false;
+    for (let i = 0; i < 15; i += 1) {
+      const evs = stepMatch(match, IDLE_INPUT, 0.03, makeSeededRng(31));
+      if (evs.some((e) => e.type === 'projectile_bounce' && e.weaponId === 'shurikens')) {
+        ricocheted = true;
+        break;
+      }
+    }
+    expect(ricocheted).toBe(true);
+  });
 });
 
 describe('Game Store Shop & Profile Integrity', () => {

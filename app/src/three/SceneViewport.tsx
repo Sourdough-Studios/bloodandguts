@@ -716,7 +716,39 @@ export function SceneViewport({
           vfxOriginA.y = 1.3;
           vfxOriginA.z = ev.z;
           vfx.spawnHitSparks(vfxOriginA, heavy ? 0xff7722 : 0xffe066);
+          if (heavy) {
+            vfxOriginA.y = 0.03;
+            vfx.spawnGroundDecal(vfxOriginA, 'crack', 1.35);
+          }
           shakeTrauma = Math.min(1, shakeTrauma + (ev.targetId === 'player' ? 0.45 : 0.24));
+        } else if (ev.type === 'projectile_bounce') {
+          soundEngine.playGuardBlock();
+          vfxOriginA.x = ev.x;
+          vfxOriginA.y = 0.25;
+          vfxOriginA.z = ev.z;
+          vfx.spawnHitSparks(vfxOriginA, ev.weaponId === 'shurikens' ? 0xfef08a : 0xff8c42);
+          vfxOriginA.y = 0.05;
+          vfx.spawnDustPuffs(vfxOriginA, 4);
+        } else if (ev.type === 'weapon_special_proc') {
+          vfxOriginA.x = ev.x;
+          vfxOriginA.y = 1.25;
+          vfxOriginA.z = ev.z;
+          if (ev.kind === 'shadow_step') {
+            soundEngine.playDashStrike();
+            vfxOriginA.y = 0.05;
+            vfx.spawnDashAfterimage(vfxOriginA, 0, 0x38bdf8);
+          } else if (ev.kind === 'tipper') {
+            vfx.spawnAnimeCrossFlash(vfxOriginA, 0x38bdf8, 1.05);
+          } else if (ev.kind === 'poise') {
+            soundEngine.playGuardBlock();
+            vfx.spawnGuardBlock(vfxOriginA);
+          } else if (ev.kind === 'power_shot') {
+            vfx.spawnAnimeCrossFlash(vfxOriginA, 0xfef08a, 1.05);
+          } else if (ev.kind === 'trident_surge') {
+            vfx.spawnAnimeCrossFlash(vfxOriginA, 0x22d3ee, 1.15);
+          } else if (ev.kind === 'shuriken_fan') {
+            vfx.spawnHitSparks(vfxOriginA, 0xffd700);
+          }
         } else if (ev.type === 'heavy_windup') {
           soundEngine.playHeavyCharge();
           vfxOriginA.x = ev.x;
@@ -1249,7 +1281,7 @@ export function SceneViewport({
               );
               rig.setRageMode(f.bossPhase === 2 || f.flowCount >= 5);
 
-              // 16-segment blade-mounted dynamic ribbon trails (zero per-frame allocations)
+              // 16-segment blade-mounted dynamic ribbon trails + 12-tier elemental signatures
               const bladeActive =
                 f.alive &&
                 (f.action === 'attack' ||
@@ -1258,7 +1290,7 @@ export function SceneViewport({
                   f.action === 'parry_riposte');
               sampleWeaponBladeWorld(rig, bladeBase, bladeTip);
               const trailHex = hexStringToNumber(TIERS[f.weaponTier].material.emissiveHex);
-              vfx.updateBladeTrail(f.id, bladeBase, bladeTip, bladeActive, trailHex);
+              vfx.updateBladeTrail(f.id, bladeBase, bladeTip, bladeActive, trailHex, f.weaponTier);
 
               const showOverhead =
                 f.alive &&
@@ -1292,6 +1324,14 @@ export function SceneViewport({
               projectileMeshes.set(p.id, mesh);
             }
             mesh.group.position.set(p.x, p.y, p.z);
+            if ((p.fuseTimer ?? 0) > 0) {
+              const blinkScale = 1 + Math.sin(elapsed * 34) * 0.18;
+              mesh.group.scale.setScalar(blinkScale);
+            } else if (p.isPowerShot) {
+              mesh.group.scale.setScalar(1.35);
+            } else {
+              mesh.group.scale.setScalar(1);
+            }
             if (mesh.spinAxis === 'y') {
               mesh.group.rotation.y += mesh.spinSpeed * dt;
             } else if (mesh.spinAxis === 'x') {

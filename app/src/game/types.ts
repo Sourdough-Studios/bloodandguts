@@ -219,6 +219,7 @@ export interface FighterState {
   parryWindowTimer: number;
   heavyWindupTimer: number;
   heavyPending: boolean;
+  poiseCharges: number;
   swingActiveTimer: number;
   flowCount: number;
   flowTimer: number;
@@ -248,6 +249,11 @@ export interface ProjectileState {
   aoeRadius: number;
   isExplosive: boolean;
   hitsDamage: number;
+  bouncesRemaining?: number;
+  fuseTimer?: number;
+  piercing?: boolean;
+  isPowerShot?: boolean;
+  hitTargetIds?: string[];
 }
 
 export interface ActiveSpecialCast {
@@ -403,6 +409,28 @@ export type CombatEvent =
       type: 'boss_rage';
       fighterId: string;
       name: string;
+      x: number;
+      z: number;
+    }
+  | {
+      type: 'projectile_bounce';
+      projectileId: string;
+      weaponId: WeaponId;
+      x: number;
+      z: number;
+    }
+  | {
+      type: 'weapon_special_proc';
+      fighterId: string;
+      weaponId: WeaponId;
+      kind:
+        | 'tipper'
+        | 'poise'
+        | 'shadow_step'
+        | 'dash_reload'
+        | 'power_shot'
+        | 'trident_surge'
+        | 'shuriken_fan';
       x: number;
       z: number;
     }
