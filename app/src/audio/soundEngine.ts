@@ -136,7 +136,12 @@ const MIN_EXP = 0.0001;
 const MASTER_VOLUME = 0.95;
 const KO_BEAT_SECONDS = 0.8;
 
-/** Opts into iOS 17+ Safari 'playback' audio session so Web Audio plays even if the hardware silent switch is on. */
+let iosMediaSessionUnlocked = false;
+// 1-sample silent PCM WAV (44 bytes) — forces iOS/iPadOS Safari into Media Playback audio session even when hardware silent switch is ON
+const SILENT_WAV_DATA_URI =
+  'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+
+/** Opts into iOS 17+ Safari 'playback' audio session + legacy WebKit silent HTMLAudioElement fallback so Web Audio plays even with hardware silent switch ON. */
 function configureIosAudioSession(): void {
   try {
     const nav = navigator as Navigator & { audioSession?: { type: string } };
@@ -145,6 +150,23 @@ function configureIosAudioSession(): void {
     }
   } catch {
     // Ignore on browsers without navigator.audioSession
+  }
+  if (!iosMediaSessionUnlocked && typeof document !== 'undefined' && typeof Audio !== 'undefined') {
+    try {
+      const el = new Audio(SILENT_WAV_DATA_URI);
+      el.setAttribute('playsinline', '');
+      el.volume = 0.01;
+      const p = el.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          iosMediaSessionUnlocked = true;
+        }).catch(() => {});
+      } else {
+        iosMediaSessionUnlocked = true;
+      }
+    } catch {
+      // Ignore in jsdom/headless environments
+    }
   }
 }
 
@@ -422,6 +444,7 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
   let volume = 0.85;
   let listenersAttached = false;
   let hasUserGesture = !autoAttachUnlockListeners;
+  let iosWarmedUp = false;
   let disposed = false;
   let lastKoAt = -Infinity;
   const lastPlayedAt = new Map<string, number>();
@@ -566,24 +589,47 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     if (muted || disposed) return;
     const ready = ensureContext();
     if (!ready) return;
-    const now = ready.ctx.currentTime;
-    if (throttleKey && shouldThrottle(throttleKey, now)) {
-      return;
+    const run = () => {
+      if (muted || disposed || !ctx) return;
+      const now = ready.ctx.currentTime;
+      if (throttleKey && shouldThrottle(throttleKey, now)) {
+        return;
+      }
+      try {
+        fn(ready.ctx, ready.bus, now);
+      } catch {
+        // Never let Web Audio edge cases crash the gameplay loop
+      }
+    };
+    if ((ready.ctx.state as string) !== 'running' && typeof ready.ctx.resume === 'function') {
+      try {
+        const res = ready.ctx.resume();
+        if (res && typeof res.then === 'function') {
+          res.then(run).catch(() => {});
+          return;
+        }
+      } catch {
+        // fall through to synchronous attempt
+      }
     }
-    try {
-      fn(ready.ctx, ready.bus, now);
-    } catch {
-      // Never let Web Audio edge cases crash the gameplay loop
-    }
+    run();
   };
 
   const unlock = (): void => {
     if (disposed) return;
     hasUserGesture = true;
+    // Fast path: once running & warmed up, avoid per-click buffer allocations and gain rescheduling
+    if (ctx && ctx.state === 'running' && iosWarmedUp) {
+      detachUnlockListeners();
+      return;
+    }
     configureIosAudioSession();
     const ready = ensureContext(true);
     if (ready) {
-      warmUpIosAudio(ready.ctx);
+      if (!iosWarmedUp || (ready.ctx.state as string) !== 'running') {
+        warmUpIosAudio(ready.ctx);
+        iosWarmedUp = true;
+      }
       if (ready.ctx.state === 'running') {
         detachUnlockListeners();
       }

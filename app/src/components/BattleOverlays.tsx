@@ -246,7 +246,7 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
         <div
           className={`pointer-events-none fixed inset-x-0 z-30 flex flex-col items-center px-4 text-center ${
             activeBanner?.kind === 'start'
-              ? 'bottom-[22%] sm:bottom-[16%]'
+              ? 'bottom-[31%] sm:bottom-[16%]'
               : 'top-[18%]'
           }`}
           role="status"

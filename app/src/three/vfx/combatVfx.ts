@@ -464,7 +464,8 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
   vortexRingGeo.rotateX(Math.PI / 2);
   const vortexCoreGeo = trackGeo(new THREE.CylinderGeometry(0.7, 1.55, 3.8, 12, 1, true));
   const domeGeo = trackGeo(new THREE.SphereGeometry(1.62, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.65));
-  const slashGeo = trackGeo(new THREE.RingGeometry(0.65, 1.92, 20, 1, -Math.PI * 0.5, Math.PI));
+  // Center crescent arc on +Z after rotateX(-PI/2) so rotation.y = fighter.facingAngle aligns 1:1 with the samurai's blade sweep
+  const slashGeo = trackGeo(new THREE.RingGeometry(0.65, 1.98, 22, 1, Math.PI, Math.PI));
   slashGeo.rotateX(-Math.PI / 2);
   // Velocity-stretched spark diamond (oriented along +Y, stretched dynamically by speed!)
   const streakGeo = trackGeo(new THREE.OctahedronGeometry(0.08, 0));
@@ -1568,7 +1569,9 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
       }
     }
     if (heavy) {
-      spawnBurstRing(origin, 1.15, 0xff2a4b, 0xffd166, 0.35, 3.4, 0.34);
+      spawnBurstRing(origin, 1.15, 0xff2a4b, 0xffd166, 0.35, 3.6, 0.34);
+    } else {
+      spawnBurstRing(origin, 1.15, 0xdc143c, 0xff5a5f, 0.28, 2.2, 0.24);
     }
   }
 

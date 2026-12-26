@@ -62,7 +62,7 @@ type AudioContextCtor = new () => AudioContext;
 
 const MIN_EXP = 0.0001;
 const MUSIC_HEADROOM = 0.42; // Balanced cleanly underneath combat SFX
-const MUSIC_BUS_GAIN = 2.05; // Lifts synth voice headroom into the master DynamicsCompressorNode for clear mobile/desktop audibility
+const MUSIC_BUS_GAIN = 2.45; // Lifts synth voice headroom into the master DynamicsCompressorNode for clear mobile/desktop audibility
 const DUCKED_GAIN_MULTIPLIER = 0.35; // Smooth ~35% ducking while Pause menu is open
 const DUCK_TIME_CONSTANT_SEC = 0.06; // 3 * tau ≈ 180ms smooth click-free glide
 const LOOKAHEAD_SEC = 0.18;
@@ -260,6 +260,7 @@ export function createMusicEngine(options: MusicEngineOptions = {}): MusicEngine
   let muted = false;
   let ducked = false;
   let hasUserGesture = !autoAttachUnlockListeners;
+  let iosWarmedUp = false;
   let listenersAttached = false;
   let visibilityAttached = false;
   let isPageHidden = false;
@@ -536,14 +537,14 @@ export function createMusicEngine(options: MusicEngineOptions = {}): MusicEngine
             : BATTLE_TAIKO_BASE;
       const taikoVel = taikoPattern[idx];
       if (taikoVel > 0) {
-        playMusicTaiko(audioCtx, dest, time, taikoVel, idx % 4 !== 0);
+        playMusicTaiko(audioCtx, dest, time, Math.min(1.0, taikoVel * 1.25), idx % 4 !== 0);
       }
 
       const bassNote = BATTLE_BASS_SEQ[idx];
       if (bassNote > 0) {
-        playShamisen(audioCtx, dest, time, bassNote, tension || isGrandFinal ? 0.19 : 0.16);
+        playShamisen(audioCtx, dest, time, bassNote, tension || isGrandFinal ? 0.25 : 0.22);
         if (isGrandFinal && idx % 4 === 0) {
-          playShamisen(audioCtx, dest, time + 0.008, bassNote * 2, 0.085);
+          playShamisen(audioCtx, dest, time + 0.008, bassNote * 2, 0.11);
         }
       }
 
@@ -638,7 +639,7 @@ export function createMusicEngine(options: MusicEngineOptions = {}): MusicEngine
   const runSchedulerTick = (): void => {
     if (!ctx || !musicBus || muted || isPageHidden || disposed) return;
     if (currentContext.state === 'silent') return;
-    if (ctx.state === 'suspended') return;
+    if ((ctx.state as string) !== 'running') return;
 
     const now = ctx.currentTime;
     if (nextStepTime < now - 0.25) {
@@ -853,10 +854,21 @@ export function createMusicEngine(options: MusicEngineOptions = {}): MusicEngine
   const unlock = (): void => {
     if (disposed) return;
     hasUserGesture = true;
+    // Fast path: once running & warmed up, avoid per-click buffer allocations and gain rescheduling
+    if (ctx && ctx.state === 'running' && iosWarmedUp) {
+      if (!muted && !isPageHidden && currentContext.state !== 'silent') {
+        startScheduler();
+      }
+      detachUnlockListeners();
+      return;
+    }
     configureIosAudioSession();
     const ready = ensureContext(true);
     if (ready) {
-      warmUpIosAudio(ready);
+      if (!iosWarmedUp || (ready.state as string) !== 'running') {
+        warmUpIosAudio(ready);
+        iosWarmedUp = true;
+      }
       updateMasterGain(0.08);
       updateWindLevel();
       if (!muted && !isPageHidden && currentContext.state !== 'silent') {

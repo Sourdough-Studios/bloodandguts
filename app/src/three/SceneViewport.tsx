@@ -908,9 +908,9 @@ export function SceneViewport({
                   : ev.comboStep === 1
                     ? 1.28
                     : 1.05;
-            vfxOriginA.x = ev.x + Math.sin(ev.angle) * 1.15;
+            vfxOriginA.x = ev.x + Math.sin(ev.angle) * 0.45;
             vfxOriginA.y = 1.25;
-            vfxOriginA.z = ev.z + Math.cos(ev.angle) * 1.15;
+            vfxOriginA.z = ev.z + Math.cos(ev.angle) * 0.45;
             vfx.spawnMeleeSlash(vfxOriginA, ev.angle, tierHex, slashScale, ev.comboStep);
           }
         } else if (ev.type === 'dash_strike') {
@@ -918,9 +918,9 @@ export function SceneViewport({
           if (ev.attackerId === 'player') {
             hapticsEngine.dashStrike();
           }
-          vfxOriginA.x = ev.x + Math.sin(ev.angle) * 1.3;
+          vfxOriginA.x = ev.x + Math.sin(ev.angle) * 0.55;
           vfxOriginA.y = 1.25;
-          vfxOriginA.z = ev.z + Math.cos(ev.angle) * 1.3;
+          vfxOriginA.z = ev.z + Math.cos(ev.angle) * 0.55;
           vfx.spawnMeleeSlash(vfxOriginA, ev.angle, 0x38bdf8, 1.48, 2);
         } else if (ev.type === 'parry_riposte') {
           soundEngine.playParryRiposte();
@@ -1290,7 +1290,7 @@ export function SceneViewport({
       }
 
       if (viewMode === '2.5d') {
-        // TRUE Orthographic 2.5D side-scroller camera (+X looking strictly horizontally -X, ZERO 3D perspective distortion!)
+        // TRUE Orthographic 2.5D side-scroller camera (+X looking strictly -X, ZERO 3D perspective distortion!)
         const focusA = player;
         const focusB = nearestEnemy ?? player;
         const midX = (focusA.x + focusB.x) * 0.5;
@@ -1298,19 +1298,30 @@ export function SceneViewport({
         const aspect = Math.max(camera.aspect, 0.42);
         const isNarrowPortrait = aspect < 0.85;
 
-        // Compute exact orthographic frustum half-height so both fighters stay framed left-vs-right
-        const desiredHalfW = Math.max(isNarrowPortrait ? 4.4 : 6.2, sepZ * 0.5 + 3.4);
-        const neededHalfH = desiredHalfW / aspect;
-        targetOrthoHalfH = Math.max(
-          isNarrowPortrait ? 5.6 : 4.2,
-          Math.min(11.5, neededHalfH * battleZoom),
-        );
+        let focusZ: number;
+        if (isNarrowPortrait) {
+          // On narrow mobile portrait, keep a crisp heroic fighter scale and NEVER clip the player off-screen!
+          // Follow the player with look-ahead toward the enemy; smoothly frame both side-by-side once within combat range.
+          const desiredHalfW = Math.max(3.6, Math.min(4.6, sepZ * 0.42 + 2.2));
+          targetOrthoHalfH = Math.max(5.8, Math.min(8.6, (desiredHalfW / aspect) * battleZoom));
+          const visibleHalfW = targetOrthoHalfH * aspect;
+          const midZ = (focusA.z + focusB.z) * 0.5;
+          const maxOffsetFromPlayer = Math.max(1.0, visibleHalfW * 0.52);
+          const rawOffset = midZ - focusA.z;
+          focusZ = focusA.z + Math.max(-maxOffsetFromPlayer, Math.min(maxOffsetFromPlayer, rawOffset));
+        } else {
+          // Desktop / iPad landscape: keep both fighters framed cleanly left-vs-right
+          const desiredHalfW = Math.max(6.2, sepZ * 0.5 + 3.4);
+          const neededHalfH = desiredHalfW / aspect;
+          targetOrthoHalfH = Math.max(4.4, Math.min(8.8, neededHalfH * battleZoom));
+          focusZ = (focusA.z + focusB.z) * 0.5;
+        }
 
-        const focusZ = (focusA.z + focusB.z) * 0.5;
-        // Crisp Smash-Bros / 2.5D side-scroller orthographic elevation: subtle ~7° pitch so meadow ground fills
-        // cleanly to the bottom edge (zero underneath-slab void!) while keeping 100% parallel 2.5D side framing
-        const stageLookY = Math.max(1.85, targetOrthoHalfH * 0.46);
-        camTargetPos.set(midX + 22.0, stageLookY + 2.6, focusZ);
+        // Keep camera at +19 (strictly inside East Torii gate at x=+21 so it never occludes fighters)
+        // and guarantee orthographic bottom-frustum ray starts strictly ABOVE y=0 (zero underneath-slab fog void!)
+        const stageLookY = Math.max(1.45, targetOrthoHalfH * 0.28);
+        const camOffsetY = Math.max(5.2, targetOrthoHalfH * 0.92);
+        camTargetPos.set(midX + 19.0, stageLookY + camOffsetY, focusZ);
         lookTargetPos.set(midX, stageLookY, focusZ);
         return 30;
       }
@@ -2004,10 +2015,11 @@ export function SceneViewport({
 
         if (viewMode === '2.5d') {
           // TRUE Orthographic 2.5D side-profile showcase (crisp parallel ground extending cleanly to bottom edge!)
-          targetOrthoHalfH = (isPortraitShowcase ? 3.25 : 2.55) * showcaseZoom;
+          targetOrthoHalfH = (isPortraitShowcase ? 3.25 : 2.65) * showcaseZoom;
           const zShift = isDesktopArmory ? -1.25 : 0;
-          const showcaseLookY = isPortraitShowcase ? 1.45 : 1.58;
-          camTargetPos.set(18.0, showcaseLookY + 1.85, zShift);
+          const showcaseLookY = isPortraitShowcase ? 1.35 : 1.48;
+          const showcaseCamOffsetY = Math.max(2.6, targetOrthoHalfH * 0.92);
+          camTargetPos.set(18.5, showcaseLookY + showcaseCamOffsetY, zShift);
           lookTargetPos.set(0, showcaseLookY, zShift);
           targetFov = 30;
         } else if (viewMode === '2d') {
