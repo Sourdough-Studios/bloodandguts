@@ -7,6 +7,7 @@ export interface Vec3Like {
 }
 
 export type GroundDecalKind = 'scorch' | 'crack' | 'fissure';
+export type KoStormMood = 'day' | 'sunset' | 'twilight' | 'shadow_king';
 
 export interface CombatVfxManager {
   group: THREE.Group;
@@ -25,6 +26,18 @@ export interface CombatVfxManager {
   spawnBloodSplatter: (origin: Vec3Like, heavy?: boolean) => void;
   spawnExplosion: (origin: Vec3Like, radius?: number) => void;
   spawnKoShockwave: (origin: Vec3Like, colorHex?: number) => void;
+  /** Mood-aware slow-mo KO storm (sakura petals / autumn maple / lunar mist / volcanic embers) */
+  spawnKoStorm: (origin: Vec3Like, mood?: KoStormMood) => void;
+  /** Live elemental weapon aura particles shed off weapon tipWorld (0 new draw calls, 0 allocations) */
+  emitWeaponAura: (tipWorld: Vec3Like, tierId: string, dt: number) => void;
+  /** Glowing ember + dark smoke wake trail behind grenades & grenade launcher shells */
+  emitEmberTrail: (origin: Vec3Like, colorHex?: number) => void;
+  /** Phase C: Pooled 3D Contested Spirit Orb at (x, z) — call every frame with active flag */
+  updateSpiritOrb: (active: boolean, x: number, z: number, elapsed: number) => void;
+  /** Phase C: Radiant golden-vermilion burst when a fighter claims the Spirit Orb */
+  spawnSpiritOrbPickup: (origin: Vec3Like) => void;
+  /** Phase C: Stone chips + steel-on-stone spark burst when a projectile hits a shrine pillar */
+  spawnPillarImpact: (origin: Vec3Like) => void;
   spawnDashAfterimage: (origin: Vec3Like, yaw: number, colorHex?: number) => void;
   /** Phase 1 & Interplay VFX */
   spawnPerfectParry: (origin: Vec3Like) => void;
@@ -327,25 +340,72 @@ function createGroundDecalTexture(kind: GroundDecalKind, size = 128): THREE.Canv
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);
   } else {
-    // Cracked earth or glowing molten fissure spokes
-    const grad = ctx.createRadialGradient(half, half, 2, half, half, half * 0.85);
-    grad.addColorStop(0.0, kind === 'fissure' ? 'rgba(255, 96, 16, 0.88)' : 'rgba(28, 22, 18, 0.82)');
-    grad.addColorStop(0.55, kind === 'fissure' ? 'rgba(60, 18, 8, 0.52)' : 'rgba(36, 28, 22, 0.4)');
+    // Cracked earth or spider-webbing glowing molten fissure spokes
+    const isFissure = kind === 'fissure';
+    const grad = ctx.createRadialGradient(half, half, 2, half, half, half * 0.9);
+    grad.addColorStop(0.0, isFissure ? 'rgba(255, 130, 28, 0.94)' : 'rgba(28, 22, 18, 0.84)');
+    grad.addColorStop(0.38, isFissure ? 'rgba(180, 42, 10, 0.72)' : 'rgba(36, 28, 22, 0.48)');
+    grad.addColorStop(0.74, isFissure ? 'rgba(34, 14, 10, 0.45)' : 'rgba(24, 18, 14, 0.2)');
     grad.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);
 
-    ctx.strokeStyle = kind === 'fissure' ? 'rgba(255, 175, 45, 0.95)' : 'rgba(14, 10, 8, 0.9)';
-    ctx.lineWidth = kind === 'fissure' ? 3.2 : 2.6;
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2 + (i % 2) * 0.18;
+    const spokes = isFissure ? 10 : 8;
+    // Outer scorched fracture rim
+    ctx.strokeStyle = isFissure ? 'rgba(255, 120, 20, 0.92)' : 'rgba(14, 10, 8, 0.9)';
+    ctx.lineWidth = isFissure ? 3.8 : 2.6;
+    for (let i = 0; i < spokes; i++) {
+      const a = (i / spokes) * Math.PI * 2 + (i % 2) * 0.16;
+      const r1 = half * 0.34;
+      const r2 = half * (0.68 + (i % 3) * 0.09);
+      const m1x = half + Math.cos(a + 0.14) * r1;
+      const m1y = half + Math.sin(a + 0.14) * r1;
+      const e1x = half + Math.cos(a - 0.09) * r2;
+      const e1y = half + Math.sin(a - 0.09) * r2;
       ctx.beginPath();
       ctx.moveTo(half, half);
-      const midR = half * 0.42;
-      const endR = half * (0.72 + (i % 3) * 0.08);
-      ctx.lineTo(half + Math.cos(a + 0.12) * midR, half + Math.sin(a + 0.12) * midR);
-      ctx.lineTo(half + Math.cos(a - 0.08) * endR, half + Math.sin(a - 0.08) * endR);
+      ctx.lineTo(m1x, m1y);
+      ctx.lineTo(e1x, e1y);
       ctx.stroke();
+
+      // Spider-webbing secondary forked cracks + concentric web arcs for fissure
+      if (isFissure) {
+        const branchA = a + (i % 2 === 0 ? 0.44 : -0.44);
+        const bx = m1x + Math.cos(branchA) * (half * 0.34);
+        const by = m1y + Math.sin(branchA) * (half * 0.34);
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.moveTo(m1x, m1y);
+        ctx.lineTo(bx, by);
+        ctx.stroke();
+
+        // Concentric magma web connector to next spoke
+        const nextA = ((i + 1) / spokes) * Math.PI * 2 + ((i + 1) % 2) * 0.16;
+        const nx = half + Math.cos(nextA + 0.14) * r1;
+        const ny = half + Math.sin(nextA + 0.14) * r1;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(m1x, m1y);
+        ctx.lineTo(nx, ny);
+        ctx.stroke();
+        ctx.lineWidth = 3.8;
+      }
+    }
+
+    // White-gold molten inner veins for spider-webbing Lava Rise fissures
+    if (isFissure) {
+      ctx.strokeStyle = 'rgba(255, 232, 128, 0.96)';
+      ctx.lineWidth = 1.6;
+      for (let i = 0; i < spokes; i++) {
+        const a = (i / spokes) * Math.PI * 2 + (i % 2) * 0.16;
+        const r1 = half * 0.34;
+        const r2 = half * (0.64 + (i % 3) * 0.08);
+        ctx.beginPath();
+        ctx.moveTo(half, half);
+        ctx.lineTo(half + Math.cos(a + 0.14) * r1, half + Math.sin(a + 0.14) * r1);
+        ctx.lineTo(half + Math.cos(a - 0.09) * r2, half + Math.sin(a - 0.09) * r2);
+        ctx.stroke();
+      }
     }
   }
 
@@ -884,10 +944,10 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
       })
     );
     const rings: THREE.Mesh[] = [];
-    for (let r = 0; r < 5; r++) {
+    for (let r = 0; r < 7; r++) {
       const mesh = new THREE.Mesh(vortexRingGeo, ringMat);
-      mesh.position.y = 0.35 + r * 0.68;
-      mesh.scale.setScalar(0.8 + r * 0.26);
+      mesh.position.y = 0.28 + r * 0.58;
+      mesh.scale.setScalar(0.72 + r * 0.24);
       root.add(mesh);
       rings.push(mesh);
     }
@@ -899,11 +959,11 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
       })
     );
     const core = new THREE.Mesh(vortexCoreGeo, coreMat);
-    core.position.y = 1.65;
+    core.position.y = 1.85;
     root.add(core);
 
     group.add(root);
-    airBurnPool.push({ active: false, age: 0, duration: 1.05, root, rings, ringMat, core, coreMat });
+    airBurnPool.push({ active: false, age: 0, duration: 1.15, root, rings, ringMat, core, coreMat });
   }
 
   // --- POOL 4: POTION COUNTER BARRIER ---
@@ -1080,9 +1140,9 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     });
   }
 
-  // --- POOL 9: INTERPLAY SHOCKWAVE RINGS ---
+  // --- POOL 9: INTERPLAY SHOCKWAVE RINGS (14 slots for double concentric shockwaves) ---
   const burstPool: BurstRingSlot[] = [];
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 14; i++) {
     const root = new THREE.Group();
     root.visible = false;
 
@@ -1158,6 +1218,203 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
       ring,
       ringMat,
     });
+  }
+
+  // --- POOL 11: CONTESTED CENTER-RING SPIRIT ORB (0 PointLights, 0 per-frame allocations) ---
+  const spiritOrbGroup = new THREE.Group();
+  spiritOrbGroup.name = 'contested_spirit_orb';
+  spiritOrbGroup.visible = false;
+
+  const orbCoreMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xfff4c2,
+      transparent: true,
+      opacity: 0.96,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  const orbCore = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.42, 16, 12)), orbCoreMat);
+  orbCore.position.y = 1.35;
+  spiritOrbGroup.add(orbCore);
+
+  const orbAuraMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xff8c1a,
+      transparent: true,
+      opacity: 0.46,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  const orbAura = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.68, 16, 12)), orbAuraMat);
+  orbAura.position.y = 1.35;
+  spiritOrbGroup.add(orbAura);
+
+  const orbRingAMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xffd700,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  const orbRingA = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.92, 0.045, 6, 28)), orbRingAMat);
+  orbRingA.position.y = 1.35;
+  spiritOrbGroup.add(orbRingA);
+
+  const orbRingBMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xff451c,
+      transparent: true,
+      opacity: 0.82,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  const orbRingB = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(1.12, 0.036, 6, 28)), orbRingBMat);
+  orbRingB.position.y = 1.35;
+  spiritOrbGroup.add(orbRingB);
+
+  const orbGroundMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: radialGlowTex,
+      color: 0xffb326,
+      transparent: true,
+      opacity: 0.78,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  const orbGroundDisc = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(1.75, 28)), orbGroundMat);
+  orbGroundDisc.rotation.x = -Math.PI / 2;
+  orbGroundDisc.position.y = 0.045;
+  spiritOrbGroup.add(orbGroundDisc);
+  group.add(spiritOrbGroup);
+
+  let lastOrbElapsed = 0;
+
+  function updateSpiritOrb(active: boolean, x: number, z: number, elapsed: number): void {
+    spiritOrbGroup.visible = active;
+    if (!active) return;
+
+    const dtOrb = Math.max(0.001, Math.min(0.05, Math.abs(elapsed - lastOrbElapsed) || 0.016));
+    lastOrbElapsed = elapsed;
+
+    spiritOrbGroup.position.set(x, 0, z);
+    const bobY = 1.38 + Math.sin(elapsed * 3.4) * 0.22;
+    const pulse = 1 + Math.sin(elapsed * 6.2) * 0.1;
+
+    orbCore.position.y = bobY;
+    orbCore.scale.setScalar(pulse);
+    orbAura.position.y = bobY;
+    orbAura.scale.setScalar(1.0 + Math.sin(elapsed * 4.5 + 1.0) * 0.14);
+
+    orbRingA.position.y = bobY;
+    orbRingA.rotation.set(elapsed * 2.1, elapsed * 1.6, 0.45);
+    orbRingB.position.y = bobY;
+    orbRingB.rotation.set(-elapsed * 1.7, elapsed * 2.4, -0.65);
+
+    const discScale = 0.94 + Math.sin(elapsed * 4.2) * 0.14;
+    orbGroundDisc.scale.setScalar(discScale);
+    orbGroundMat.opacity = 0.65 + Math.sin(elapsed * 4.2) * 0.18;
+
+    // Gentle rising golden-vermilion spirit motes off the contested orb
+    if (nextRand() < 12 * dtOrb) {
+      const a = nextRand() * Math.PI * 2;
+      const r = 0.25 + nextRand() * 0.75;
+      emitAdditive(
+        x + Math.cos(a) * r,
+        bobY - 0.3 + nextRand() * 0.5,
+        z + Math.sin(a) * r,
+        -Math.sin(a) * 0.9,
+        1.4 + nextRand() * 1.4,
+        Math.cos(a) * 0.9,
+        0.55 + nextRand() * 0.3,
+        0.65 + nextRand() * 0.35,
+        -0.4,
+        0.97,
+        nextRand() < 0.6 ? 0xffd700 : 0xff5522
+      );
+    }
+  }
+
+  function spawnSpiritOrbPickup(origin: Vec3Like): void {
+    const ox = origin.x;
+    const oy = origin.y ?? 0;
+    const oz = origin.z;
+    spawnAnimeCrossFlash({ x: ox, y: oy + 1.35, z: oz }, 0xffd700, 2.25);
+    spawnBurstRing(origin, 0.18, 0xffd700, 0xffffff, 0.45, 5.2, 0.62);
+    spawnBurstRing(origin, 1.1, 0xff5522, 0xffe885, 0.3, 3.6, 0.44);
+
+    for (let i = 0; i < 28; i++) {
+      const a = (i / 28) * Math.PI * 2 + (nextRand() - 0.5) * 0.16;
+      const spd = 2.8 + nextRand() * 4.4;
+      emitAdditive(
+        ox + Math.cos(a) * 0.35,
+        oy + 1.1 + nextRand() * 0.5,
+        oz + Math.sin(a) * 0.35,
+        -Math.sin(a) * spd * 0.65 + Math.cos(a) * spd * 0.75,
+        3.4 + nextRand() * 4.6,
+        Math.cos(a) * spd * 0.65 + Math.sin(a) * spd * 0.75,
+        0.55 + nextRand() * 0.35,
+        0.95 + nextRand() * 0.6,
+        -5.5,
+        0.96,
+        i % 3 === 0 ? 0xffffff : i % 2 === 0 ? 0xffd700 : 0xff5e1a
+      );
+    }
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      emitAlpha(
+        ox + Math.cos(a) * 0.5,
+        oy + 0.9 + nextRand() * 0.8,
+        oz + Math.sin(a) * 0.5,
+        -Math.sin(a) * 2.2,
+        2.0 + nextRand() * 2.0,
+        Math.cos(a) * 2.2,
+        0.75 + nextRand() * 0.4,
+        0.7 + nextRand() * 0.4,
+        -1.5,
+        0.96,
+        i % 2 === 0 ? 0xffd27d : 0xff9e7d
+      );
+    }
+  }
+
+  function spawnPillarImpact(origin: Vec3Like): void {
+    const ox = origin.x;
+    const oy = origin.y ?? 1.25;
+    const oz = origin.z;
+    spawnAnimeCrossFlash({ x: ox, y: oy, z: oz }, 0xffe6a3, 1.15);
+    spawnBurstRing(origin, oy - (origin.y ?? 0), 0xffe6a3, 0xffffff, 0.2, 1.5, 0.22);
+
+    // Steel-on-stone bright spark ricochet
+    for (let i = 0; i < 12; i++) {
+      const a = nextRand() * Math.PI * 2;
+      const spd = 3.8 + nextRand() * 5.2;
+      emitAdditive(
+        ox, oy, oz,
+        Math.cos(a) * spd, 2.0 + nextRand() * 3.8, Math.sin(a) * spd,
+        0.22 + nextRand() * 0.16, 0.72 + nextRand() * 0.45, -18, 0.94,
+        i % 2 === 0 ? 0xffffff : 0xffd978
+      );
+    }
+
+    // Weathered granite chips & stone dust puffs
+    for (let i = 0; i < 10; i++) {
+      const a = nextRand() * Math.PI * 2;
+      const spd = 2.2 + nextRand() * 3.8;
+      const col = i % 3 === 0 ? 0x7b7c72 : i % 3 === 1 ? 0x55574f : 0xa8a698;
+      emitAlpha(
+        ox + (nextRand() - 0.5) * 0.2,
+        oy + (nextRand() - 0.5) * 0.2,
+        oz + (nextRand() - 0.5) * 0.2,
+        Math.cos(a) * spd, 1.6 + nextRand() * 3.2, Math.sin(a) * spd,
+        0.36 + nextRand() * 0.22, 0.68 + nextRand() * 0.48, -14, 0.93, col
+      );
+    }
   }
 
   function spawnAnimeCrossFlash(origin: Vec3Like, colorHex = 0xffe680, scale = 1.25): void {
@@ -1387,18 +1644,264 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     slot.flashMat.opacity = 0.92;
   }
 
+  function emitWeaponAura(tipWorld: Vec3Like, tierId: string, dt: number): void {
+    const safeDt = Math.max(0.001, Math.min(dt, 0.05));
+    const tier = tierId ? tierId.toLowerCase() : 'emerald';
+    const tx = tipWorld.x;
+    const ty = tipWorld.y ?? 1.4;
+    const tz = tipWorld.z;
+
+    let rate = 6.5;
+    if (tier === 'shadow_king') rate = 22;
+    else if (tier === 'electric' || tier === 'golden_crown') rate = 20;
+    else if (tier === 'flame' || tier === 'god' || tier === 'infinite') rate = 18;
+    else if (tier === 'obsidian' || tier === 'creative') rate = 14;
+    else if (tier === 'adventurene') rate = 11;
+    else if (tier === 'gold' || tier === 'amber') rate = 9;
+
+    if (nextRand() >= rate * safeDt) return;
+
+    const ox = (nextRand() - 0.5) * 0.16;
+    const oy = (nextRand() - 0.5) * 0.16;
+    const oz = (nextRand() - 0.5) * 0.16;
+
+    if (tier === 'flame') {
+      emitAdditive(
+        tx + ox, ty + oy, tz + oz,
+        (nextRand() - 0.5) * 0.9, 1.4 + nextRand() * 1.6, (nextRand() - 0.5) * 0.9,
+        0.34 + nextRand() * 0.2, 0.62 + nextRand() * 0.35, -1.2, 0.96,
+        nextRand() < 0.55 ? 0xff5500 : 0xffc13b
+      );
+      if (nextRand() < 0.35) {
+        emitAlpha(
+          tx + ox, ty + oy, tz + oz,
+          (nextRand() - 0.5) * 0.6, 0.9 + nextRand() * 0.8, (nextRand() - 0.5) * 0.6,
+          0.36, 0.45, -0.4, 0.95, 0x221412
+        );
+      }
+    } else if (tier === 'electric') {
+      emitAdditive(
+        tx + ox, ty + oy, tz + oz,
+        (nextRand() - 0.5) * 5.2, (nextRand() - 0.5) * 4.4, (nextRand() - 0.5) * 5.2,
+        0.14 + nextRand() * 0.08, 0.58 + nextRand() * 0.35, 0, 0.88,
+        nextRand() < 0.45 ? 0xffffff : 0x6ef6ff
+      );
+    } else if (tier === 'obsidian') {
+      emitAdditive(
+        tx + ox, ty + oy, tz + oz,
+        (nextRand() - 0.5) * 1.1, 0.8 + nextRand() * 1.2, (nextRand() - 0.5) * 1.1,
+        0.32 + nextRand() * 0.18, 0.58 + nextRand() * 0.3, -0.6, 0.95,
+        nextRand() < 0.6 ? 0xa76bff : 0x6b28ff
+      );
+      if (nextRand() < 0.45) {
+        emitAlpha(
+          tx + ox, ty + oy, tz + oz,
+          (nextRand() - 0.5) * 0.8, 0.7 + nextRand() * 0.8, (nextRand() - 0.5) * 0.8,
+          0.38, 0.55, -0.2, 0.94, 0x160f24
+        );
+      }
+    } else if (tier === 'shadow_king') {
+      emitAdditive(
+        tx + ox, ty + oy, tz + oz,
+        (nextRand() - 0.5) * 1.5, 1.3 + nextRand() * 1.8, (nextRand() - 0.5) * 1.5,
+        0.32 + nextRand() * 0.22, 0.68 + nextRand() * 0.38, -1.0, 0.95,
+        nextRand() < 0.7 ? 0xff1a3c : 0xff9b33
+      );
+      if (nextRand() < 0.5) {
+        emitAlpha(
+          tx + ox, ty + oy, tz + oz,
+          (nextRand() - 0.5) * 0.9, 1.0 + nextRand() * 0.9, (nextRand() - 0.5) * 0.9,
+          0.42, 0.62, -0.2, 0.94, 0x14080e
+        );
+      }
+    } else if (tier === 'golden_crown') {
+      emitAdditive(
+        tx + ox, ty + oy, tz + oz,
+        (nextRand() - 0.5) * 1.1, 1.1 + nextRand() * 1.5, (nextRand() - 0.5) * 1.1,
+        0.38 + nextRand() * 0.24, 0.65 + nextRand() * 0.35, -0.8, 0.96,
+        nextRand() < 0.5 ? 0xffd700 : 0xfff6c2
+      );
+    } else if (tier === 'god') {
+      emitAdditive(
+        tx + ox, ty + oy, tz + oz,
+        (nextRand() - 0.5) * 1.3, 1.2 + nextRand() * 1.4, (nextRand() - 0.5) * 1.3,
+        0.36 + nextRand() * 0.22, 0.62 + nextRand() * 0.34, -0.6, 0.96,
+        nextRand() < 0.5 ? 0xffffff : 0xffe885
+      );
+    } else if (tier === 'infinite') {
+      emitAdditive(
+        tx + ox, ty + oy, tz + oz,
+        (nextRand() - 0.5) * 1.6, 1.0 + nextRand() * 1.5, (nextRand() - 0.5) * 1.6,
+        0.34 + nextRand() * 0.2, 0.6 + nextRand() * 0.35, -0.4, 0.96,
+        nextRand() < 0.5 ? 0x66f7ff : 0xd57bff
+      );
+    } else if (tier === 'creative') {
+      emitAdditive(
+        tx + ox, ty + oy, tz + oz,
+        (nextRand() - 0.5) * 1.4, 1.0 + nextRand() * 1.2, (nextRand() - 0.5) * 1.4,
+        0.32 + nextRand() * 0.18, 0.56 + nextRand() * 0.3, -0.8, 0.96,
+        nextRand() < 0.5 ? 0xff62e8 : 0xffe066
+      );
+    } else if (tier === 'adventurene') {
+      emitAdditive(
+        tx + ox, ty + oy, tz + oz,
+        (nextRand() - 0.5) * 1.0, 0.9 + nextRand() * 1.1, (nextRand() - 0.5) * 1.0,
+        0.32 + nextRand() * 0.18, 0.54 + nextRand() * 0.28, -0.8, 0.96,
+        nextRand() < 0.5 ? 0x44f5b8 : 0x9effe0
+      );
+    } else if (tier === 'gold' || tier === 'amber') {
+      emitAdditive(
+        tx + ox, ty + oy, tz + oz,
+        (nextRand() - 0.5) * 0.8, 0.8 + nextRand() * 1.0, (nextRand() - 0.5) * 0.8,
+        0.3 + nextRand() * 0.16, 0.5 + nextRand() * 0.25, -1.0, 0.96,
+        tier === 'gold' ? 0xffcf40 : 0xff9933
+      );
+    } else {
+      // Subtle sunlit jade glint on starter emerald tier
+      emitAdditive(
+        tx + ox, ty + oy, tz + oz,
+        (nextRand() - 0.5) * 0.7, 0.7 + nextRand() * 0.8, (nextRand() - 0.5) * 0.7,
+        0.26 + nextRand() * 0.14, 0.45 + nextRand() * 0.22, -1.0, 0.96,
+        0x5effa8
+      );
+    }
+  }
+
+  function emitEmberTrail(origin: Vec3Like, colorHex = 0xff6b1a): void {
+    const ox = origin.x;
+    const oy = origin.y ?? 0.6;
+    const oz = origin.z;
+    for (let i = 0; i < 2; i++) {
+      emitAdditive(
+        ox + (nextRand() - 0.5) * 0.18,
+        oy + (nextRand() - 0.5) * 0.18,
+        oz + (nextRand() - 0.5) * 0.18,
+        (nextRand() - 0.5) * 1.4,
+        0.6 + nextRand() * 1.4,
+        (nextRand() - 0.5) * 1.4,
+        0.26 + nextRand() * 0.16,
+        0.58 + nextRand() * 0.35,
+        -6.5,
+        0.94,
+        i === 0 ? colorHex : 0xffe066
+      );
+    }
+    emitAlpha(
+      ox + (nextRand() - 0.5) * 0.14,
+      oy + (nextRand() - 0.5) * 0.14,
+      oz + (nextRand() - 0.5) * 0.14,
+      (nextRand() - 0.5) * 0.8,
+      0.5 + nextRand() * 0.7,
+      (nextRand() - 0.5) * 0.8,
+      0.32 + nextRand() * 0.18,
+      0.62 + nextRand() * 0.35,
+      -0.8,
+      0.92,
+      0x261d1a
+    );
+  }
+
+  function spawnKoStorm(origin: Vec3Like, mood: KoStormMood = 'day'): void {
+    const ox = origin.x;
+    const oy = origin.y ?? 0;
+    const oz = origin.z;
+
+    let ringA = 0xffd700;
+    let ringB = 0xffb8d0;
+    let alphaC0 = 0xffb4cc;
+    let alphaC1 = 0xffdce8;
+    let alphaC2 = 0xf794b8;
+    let addC0 = 0xffe88a;
+    let addC1 = 0xffffff;
+    let addCount = 18;
+
+    if (mood === 'sunset') {
+      ringA = 0xff8c24;
+      ringB = 0xd9381e;
+      alphaC0 = 0xd9381e;
+      alphaC1 = 0xf27d16;
+      alphaC2 = 0xffb833;
+      addC0 = 0xff8822;
+      addC1 = 0xffd966;
+    } else if (mood === 'twilight') {
+      ringA = 0x99d8ff;
+      ringB = 0xffffff;
+      alphaC0 = 0x9bb8d6;
+      alphaC1 = 0xcce2f5;
+      alphaC2 = 0x6b8cae;
+      addC0 = 0xb8e8ff;
+      addC1 = 0xffffff;
+      addCount = 20;
+    } else if (mood === 'shadow_king') {
+      ringA = 0xff1e3c;
+      ringB = 0xffc83d;
+      alphaC0 = 0x221016;
+      alphaC1 = 0x8c1224;
+      alphaC2 = 0x3a1820;
+      addC0 = 0xff1e3c;
+      addC1 = 0xffc83d;
+      addCount = 24;
+    }
+
+    // Double concentric sweeping KO storm rings
+    spawnBurstRing(origin, 0.16, ringA, 0xffffff, 0.6, 5.8, 0.85);
+    spawnBurstRing(origin, 0.55, ringB, ringA, 0.35, 4.1, 0.62);
+
+    // 34 swirling slow-mo petals / autumn leaves / rain-mist / volcanic ash
+    for (let i = 0; i < 34; i++) {
+      const a = (i / 34) * Math.PI * 2 + (nextRand() - 0.5) * 0.22;
+      const r = 0.5 + nextRand() * 1.9;
+      const swirlSpd = 2.4 + nextRand() * 2.2;
+      const outSpd = 0.8 + nextRand() * 1.6;
+      const col = i % 3 === 0 ? alphaC0 : i % 3 === 1 ? alphaC1 : alphaC2;
+      emitAlpha(
+        ox + Math.cos(a) * r,
+        oy + 0.3 + nextRand() * 1.7,
+        oz + Math.sin(a) * r,
+        -Math.sin(a) * swirlSpd + Math.cos(a) * outSpd,
+        2.2 + nextRand() * 2.8,
+        Math.cos(a) * swirlSpd + Math.sin(a) * outSpd,
+        1.05 + nextRand() * 0.7,
+        0.72 + nextRand() * 0.55,
+        -1.6,
+        0.96,
+        col
+      );
+    }
+
+    // Rising swirling luminous motes / embers
+    for (let i = 0; i < addCount; i++) {
+      const a = (i / addCount) * Math.PI * 2 + (nextRand() - 0.5) * 0.25;
+      const r = 0.4 + nextRand() * 1.5;
+      const swirlSpd = 3.0 + nextRand() * 2.6;
+      emitAdditive(
+        ox + Math.cos(a) * r,
+        oy + 0.4 + nextRand() * 1.4,
+        oz + Math.sin(a) * r,
+        -Math.sin(a) * swirlSpd + Math.cos(a) * 1.4,
+        3.0 + nextRand() * 3.8,
+        Math.cos(a) * swirlSpd + Math.sin(a) * 1.4,
+        0.75 + nextRand() * 0.55,
+        0.9 + nextRand() * 0.65,
+        -2.4,
+        0.96,
+        i % 2 === 0 ? addC0 : addC1
+      );
+    }
+  }
+
   function spawnHitSparks(origin: Vec3Like, colorHex = 0xffe066): void {
     const y0 = origin.y ?? 1.1;
-    spawnAnimeCrossFlash({ x: origin.x, y: y0, z: origin.z }, colorHex, 1.2);
-    // Vermilion & gold-leaf sparks (Additive Pool A)
-    for (let i = 0; i < 14; i++) {
+    spawnAnimeCrossFlash({ x: origin.x, y: y0, z: origin.z }, colorHex, 1.25);
+    // Crisp bouncing directional vermilion & gold-leaf sparks (Additive Pool A)
+    for (let i = 0; i < 18; i++) {
       const a = nextRand() * Math.PI * 2;
-      const spd = 4.2 + nextRand() * 6.5;
+      const spd = 4.6 + nextRand() * 6.8;
       const col = i % 3 === 0 ? 0xffffff : i % 3 === 1 ? 0xd9301e : colorHex;
       emitAdditive(
         origin.x, y0, origin.z,
-        Math.cos(a) * spd, 2.4 + nextRand() * 5.0, Math.sin(a) * spd,
-        0.26 + nextRand() * 0.2, 0.85 + nextRand() * 0.65, -18, 0.95, col
+        Math.cos(a) * spd, 2.5 + nextRand() * 5.2, Math.sin(a) * spd,
+        0.28 + nextRand() * 0.24, 0.85 + nextRand() * 0.65, -18, 0.95, col
       );
     }
     // Bold black Sumi-e ink splatter droplets (NormalBlending Pool B — Okami / Afro Samurai impact!)
@@ -1448,9 +1951,11 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
         i % 2 === 0 ? 0xff771a : 0xffdf4d
       );
     }
-    // Dark volcanic ash plume + molten fissure ground decal
+    // Dark volcanic ash plume + spider-webbing molten fissure ground decal + double magma shock-rings
+    spawnBurstRing(origin, 0.14, 0xff5500, 0xffe066, 0.6, 5.2, 0.62);
+    spawnBurstRing(origin, 0.22, 0xffbb33, 0xffffff, 0.35, 3.6, 0.44);
     spawnDustPuffs(origin, 12, 0x2c2220);
-    spawnGroundDecal(origin, 'fissure', 2.4);
+    spawnGroundDecal(origin, 'fissure', 2.6);
   }
 
   function spawnGoldShot(from: Vec3Like, to: Vec3Like): void {
@@ -1498,9 +2003,11 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     slot.impactMat.opacity = 0.92;
     slot.orbMat.opacity = 0.98;
 
-    spawnAnimeCrossFlash({ x: slot.toX, y: slot.toY, z: slot.toZ }, 0xffd700, 1.85);
+    spawnAnimeCrossFlash({ x: slot.toX, y: slot.toY, z: slot.toZ }, 0xffd700, 1.95);
+    spawnBurstRing({ x: slot.toX, y: 0, z: slot.toZ }, 0.16, 0xffd700, 0xffffff, 0.45, 4.4, 0.52);
+    spawnBurstRing({ x: slot.toX, y: 0.3, z: slot.toZ }, 0.22, 0xfff4a8, 0xffd700, 0.25, 2.8, 0.36);
     spawnGroundDecal({ x: midX, z: midZ }, 'scorch', 1.4);
-    spawnGroundDecal({ x: slot.toX, z: slot.toZ }, 'scorch', 1.8);
+    spawnGroundDecal({ x: slot.toX, z: slot.toZ }, 'scorch', 1.9);
     for (let i = 0; i < 20; i++) {
       const f = i / 20;
       emitAdditive(
@@ -1644,8 +2151,22 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     slot.sphereMat.opacity = 0.9;
     slot.smokeMat.opacity = 0.62;
     slot.ringMat.opacity = 0.95;
-    spawnAnimeCrossFlash({ x: origin.x, y: (origin.y ?? 0) + 1.0, z: origin.z }, 0xff771a, 2.0);
+    spawnAnimeCrossFlash({ x: origin.x, y: (origin.y ?? 0) + 1.0, z: origin.z }, 0xff771a, 2.05);
+    // Double concentric fire-and-gold blast shockwave rings
+    spawnBurstRing(origin, 0.14, 0xff5500, 0xfff4c2, 0.45, Math.max(3.6, radius * 1.4), 0.52);
+    spawnBurstRing(origin, 0.36, 0xffcc33, 0xffffff, 0.3, Math.max(2.6, radius * 0.95), 0.36);
     spawnHitSparks({ x: origin.x, y: (origin.y ?? 0) + 0.8, z: origin.z }, 0xff4d0a);
+    // Bouncing fiery shrapnel embers
+    for (let i = 0; i < 16; i++) {
+      const a = nextRand() * Math.PI * 2;
+      const spd = 4.2 + nextRand() * 6.8;
+      emitAdditive(
+        origin.x, (origin.y ?? 0) + 0.5, origin.z,
+        Math.cos(a) * spd, 3.6 + nextRand() * 5.6, Math.sin(a) * spd,
+        0.44 + nextRand() * 0.28, 0.9 + nextRand() * 0.65, -16, 0.95,
+        i % 2 === 0 ? 0xff5500 : 0xffdf4d
+      );
+    }
     // Dark billowing explosion smoke puffs (NormalBlending Pool B!) + scorch decal
     spawnDustPuffs({ x: origin.x, y: (origin.y ?? 0) + 0.5, z: origin.z }, 14, 0x261d1a);
     spawnGroundDecal(origin, 'scorch', Math.max(1.4, radius * 0.55));
@@ -1681,15 +2202,17 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
   }
 
   function spawnPerfectParry(origin: Vec3Like): void {
-    spawnAnimeCrossFlash({ x: origin.x, y: (origin.y ?? 0) + 1.2, z: origin.z }, 0xffd700, 2.2);
-    spawnBurstRing(origin, 1.15, 0xffd700, 0xffffff, 0.45, 4.4, 0.48);
-    for (let i = 0; i < 26; i++) {
-      const a = (i / 26) * Math.PI * 2;
-      const spd = 6.0 + nextRand() * 5.0;
+    spawnAnimeCrossFlash({ x: origin.x, y: (origin.y ?? 0) + 1.2, z: origin.z }, 0xffd700, 2.3);
+    // Shimmering double concentric golden-white shockwave rings
+    spawnBurstRing(origin, 1.15, 0xffd700, 0xffffff, 0.45, 4.8, 0.52);
+    spawnBurstRing(origin, 1.15, 0xffffff, 0xffe680, 0.25, 3.1, 0.34);
+    for (let i = 0; i < 32; i++) {
+      const a = (i / 32) * Math.PI * 2 + (nextRand() - 0.5) * 0.14;
+      const spd = 6.2 + nextRand() * 5.5;
       emitAdditive(
         origin.x, (origin.y ?? 0) + 1.2, origin.z,
-        Math.cos(a) * spd, 2.2 + nextRand() * 4.0, Math.sin(a) * spd,
-        0.38 + nextRand() * 0.22, 1.15 + nextRand() * 0.6, -12, 0.95,
+        Math.cos(a) * spd, 2.4 + nextRand() * 4.4, Math.sin(a) * spd,
+        0.4 + nextRand() * 0.24, 1.15 + nextRand() * 0.65, -13, 0.95,
         i % 2 === 0 ? 0xffffff : 0xffd700
       );
     }
@@ -1701,31 +2224,35 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
   }
 
   function spawnGuardShatter(origin: Vec3Like): void {
-    spawnAnimeCrossFlash({ x: origin.x, y: (origin.y ?? 0) + 1.2, z: origin.z }, 0xff2244, 1.9);
-    spawnBurstRing(origin, 1.15, 0xff2244, 0xff9944, 0.5, 4.2, 0.5);
-    spawnGroundDecal(origin, 'crack', 1.45);
-    for (let i = 0; i < 24; i++) {
+    spawnAnimeCrossFlash({ x: origin.x, y: (origin.y ?? 0) + 1.2, z: origin.z }, 0xff2244, 2.0);
+    // Double concentric crimson-amber shatter shockwave rings
+    spawnBurstRing(origin, 1.15, 0xff2244, 0xff9944, 0.5, 4.6, 0.54);
+    spawnBurstRing(origin, 1.15, 0xffaa33, 0xffffff, 0.3, 2.9, 0.34);
+    spawnGroundDecal(origin, 'crack', 1.55);
+    for (let i = 0; i < 28; i++) {
       const a = nextRand() * Math.PI * 2;
-      const spd = 5.0 + nextRand() * 5.5;
+      const spd = 5.2 + nextRand() * 5.8;
       emitAdditive(
         origin.x, (origin.y ?? 0) + 1.15, origin.z,
-        Math.cos(a) * spd, 2.8 + nextRand() * 4.4, Math.sin(a) * spd,
-        0.42 + nextRand() * 0.25, 1.25 + nextRand() * 0.7, -15, 0.94,
+        Math.cos(a) * spd, 2.8 + nextRand() * 4.8, Math.sin(a) * spd,
+        0.44 + nextRand() * 0.26, 1.25 + nextRand() * 0.7, -15, 0.94,
         i % 2 === 0 ? 0xff1c42 : 0xffaa33
       );
     }
   }
 
   function spawnWeaponClash(origin: Vec3Like): void {
-    spawnAnimeCrossFlash({ x: origin.x, y: (origin.y ?? 0) + 1.2, z: origin.z }, 0xfff0a8, 2.1);
-    spawnBurstRing(origin, 1.2, 0xfff0a8, 0xffffff, 0.4, 3.6, 0.36);
-    for (let i = 0; i < 28; i++) {
+    spawnAnimeCrossFlash({ x: origin.x, y: (origin.y ?? 0) + 1.2, z: origin.z }, 0xfff0a8, 2.2);
+    // Double concentric clash shockwave rings
+    spawnBurstRing(origin, 1.2, 0xfff0a8, 0xffffff, 0.4, 4.0, 0.42);
+    spawnBurstRing(origin, 1.2, 0xffd700, 0xffffff, 0.22, 2.5, 0.26);
+    for (let i = 0; i < 34; i++) {
       const a = nextRand() * Math.PI * 2;
-      const spd = 5.5 + nextRand() * 6.5;
+      const spd = 5.8 + nextRand() * 6.8;
       emitAdditive(
         origin.x, (origin.y ?? 0) + 1.2, origin.z,
-        Math.cos(a) * spd, 3.2 + nextRand() * 5.2, Math.sin(a) * spd,
-        0.34 + nextRand() * 0.24, 1.0 + nextRand() * 0.7, -18, 0.96,
+        Math.cos(a) * spd, 3.2 + nextRand() * 5.4, Math.sin(a) * spd,
+        0.36 + nextRand() * 0.26, 1.0 + nextRand() * 0.7, -18, 0.96,
         i % 3 === 0 ? 0xffffff : 0xffdf4d
       );
     }
@@ -1821,7 +2348,9 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
       aZ[i] += aVz[i] * safeDt;
       if (aY[i] < 0.06) {
         aY[i] = 0.06;
-        aVy[i] = Math.abs(aVy[i]) * 0.35;
+        aVy[i] = Math.abs(aVy[i]) * 0.48;
+        aVx[i] *= 0.86;
+        aVz[i] *= 0.86;
       }
 
       const vx = aVx[i];
@@ -1963,9 +2492,28 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
       const fade = p > 0.7 ? (1 - p) / 0.3 : 1;
       s.crustMat.opacity = fade * 0.96;
       s.coreMat.opacity = fade * 0.92;
+
+      // Active glowing ember rain arching out of the erupting spires
+      if (p < 0.72 && nextRand() < 26 * safeDt) {
+        const a = nextRand() * Math.PI * 2;
+        const r = 0.4 + nextRand() * 2.4;
+        emitAdditive(
+          s.root.position.x + Math.cos(a) * r,
+          2.2 + nextRand() * 2.2,
+          s.root.position.z + Math.sin(a) * r,
+          Math.cos(a) * (1.2 + nextRand() * 2.0),
+          1.5 + nextRand() * 2.8,
+          Math.sin(a) * (1.2 + nextRand() * 2.0),
+          0.55 + nextRand() * 0.35,
+          0.78 + nextRand() * 0.5,
+          -12,
+          0.96,
+          nextRand() < 0.5 ? 0xff5500 : 0xffdf4d
+        );
+      }
     }
 
-    // Multi-Stage Gold Shot (inward charge implosion -> rail-beam + 5 expanding shock-rings)
+    // Multi-Stage Gold Shot (inward charge implosion -> solar rail-cannon + orbiting rune rings + electric arcs)
     for (let i = 0; i < goldShotPool.length; i++) {
       const s = goldShotPool[i];
       if (!s.active) continue;
@@ -1978,31 +2526,50 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
       s.chargeSphere.scale.setScalar(Math.max(0.01, (1 - chargeP) * 1.8));
       s.chargeMat.opacity = (1 - chargeP) * 0.92;
 
-      const beamScale = 1.4 - p * 0.9;
+      const beamScale = 1.45 - p * 0.9;
       s.innerBeam.scale.x = beamScale; s.innerBeam.scale.y = beamScale;
-      s.outerBeam.scale.x = beamScale * 1.35; s.outerBeam.scale.y = beamScale * 1.35;
+      s.outerBeam.scale.x = beamScale * 1.4; s.outerBeam.scale.y = beamScale * 1.4;
       s.innerBeamMat.opacity = (1 - p) * 0.96;
       s.outerBeamMat.opacity = (1 - p) * 0.78;
       s.shockRingMat.opacity = (1 - p) * 0.92;
       for (let r = 0; r < s.shockRings.length; r++) {
-        const ringDelay = r * 0.06;
+        const ringDelay = r * 0.055;
         const rp = Math.max(0, Math.min(1, (p - ringDelay) / 0.7));
-        s.shockRings[r].scale.setScalar(0.35 + rp * 2.1);
+        s.shockRings[r].scale.setScalar(0.35 + rp * 2.25);
+        s.shockRings[r].rotation.z += safeDt * (r % 2 === 0 ? 7.5 : -7.5);
       }
-      s.impactRing.scale.setScalar(0.6 + p * 3.6);
+      s.impactRing.scale.setScalar(0.6 + p * 3.8);
       s.impactMat.opacity = (1 - p) * 0.92;
       s.orbMat.opacity = (1 - p) * 0.98;
       for (let k = 0; k < s.orbs.length; k++) {
         const frac = Math.min(1, p * 1.35 - k * 0.12);
         const f = Math.max(0, frac);
-        const swirl = p * 12 + k * 1.6;
-        const spread = Math.sin(f * Math.PI) * 0.45;
+        const swirl = p * 14 + k * 1.6;
+        const spread = Math.sin(f * Math.PI) * 0.55;
         s.orbs[k].position.set(
           s.fromX + (s.toX - s.fromX) * f + Math.cos(swirl) * spread,
           s.fromY + (s.toY - s.fromY) * f + Math.sin(swirl) * spread,
           s.fromZ + (s.toZ - s.fromZ) * f
         );
-        s.orbs[k].scale.setScalar(0.8 + Math.sin(f * Math.PI) * 0.6);
+        s.orbs[k].scale.setScalar(0.85 + Math.sin(f * Math.PI) * 0.65);
+      }
+
+      // Crackling golden electric arcs darting along the solar rail-cannon beam
+      if (p > 0.1 && p < 0.68 && nextRand() < 30 * safeDt) {
+        const f = nextRand();
+        emitAdditive(
+          s.fromX + (s.toX - s.fromX) * f + (nextRand() - 0.5) * 0.45,
+          s.fromY + (s.toY - s.fromY) * f + (nextRand() - 0.5) * 0.45,
+          s.fromZ + (s.toZ - s.fromZ) * f + (nextRand() - 0.5) * 0.45,
+          (nextRand() - 0.5) * 7.5,
+          (nextRand() - 0.5) * 6.5,
+          (nextRand() - 0.5) * 7.5,
+          0.16 + nextRand() * 0.1,
+          0.72 + nextRand() * 0.45,
+          0,
+          0.88,
+          nextRand() < 0.5 ? 0xffffff : 0xffe46b
+        );
       }
     }
 
@@ -2016,23 +2583,58 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
       d.mat.opacity = p > 0.65 ? ((1 - p) / 0.35) * 0.88 : 0.88;
     }
 
-    // Air Burn
+    // Air Burn (towering crimson-gold firestorm vortex + swirling ember hurricane)
     for (let i = 0; i < airBurnPool.length; i++) {
       const s = airBurnPool[i];
       if (!s.active) continue;
       s.age += safeDt;
       const p = s.age / s.duration;
       if (p >= 1) { s.active = false; s.root.visible = false; continue; }
-      s.root.rotation.y += safeDt * 12;
-      const expand = 0.7 + p * 1.65;
-      s.core.scale.set(expand, 0.8 + p * 0.8, expand);
+      s.root.rotation.y += safeDt * 14;
+      const expand = 0.72 + p * 1.78;
+      s.core.scale.set(expand, 0.9 + p * 0.95, expand);
       for (let k = 0; k < s.rings.length; k++) {
         const r = s.rings[k];
-        r.scale.setScalar((0.7 + k * 0.24) * expand);
-        r.position.y = 0.25 + k * 0.68 + p * 1.1;
+        r.scale.setScalar((0.68 + k * 0.22) * expand);
+        r.position.y = 0.25 + k * 0.58 + p * 1.35;
       }
-      s.ringMat.opacity = (1 - p) * 0.9;
-      s.coreMat.opacity = (1 - p) * 0.5;
+      s.ringMat.opacity = (1 - p) * 0.92;
+      s.coreMat.opacity = (1 - p) * 0.54;
+
+      // Continuous swirling ember hurricane + charcoal ash spiral
+      if (p < 0.78 && nextRand() < 32 * safeDt) {
+        const a = nextRand() * Math.PI * 2;
+        const rad = (0.9 + nextRand() * 1.6) * expand;
+        const tanSpd = 5.4 + nextRand() * 2.8;
+        emitAdditive(
+          s.root.position.x + Math.cos(a) * rad,
+          0.25 + nextRand() * 2.6,
+          s.root.position.z + Math.sin(a) * rad,
+          -Math.sin(a) * tanSpd,
+          4.2 + nextRand() * 3.6,
+          Math.cos(a) * tanSpd,
+          0.45 + nextRand() * 0.3,
+          0.85 + nextRand() * 0.55,
+          -1.2,
+          0.96,
+          nextRand() < 0.5 ? 0xff451c : 0xffcc33
+        );
+        if (nextRand() < 0.35) {
+          emitAlpha(
+            s.root.position.x + Math.cos(a) * rad * 1.05,
+            0.3 + nextRand() * 1.8,
+            s.root.position.z + Math.sin(a) * rad * 1.05,
+            -Math.sin(a) * (tanSpd * 0.6),
+            2.4 + nextRand() * 2.0,
+            Math.cos(a) * (tanSpd * 0.6),
+            0.52,
+            0.78,
+            -0.5,
+            0.94,
+            0x241614
+          );
+        }
+      }
     }
 
     // Potion Barrier
@@ -2151,6 +2753,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     for (const s of dashPool) { s.active = false; s.root.visible = false; }
     for (const s of koPool) { s.active = false; s.root.visible = false; }
     for (const s of burstPool) { s.active = false; s.root.visible = false; }
+    spiritOrbGroup.visible = false;
   }
 
   function dispose(): void {
@@ -2172,6 +2775,12 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     spawnBloodSplatter,
     spawnExplosion,
     spawnKoShockwave,
+    spawnKoStorm,
+    emitWeaponAura,
+    emitEmberTrail,
+    updateSpiritOrb,
+    spawnSpiritOrbPickup,
+    spawnPillarImpact,
     spawnDashAfterimage,
     spawnPerfectParry,
     spawnGuardBlock,

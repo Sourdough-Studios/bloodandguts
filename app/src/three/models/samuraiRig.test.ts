@@ -235,8 +235,8 @@ describe('grasslandsArena — Sunlit Flat Grasslands Battlefield', () => {
     expect(arena.wildflowers).toBeInstanceOf(THREE.InstancedMesh);
     expect(arena.wildflowers.count).toBe(WILDFLOWER_COUNT);
     expect(countPointLights(arena.group)).toBe(0);
-    // Static arena batching keeps total woodblock grasslands meshes ultra-lean (<= 30 meshes!)
-    expect(countMeshes(arena.group)).toBeLessThanOrEqual(30);
+    // Static arena batching (including 2 mid-arena shrine cover pillars) keeps meshes ultra-lean (<= 32 meshes!)
+    expect(countMeshes(arena.group)).toBeLessThanOrEqual(32);
 
     // All 4 dynamic mode atmospheres (1v1 day, FFA sunset, Tournament twilight, Shadow King eclipse)
     expect(() => arena.setAtmosphere('day')).not.toThrow();
@@ -289,6 +289,25 @@ describe('combatVfx — Pooled 3D Combat & Special Ability VFX', () => {
     vfx.spawnGroundDecal({ x: 1, z: -2 }, 'scorch', 1.6);
     vfx.spawnGroundDecal({ x: -1, z: 2 }, 'crack', 1.5);
     vfx.spawnGroundDecal({ x: 0, z: 0 }, 'fissure', 2.2);
+
+    // Phase B: Live elemental weapon auras across all 12 tiers, grenade ember trails, and 4-mood KO storms
+    for (const tierId of TIER_IDS) {
+      for (let step = 0; step < 4; step++) {
+        vfx.emitWeaponAura({ x: 0.5, y: 1.5, z: -0.4 }, tierId, 0.05);
+      }
+    }
+    vfx.emitEmberTrail({ x: -1.5, y: 0.9, z: 1.2 }, 0xff6b1a);
+    vfx.spawnKoStorm({ x: 0, z: 0 }, 'day');
+    vfx.spawnKoStorm({ x: 2, z: -1 }, 'sunset');
+    vfx.spawnKoStorm({ x: -2, z: 1 }, 'twilight');
+    vfx.spawnKoStorm({ x: 1, z: 2 }, 'shadow_king');
+
+    // Phase C: Contested Spirit Orb + pickup burst + stone shrine pillar impact
+    vfx.updateSpiritOrb(true, 0, 0, 1.25);
+    vfx.updateSpiritOrb(true, 0, 0, 1.35);
+    vfx.updateSpiritOrb(false, 0, 0, 1.4);
+    vfx.spawnSpiritOrbPickup({ x: 0, z: 0 });
+    vfx.spawnPillarImpact({ x: -10.5, y: 1.3, z: 0 });
 
     expect(countPointLights(vfx.group)).toBe(0);
 

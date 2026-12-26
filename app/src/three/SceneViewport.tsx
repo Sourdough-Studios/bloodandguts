@@ -904,6 +904,7 @@ export function SceneViewport({
     };
     let footstepTimer = 0;
     let fuseTickTimer = 0;
+    let emberTrailTimer = 0;
     let koThudTimer = -1;
     let koThudX = 0;
     let koThudZ = 0;
@@ -1250,6 +1251,7 @@ export function SceneViewport({
           vfxOriginA.y = 0.2;
           vfxOriginA.z = ev.z;
           vfx.spawnKoShockwave(vfxOriginA, 0xef4444);
+          vfx.spawnKoStorm(vfxOriginA, modeToAtmosphere(match.mode));
           vfx.spawnBloodSplatter({ x: ev.x, y: 1.25, z: ev.z }, true);
           arena.addBlastImpulse(ev.x, ev.z, 9.0, 1.85);
           postImpactFlash = Math.max(postImpactFlash, 1.0);
@@ -1820,6 +1822,9 @@ export function SceneViewport({
               sampleWeaponBladeWorld(rig, bladeBase, bladeTip);
               const trailHex = hexStringToNumber(TIERS[f.weaponTier].material.emissiveHex);
               vfx.updateBladeTrail(f.id, bladeBase, bladeTip, bladeActive, trailHex, f.weaponTier);
+              if (f.alive && !store.reducedMotion) {
+                vfx.emitWeaponAura(bladeTip, f.weaponTier, dt);
+              }
 
               const showOverhead =
                 f.alive &&
@@ -1841,9 +1846,12 @@ export function SceneViewport({
             }
           }
 
-          // Sync 3D Projectiles & grenade blinking fuse ticks
+          // Sync 3D Projectiles & grenade blinking fuse ticks + glowing ember trails
           activeProjIds.clear();
           let minFuseRemaining = Infinity;
+          emberTrailTimer += dt;
+          const emitEmberNow = !store.reducedMotion && emberTrailTimer >= 0.036;
+          if (emitEmberNow) emberTrailTimer = 0;
           for (let i = 0; i < activeMatch.projectiles.length; i++) {
             const p = activeMatch.projectiles[i];
             activeProjIds.add(p.id);
@@ -1854,6 +1862,15 @@ export function SceneViewport({
               projectileMeshes.set(p.id, mesh);
             }
             mesh.group.position.set(p.x, p.y, p.z);
+            if (emitEmberNow && (p.weaponId === 'grenade' || p.weaponId === 'grenade_launcher')) {
+              vfxOriginA.x = p.x;
+              vfxOriginA.y = p.y;
+              vfxOriginA.z = p.z;
+              vfx.emitEmberTrail(
+                vfxOriginA,
+                hexStringToNumber(TIERS[p.weaponTier].material.emissiveHex),
+              );
+            }
             if ((p.fuseTimer ?? 0) > 0) {
               const ft = p.fuseTimer ?? 0;
               if (ft < minFuseRemaining) minFuseRemaining = ft;
@@ -2084,6 +2101,10 @@ export function SceneViewport({
             updateSamuraiAnimation(showcaseRig, 'idle', dt);
             sampleWeaponBladeWorld(showcaseRig, bladeBase, bladeTip);
             vfx.updateBladeTrail('showcase', bladeBase, bladeTip, false);
+          }
+
+          if (!store.reducedMotion) {
+            vfx.emitWeaponAura(bladeTip, showcaseWeaponTier, dt);
           }
         }
 

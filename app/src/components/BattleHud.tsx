@@ -14,6 +14,7 @@ import {
   Play,
   Shield,
   Skull,
+  Sparkles,
   Vibrate,
   Volume2,
   VolumeX,
@@ -35,7 +36,7 @@ import { useGameStore, type FighterHudSummary } from '../store/gameStore';
 
 export interface InterplayCallout {
   id: number;
-  kind: 'parry' | 'guard_break' | 'clash' | 'boss_rage';
+  kind: 'parry' | 'guard_break' | 'clash' | 'boss_rage' | 'deflect' | 'spirit_orb';
   text: string;
   subtext?: string;
 }
@@ -340,6 +341,9 @@ export const BattleHud: React.FC<BattleHudProps> = ({
       playerLastHit ||
       (aliveEnemiesCount === 1 && matchHud.enemies.some((e) => e.alive && e.hitsRemaining === 1)),
   );
+  const spiritOrbActive = Boolean(
+    (matchHud as typeof matchHud & { spiritOrbActive?: boolean }).spiritOrbActive,
+  );
 
   const counterAlreadyArmed = Boolean(
     alert && (alert.counterArmed || player.activeCounterPotion === alert.requiredPotion),
@@ -537,6 +541,15 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                 >
                   LAST HIT!
                 </span>
+              ) : spiritOrbActive ? (
+                <span
+                  className={`${
+                    reducedMotion ? '' : 'animate-pulse '
+                  }font-stat inline-flex items-center gap-1 border border-[#e8be5a] bg-[#2c1d0d] px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#f7de9c]`}
+                >
+                  <Sparkles className="h-3 w-3 text-[#e8be5a]" aria-hidden="true" />
+                  <span>SPIRIT ORB</span>
+                </span>
               ) : (
                 <span className="font-stat font-extrabold uppercase tracking-wider text-[#f4ead5]">
                   {isMirroredDuel ? 'VS' : `Enemies Left: ${aliveEnemiesCount}`}
@@ -677,11 +690,13 @@ export const BattleHud: React.FC<BattleHudProps> = ({
               className={`ink-banner px-6 py-2.5 shadow-2xl ${
                 interplayCallout.kind === 'boss_rage'
                   ? 'border-[#e0382b] text-[#f7d894]'
-                  : interplayCallout.kind === 'parry'
+                  : interplayCallout.kind === 'parry' || interplayCallout.kind === 'deflect'
                     ? 'border-[#7be2fa] text-[#c5f4ff]'
-                    : interplayCallout.kind === 'guard_break'
-                      ? 'border-[#f2994a] text-[#f7d894]'
-                      : 'border-[#e8be5a] text-[#f4ead5]'
+                    : interplayCallout.kind === 'spirit_orb'
+                      ? 'border-[#e8be5a] text-[#f7de9c]'
+                      : interplayCallout.kind === 'guard_break'
+                        ? 'border-[#f2994a] text-[#f7d894]'
+                        : 'border-[#e8be5a] text-[#f4ead5]'
               }`}
             >
               <div className="font-brush text-xl uppercase tracking-[0.12em] sm:text-3xl">
