@@ -24,7 +24,12 @@ import {
   GRASS_TUFT_COUNT,
   WILDFLOWER_COUNT,
 } from './grasslandsArena';
-import { createCombatVfx, createFireballGroup, createLightningBoltGroup } from '../vfx/combatVfx';
+import {
+  createCombatVfx,
+  createFireballGroup,
+  createLightningBoltGroup,
+  createLightningShurikenGroup,
+} from '../vfx/combatVfx';
 
 function countPointLights(obj: THREE.Object3D): number {
   let count = 0;
@@ -143,8 +148,10 @@ describe('samuraiRig — Articulated Samurai Warrior & Animations', () => {
     expect(rig.contactShadow).toBeInstanceOf(THREE.Mesh);
     expect(rig.contactShadow.castShadow).toBe(false);
     expect(countPointLights(rig.root)).toBe(0);
-    // Per-pivot batching with human face/hair/hands & ZERO black outline hulls stays ultra-lean (<= 56 meshes)
-    expect(countMeshes(rig.root)).toBeLessThanOrEqual(56);
+    // Per-pivot batching with human face/eyelids/hair/hands & ZERO black outline hulls stays ultra-lean (<= 62 meshes)
+    expect(countMeshes(rig.root)).toBeLessThanOrEqual(62);
+    expect(rig.upperEyelidLeft).not.toBeNull();
+    expect(rig.upperEyelidRight).not.toBeNull();
     let outlineCount = 0;
     let hasWarmSkinMat = false;
     rig.root.traverse((o) => {
@@ -253,6 +260,7 @@ describe('samuraiRig — Articulated Samurai Warrior & Animations', () => {
     expect(rig.pivots.hips.position.z).toBeLessThan(-1.5);
     expect(rig.pivots.hips.rotation.x).toBeLessThan(-1.45);
     expect(rig.pivots.weaponMount.position.x).toBeGreaterThan(0.5);
+    expect(rig.upperEyelidLeft!.rotation.x).toBeGreaterThan(0.35);
     expect(rig.roleRing.visible).toBe(false);
     expect(rig.auraRing!.visible).toBe(false);
 
@@ -397,6 +405,12 @@ describe('combatVfx — Pooled 3D Combat & Special Ability VFX', () => {
     expect(fireball.group.children.length).toBeGreaterThanOrEqual(4);
     expect(countPointLights(fireball.group)).toBe(0);
     expect(() => fireball.dispose()).not.toThrow();
+
+    // Acer Creator 10-Star Lightning Shuriken Barrage mesh
+    const lShuriken = createLightningShurikenGroup('#ffd700');
+    expect(lShuriken.group.children.length).toBeGreaterThanOrEqual(6);
+    expect(countPointLights(lShuriken.group)).toBe(0);
+    expect(() => lShuriken.dispose()).not.toThrow();
 
     expect(countPointLights(vfx.group)).toBe(0);
 

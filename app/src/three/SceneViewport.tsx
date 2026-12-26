@@ -37,6 +37,7 @@ import {
   createCombatVfx,
   createFireballGroup,
   createLightningBoltGroup,
+  createLightningShurikenGroup,
   type BossRingVisual,
   type HazardZoneVisual,
 } from './vfx/combatVfx';
@@ -971,6 +972,10 @@ export function SceneViewport({
           }
         } else if (ev.type === 'attack') {
           soundEngine.playWeaponAttack(ev.weaponId, ev.comboStep, ev.flowCount);
+          if (ev.weaponId === 'shurikens') {
+            soundEngine.playArmorLightning();
+            vfx.spawnArmorLightningCast(ev.x, ev.z, ev.angle, '#ffd700');
+          }
           if (ev.archetype === 'melee') {
             const attacker = match.fighters.find((f) => f.id === ev.attackerId);
             const isFinisher = ev.comboStep >= 2 || ev.attackKind === 'heavy';
@@ -1042,6 +1047,9 @@ export function SceneViewport({
           vfxOriginA.z = ev.z;
           vfx.spawnHitSparks(vfxOriginA, heavy || isFinisherHit ? 0xff7722 : 0xffe066);
           vfx.spawnBloodSplatter(vfxOriginA, heavy || isFinisherHit);
+          if (ev.weaponId === 'shurikens') {
+            vfx.spawnArmorLightningImpact(ev.x, ev.z, '#ffd700');
+          }
           if (isFinisherHit && !heavy) {
             vfx.spawnAnimeCrossFlash(vfxOriginA, 0xff4d3b, 1.45);
             spawnPopup(ev.x, 1.98, ev.z, 'FINISHER!', '#fde047', '#f59e0b', 1.22, 0.88);
@@ -2137,6 +2145,16 @@ export function SceneViewport({
                   spinSpeed: 0,
                   dispose: bolt.dispose,
                 };
+              } else if (p.isLightningShuriken) {
+                const star = createLightningShurikenGroup(p.boltColorHex ?? '#ffd700');
+                mesh = {
+                  group: star.group,
+                  weaponId: p.weaponId,
+                  tierId: p.weaponTier,
+                  spinAxis: 'y',
+                  spinSpeed: 22,
+                  dispose: star.dispose,
+                };
               } else if (p.isFireball) {
                 const fb = createFireballGroup();
                 mesh = {
@@ -2157,6 +2175,7 @@ export function SceneViewport({
             if (
               emitEmberNow &&
               (p.isArmorLightning ||
+                p.isLightningShuriken ||
                 p.isFireball ||
                 p.weaponId === 'grenade' ||
                 p.weaponId === 'grenade_launcher')
@@ -2168,7 +2187,7 @@ export function SceneViewport({
                 vfxOriginA,
                 p.isFireball
                   ? 0xff5a1f
-                  : p.isArmorLightning && p.boltColorHex
+                  : (p.isArmorLightning || p.isLightningShuriken) && p.boltColorHex
                     ? hexStringToNumber(p.boltColorHex)
                     : hexStringToNumber(TIERS[p.weaponTier].material.emissiveHex),
               );

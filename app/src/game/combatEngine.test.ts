@@ -701,7 +701,7 @@ describe('Combat Engine Simulation', () => {
     }
     expect(bounced).toBe(true);
 
-    // 6. Shurikens 3rd combo hit fires 5-star Ricochet Fan that bounces off arena perimeter!
+    // 6. Shurikens 3rd combo hit fires 10-star Lightning Ricochet Fan that bounces off arena perimeter!
     match.hitstopTimer = 0;
     match.projectiles = [];
     player.weaponId = 'shurikens';
@@ -712,8 +712,10 @@ describe('Combat Engine Simulation', () => {
     player.z = 20.0;
     const fanEvs = stepMatch(match, { ...IDLE_INPUT, attack: true, aimAngle: 0 }, 0.016, makeSeededRng(31));
     expect(fanEvs.some((e) => e.type === 'weapon_special_proc' && e.kind === 'shuriken_fan')).toBe(true);
-    expect(match.projectiles).toHaveLength(5);
-    expect(match.projectiles[0].bouncesRemaining).toBe(1);
+    const shurikenProjs = match.projectiles.filter((p) => p.isLightningShuriken);
+    expect(shurikenProjs).toHaveLength(10);
+    expect(shurikenProjs[0].boltColorHex).toBe('#ffd700');
+    expect(shurikenProjs[0].bouncesRemaining).toBe(1);
     let ricocheted = false;
     for (let i = 0; i < 15; i += 1) {
       const evs = stepMatch(match, IDLE_INPUT, 0.03, makeSeededRng(31));
@@ -2005,5 +2007,41 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     const fbEvs = stepMatch(fbMatch, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(708));
     expect(fbEvs.some((e) => e.type === 'boss_fireball' && e.attackerId === pFb.id)).toBe(true);
     expect(fbMatch.projectiles.some((p) => p.isFireball && p.aoeRadius === 2.5)).toBe(true);
+  });
+
+  it('fires 10 lightning shurikens for Acer Creator on attack and applies 0.35s shock stagger on hit', () => {
+    const profiles = createDefaultProfiles();
+    expect(WEAPONS.shurikens.projectileCount).toBe(10);
+
+    const match = createMatch({ mode: '1v1', profile: profiles.acer_creator, rng: makeSeededRng(808) });
+    match.phase = 'fighting';
+    match.introTimer = 0;
+
+    const acer = match.fighters.find((f) => f.isPlayer)!;
+    const enemy = match.fighters.find((f) => !f.isPlayer)!;
+    acer.x = 0;
+    acer.z = 6;
+    enemy.x = 0;
+    enemy.z = 0;
+    enemy.hitsRemaining = 10;
+    enemy.maxHits = 10;
+    enemy.guardStamina = 0;
+    enemy.dashCooldown = 99;
+    enemy.attackCooldown = 99;
+    enemy.specialCooldown = 99;
+
+    stepMatch(match, { ...IDLE_INPUT, attack: true, aimAngle: Math.PI }, 0.016, makeSeededRng(808));
+    const stars = match.projectiles.filter((p) => p.isLightningShuriken);
+    expect(stars).toHaveLength(10);
+    expect(stars.every((s) => s.boltColorHex === '#ffd700')).toBe(true);
+
+    for (let i = 0; i < 15; i += 1) {
+      match.hitstopTimer = 0;
+      stepMatch(match, IDLE_INPUT, 0.025, makeSeededRng(808));
+      if (enemy.hitsRemaining < 10) break;
+    }
+    expect(enemy.hitsRemaining).toBeLessThan(10);
+    expect(enemy.action).toBe('staggered');
+    expect(enemy.actionTimer).toBeGreaterThan(0.25);
   });
 });

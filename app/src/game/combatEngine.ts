@@ -2111,13 +2111,14 @@ function executeAttack(
         z: attacker.z,
       });
     } else if (weapon.id === 'shurikens') {
+      // Acer Creator: 10-Star Lightning Shuriken Storm!
+      count = 10;
       if (attackKind === 'combo_2') {
-        // Tight 3-star line
-        spreadStep = 0.04;
+        // Focused 10-star lightning stream
+        spreadStep = 0.055;
       } else if (attackKind === 'combo_3') {
-        // 5-star Ricochet Fan!
-        count = 5;
-        spreadStep = 0.13;
+        // 10-star arena-ricochet lightning fan!
+        spreadStep = 0.105;
         bouncesRemaining = 1;
         events.push({
           type: 'weapon_special_proc',
@@ -2127,6 +2128,8 @@ function executeAttack(
           x: attacker.x,
           z: attacker.z,
         });
+      } else {
+        spreadStep = 0.085;
       }
     }
 
@@ -2161,6 +2164,8 @@ function executeAttack(
         fuseTimer,
         piercing,
         isPowerShot,
+        isLightningShuriken: weapon.id === 'shurikens' ? true : undefined,
+        boltColorHex: weapon.id === 'shurikens' ? '#ffd700' : undefined,
         hitTargetIds: piercing ? [] : undefined,
       });
     }
@@ -3116,9 +3121,13 @@ function stepProjectiles(state: MatchState, dt: number, events: CombatEvent[]): 
           false,
           Boolean(proj.isPowerShot),
         );
-        // Armor Lightning Bolt shock: applies 0.45s staggered shock on surviving unguarded hits!
-        if (proj.isArmorLightning && directHitTarget.alive && directHitTarget.hitsRemaining < hpBefore) {
-          setFighterAction(directHitTarget, 'staggered', 0.45);
+        // Armor Lightning Bolt shock (0.45s) & Lightning Shuriken shock (0.35s) on surviving unguarded hits!
+        if (directHitTarget.alive && directHitTarget.hitsRemaining < hpBefore) {
+          if (proj.isArmorLightning) {
+            setFighterAction(directHitTarget, 'staggered', 0.45);
+          } else if (proj.isLightningShuriken) {
+            setFighterAction(directHitTarget, 'staggered', 0.35);
+          }
         }
         if (proj.piercing) {
           proj.hitTargetIds?.push(directHitTarget.id);

@@ -667,6 +667,89 @@ export function createFireballGroup(): { group: THREE.Group; dispose: () => void
   };
 }
 
+/**
+ * Creates a crisp 4-point spinning metallic-gold/electric Lightning Shuriken mesh for Acer (Creator):
+ * 4 razor metallic-gold blades + glowing white-cyan plasma core ring + jagged electric fork tips
+ * (horizontal XZ plane for Y-spin, zero PointLights, zero black hulls, clean dispose()).
+ */
+export function createLightningShurikenGroup(
+  colorHex: string | number = 0xffd700
+): { group: THREE.Group; dispose: () => void } {
+  const starColor = parseHexColor(colorHex, 0xffd700);
+  const root = new THREE.Group();
+  root.name = 'acer_lightning_shuriken';
+
+  const geometries: THREE.BufferGeometry[] = [];
+  const materials: THREE.Material[] = [];
+
+  const bladeGeo = new THREE.ConeGeometry(0.105, 0.36, 4);
+  bladeGeo.scale(1.0, 1.0, 0.26);
+  bladeGeo.rotateX(Math.PI / 2);
+  geometries.push(bladeGeo);
+
+  const bladeMat = new THREE.MeshStandardMaterial({
+    color: starColor,
+    emissive: starColor,
+    emissiveIntensity: 1.35,
+    metalness: 0.86,
+    roughness: 0.22,
+  });
+  materials.push(bladeMat);
+
+  const plasmaCoreMat = new THREE.MeshBasicMaterial({
+    color: 0xe0fbff,
+    transparent: true,
+    opacity: 0.96,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const electricForkMat = new THREE.MeshBasicMaterial({
+    color: 0x67e8f9,
+    transparent: true,
+    opacity: 0.9,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  materials.push(plasmaCoreMat, electricForkMat);
+
+  const ringGeo = new THREE.TorusGeometry(0.16, 0.032, 6, 18);
+  ringGeo.rotateX(Math.PI / 2);
+  const coreGeo = new THREE.SphereGeometry(0.082, 8, 6);
+  const forkGeo = new THREE.ConeGeometry(0.042, 0.22, 4);
+  forkGeo.rotateX(Math.PI / 2);
+  geometries.push(ringGeo, coreGeo, forkGeo);
+
+  const coreRing = new THREE.Mesh(ringGeo, plasmaCoreMat);
+  const coreCenter = new THREE.Mesh(coreGeo, plasmaCoreMat);
+  root.add(coreRing, coreCenter);
+
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2;
+    const arm = new THREE.Group();
+    arm.rotation.y = a;
+
+    const blade = new THREE.Mesh(bladeGeo, bladeMat);
+    blade.position.z = 0.24;
+    arm.add(blade);
+
+    // Jagged electric fork tip crackling off the leading edge of each star point
+    const fork = new THREE.Mesh(forkGeo, electricForkMat);
+    fork.position.set(0.055, 0.015, 0.39);
+    fork.rotation.y = 0.34;
+    arm.add(fork);
+
+    root.add(arm);
+  }
+
+  return {
+    group: root,
+    dispose() {
+      for (const g of geometries) g.dispose();
+      for (const m of materials) m.dispose();
+    },
+  };
+}
+
 function createCrossStarGeometry(): THREE.BufferGeometry {
   // Razor-sharp 4-point anime impact star (8 triangles, centered at origin)
   const positions = new Float32Array([

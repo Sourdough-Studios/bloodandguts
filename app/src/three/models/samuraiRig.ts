@@ -83,6 +83,8 @@ export interface SamuraiRig {
   zenAuraRing: THREE.Mesh;
   lastBreathRing: THREE.Mesh;
   stunHaloGroup: THREE.Group;
+  upperEyelidLeft: THREE.Group | null;
+  upperEyelidRight: THREE.Group | null;
   contactShadow: THREE.Mesh;
   overheadGroup: THREE.Group;
   animTime: number;
@@ -502,10 +504,17 @@ export function createSamuraiRig(
 
   const isHuman = resolvedTier !== 'shadow_king';
   let skinMat: THREE.MeshStandardMaterial | null = null;
+  let upperEyelidLeft: THREE.Group | null = null;
+  let upperEyelidRight: THREE.Group | null = null;
   if (isHuman) {
     skinMat = new THREE.MeshStandardMaterial({
       color: 0xe4b58e,
       roughness: 0.72,
+      metalness: 0.02,
+    });
+    const eyelidMat = new THREE.MeshStandardMaterial({
+      color: 0xd49c76,
+      roughness: 0.75,
       metalness: 0.02,
     });
     const hairMat = new THREE.MeshStandardMaterial({
@@ -528,7 +537,7 @@ export function createSamuraiRig(
       roughness: 0.78,
       metalness: 0.0,
     });
-    extraMaterials.push(skinMat, hairMat, scleraMat, irisMat, lipMat);
+    extraMaterials.push(skinMat, eyelidMat, hairMat, scleraMat, irisMat, lipMat);
 
     // Visible human neck rising cleanly from armor collar into jawline
     const neck = new THREE.Mesh(
@@ -573,9 +582,19 @@ export function createSamuraiRig(
       head.add(ear);
     }
 
-    // Expressive human eyes (proud of cranium surface: crisp white sclera + bold dark irises) & angled samurai eyebrows
+    // Expressive human eyes (proud of cranium surface: crisp white sclera + bold dark irises),
+    // sculpted warm-skin lower eyelids, animated upper eyelids with crisp dark lash-line rim, & angled eyebrows
     const scleraGeo = trackGeo(geometries, new THREE.SphereGeometry(0.032, 8, 6));
     const irisGeo = trackGeo(geometries, new THREE.SphereGeometry(0.018, 8, 6));
+    const lowerLidGeo = trackGeo(
+      geometries,
+      new THREE.SphereGeometry(0.0345, 10, 6, 0, Math.PI * 2, Math.PI * 0.56, Math.PI * 0.34)
+    );
+    const upperLidGeo = trackGeo(
+      geometries,
+      new THREE.SphereGeometry(0.0355, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.48)
+    );
+    const lashRimGeo = trackGeo(geometries, new THREE.BoxGeometry(0.072, 0.0075, 0.012));
     const browGeo = trackGeo(geometries, new THREE.BoxGeometry(0.058, 0.015, 0.02));
     for (const side of [-1, 1] as const) {
       const sclera = new THREE.Mesh(scleraGeo, scleraMat);
@@ -588,6 +607,32 @@ export function createSamuraiRig(
       iris.scale.set(1.0, 1.0, 0.55);
       iris.position.set(side * 0.051, 0.142, 0.144);
       head.add(iris);
+
+      // Sculpted lower eyelid rim cradling the bottom edge of the eye
+      const lowerLid = new THREE.Mesh(lowerLidGeo, eyelidMat);
+      lowerLid.scale.set(1.26, 0.8, 0.54);
+      lowerLid.position.set(side * 0.052, 0.141, 0.135);
+      lowerLid.rotation.y = side * 0.16;
+      head.add(lowerLid);
+
+      // Animated upper eyelid pivot (hooded samurai gaze + natural periodic blink + peaceful close on KO)
+      const lidPivot = new THREE.Group();
+      lidPivot.name = side === -1 ? 'pivot_upperEyelidLeft' : 'pivot_upperEyelidRight';
+      lidPivot.position.set(side * 0.052, 0.142, 0.134);
+      lidPivot.rotation.y = side * 0.16;
+      lidPivot.rotation.x = -0.32;
+
+      const upperLid = new THREE.Mesh(upperLidGeo, eyelidMat);
+      upperLid.scale.set(1.26, 0.84, 0.58);
+      lidPivot.add(upperLid);
+
+      const lashRim = new THREE.Mesh(lashRimGeo, hairMat);
+      lashRim.position.set(0, 0.002, 0.02);
+      lidPivot.add(lashRim);
+
+      head.add(lidPivot);
+      if (side === -1) upperEyelidLeft = lidPivot;
+      else upperEyelidRight = lidPivot;
 
       const brow = new THREE.Mesh(browGeo, hairMat);
       brow.position.set(side * 0.054, 0.178, 0.138);
@@ -1030,6 +1075,8 @@ export function createSamuraiRig(
     leftLeg, rightLeg, leftShin, rightShin, weaponMount, backWeaponMount, capeUpper, capeLower,
   ]);
   if (crownGroup) preservePivots.add(crownGroup);
+  if (upperEyelidLeft) preservePivots.add(upperEyelidLeft);
+  if (upperEyelidRight) preservePivots.add(upperEyelidRight);
 
   const pivotsToBatch = [
     hips, torso, head, leftArm, leftForearm, rightArm, rightForearm,
@@ -1298,6 +1345,8 @@ export function createSamuraiRig(
     zenAuraRing,
     lastBreathRing,
     stunHaloGroup,
+    upperEyelidLeft,
+    upperEyelidRight,
     contactShadow,
     overheadGroup,
     animTime: 0,
@@ -2316,6 +2365,23 @@ export function updateSamuraiAnimation(
   if (rig.crownGroup) {
     rig.crownGroup.position.y = 0.56 + Math.sin(t * 3.1) * 0.04;
     rig.crownGroup.rotation.y = t * 1.4;
+  }
+
+  // Natural periodic human samurai blink (~120ms every ~3.8s while alive, closed peacefully on 'ko', 0 allocations!)
+  if (rig.upperEyelidLeft && rig.upperEyelidRight) {
+    let targetLidX = -0.32;
+    if (nextState === 'ko') {
+      targetLidX = 0.54;
+    } else {
+      const blinkCycle = (t + 0.7) % 3.8;
+      if (blinkCycle < 0.12) {
+        const blinkFrac = Math.sin((blinkCycle / 0.12) * Math.PI);
+        targetLidX = -0.32 + blinkFrac * 0.86;
+      }
+    }
+    const lidBlend = nextState === 'ko' ? 12 : 46;
+    rig.upperEyelidLeft.rotation.x = damp(rig.upperEyelidLeft.rotation.x, targetLidX, lidBlend, safeDt);
+    rig.upperEyelidRight.rotation.x = damp(rig.upperEyelidRight.rotation.x, targetLidX, lidBlend, safeDt);
   }
 
   if (rig.auraRing) {

@@ -291,6 +291,7 @@ export interface ProjectileState {
   piercing?: boolean;
   isPowerShot?: boolean;
   isArmorLightning?: boolean;
+  isLightningShuriken?: boolean;
   isFireball?: boolean;
   boltColorHex?: string;
   hitTargetIds?: string[];
