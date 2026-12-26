@@ -116,6 +116,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   const setViewMode = useGameStore((s) => s.setViewMode);
   const toggleMute = useGameStore((s) => s.toggleMute);
   const startBattle = useGameStore((s) => s.startBattle);
+  const startSparringDojo = useGameStore((s) => s.startSparringDojo);
   const openArmory = useGameStore((s) => s.openArmory);
 
   const [isDesktop, setIsDesktop] = useState<boolean>(getInitialIsDesktop);
@@ -179,6 +180,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     } else {
       openArmory();
     }
+  };
+
+  const handleSparringDojo = () => {
+    handleClickSound();
+    setDrawerOpen(false);
+    startSparringDojo();
   };
 
   const renderProfileAndModeCards = () => (
@@ -601,21 +608,32 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     <span>Enter Battle</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={handleArmory}
-                    className={`font-woodblock flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 border bg-[#221912] px-4 text-sm font-extrabold uppercase tracking-[0.12em] text-[#e8be5a] transition-colors hover:border-[#e8be5a] hover:bg-[#2d2117] ${
-                      hasUnseenArmoryUnlock ? 'border-[#e8be5a]' : 'border-[#d9a438]/55'
-                    } ${FOCUS_RING}`}
-                  >
-                    <ShoppingBag className="h-4 w-4 shrink-0 text-[#e8be5a]" />
-                    <span>Armory &amp; Shop</span>
-                    {hasUnseenArmoryUnlock && (
-                      <span className="hanko-stamp shrink-0 -rotate-3 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider">
-                        NEW
-                      </span>
-                    )}
-                  </button>
+                  <div className="grid grid-cols-2 gap-1.5 xl:gap-2">
+                    <button
+                      type="button"
+                      onClick={handleArmory}
+                      className={`font-stat flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-1 border bg-[#221912] px-2 text-xs font-extrabold uppercase tracking-[0.05em] text-[#e8be5a] transition-colors hover:border-[#e8be5a] hover:bg-[#2d2117] xl:gap-1.5 xl:px-2.5 xl:text-sm ${
+                        hasUnseenArmoryUnlock ? 'border-[#e8be5a]' : 'border-[#d9a438]/55'
+                      } ${FOCUS_RING}`}
+                    >
+                      <ShoppingBag className="h-3.5 w-3.5 shrink-0 text-[#e8be5a] xl:h-4 xl:w-4" />
+                      <span className="whitespace-nowrap">Armory &amp; Shop</span>
+                      {hasUnseenArmoryUnlock && (
+                        <span className="hanko-stamp shrink-0 -rotate-3 px-1 py-0.5 text-[9px] font-black uppercase tracking-wider">
+                          NEW
+                        </span>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleSparringDojo}
+                      className={`font-stat flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-1 border border-[#58b8d6]/60 bg-[#10242e] px-2 text-xs font-extrabold uppercase tracking-[0.05em] text-[#a8e2f7] transition-colors hover:border-[#7be2fa] hover:bg-[#163442] xl:gap-1.5 xl:px-2.5 xl:text-sm ${FOCUS_RING}`}
+                    >
+                      <Swords className="h-3.5 w-3.5 shrink-0 text-[#7be2fa] xl:h-4 xl:w-4" />
+                      <span className="whitespace-nowrap">Sparring Dojo</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             </section>
@@ -768,7 +786,16 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             </div>
 
             {/* Drawer Footer CTA */}
-            <div className="shrink-0 border-t border-[#d9a438]/25 bg-[#17110e] p-3">
+            <div className="grid shrink-0 grid-cols-2 gap-2 border-t border-[#d9a438]/25 bg-[#17110e] p-3">
+              <button
+                type="button"
+                onClick={handleSparringDojo}
+                className={`font-woodblock flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-1.5 border border-[#58b8d6]/65 bg-[#10242e] px-2 text-xs font-extrabold uppercase tracking-wider text-[#a8e2f7] hover:border-[#7be2fa] ${FOCUS_RING}`}
+              >
+                <Swords className="h-4 w-4 shrink-0 text-[#7be2fa]" />
+                <span>Sparring Dojo</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => {

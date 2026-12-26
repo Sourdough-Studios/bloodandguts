@@ -232,10 +232,52 @@ function nextUid(prefix: string): string {
 export interface CreateMatchOptions {
   mode: CombatMode;
   profile: ProfileState;
+  practiceMode?: boolean;
   allyAcer?: boolean;
   tournamentRound?: 1 | 2 | 3;
   tournamentOpponent?: TournamentEntry | null;
   rng?: () => number;
+}
+
+export interface AiDefensiveIq {
+  guardChance: number;
+  parryRatio: number;
+  dodgeChance: number;
+  heavyChance: number;
+}
+
+/**
+ * Tier- & Mode-Scaled AI Defensive IQ:
+ * - 1v1 Emerald/Gold rivals stay welcoming for new players.
+ * - Tournament R2/R3, Shadow King, and Obsidian+ (rank >= 6) rivals defend, parry & side-dash smartly!
+ */
+export function getAiDefensiveIq(
+  tierId: TierId,
+  mode: CombatMode,
+  tournamentRound?: 1 | 2 | 3,
+): AiDefensiveIq {
+  const rank = TIERS[tierId]?.rank ?? 1; // 1..12
+  const tierNorm = Math.min(1, Math.max(0, (rank - 1) / 10)); // 0.0 (Emerald) -> 1.0 (Shadow King/Golden Crown)
+  const modeBonus =
+    mode === 'shadow_king'
+      ? 0.22
+      : mode === 'tournament'
+        ? tournamentRound === 3
+          ? 0.24
+          : tournamentRound === 2
+            ? 0.14
+            : 0.04
+        : mode === 'ffa'
+          ? 0.06
+          : 0;
+
+  const iq = Math.min(1, tierNorm * 0.78 + modeBonus);
+  return {
+    guardChance: Number((0.18 + iq * 0.36).toFixed(3)), // 0.18 -> 0.54
+    parryRatio: Number((0.28 + iq * 0.58).toFixed(3)),  // 0.28 -> 0.86 of PARRY_WINDOW_SECONDS
+    dodgeChance: Number((0.32 + iq * 0.44).toFixed(3)), // 0.32 -> 0.76
+    heavyChance: Number((0.16 + iq * 0.24).toFixed(3)), // 0.16 -> 0.40
+  };
 }
 
 function pickRandom<T>(items: readonly T[], rng: () => number): T {
@@ -545,8 +587,10 @@ export function advanceTournamentBracket(
 
 export function createMatch(options: CreateMatchOptions): MatchState {
   const rng = options.rng ?? Math.random;
-  const { mode, profile } = options;
-  const allyAcer = Boolean(options.allyAcer) && profile.id !== 'acer_creator';
+  const practiceMode = Boolean(options.practiceMode);
+  const mode: CombatMode = practiceMode ? '1v1' : options.mode;
+  const { profile } = options;
+  const allyAcer = !practiceMode && Boolean(options.allyAcer) && profile.id !== 'acer_creator';
 
   const fighters: FighterState[] = [];
 
@@ -566,8 +610,14 @@ export function createMatch(options: CreateMatchOptions): MatchState {
       x: playerStartX,
       z: playerStartZ,
       facingAngle: Math.PI,
-      potions: profile.potions,
-      infinitePotions: profile.infinitePotions,
+      potions: practiceMode
+        ? {
+            flame_resistance_potion: 99,
+            water_bottle: 99,
+            gold_resistance_potion: 99,
+          }
+        : profile.potions,
+      infinitePotions: practiceMode ? true : profile.infinitePotions,
     }),
   );
 
@@ -577,7 +627,30 @@ export function createMatch(options: CreateMatchOptions): MatchState {
     fighters.push(acer);
   }
 
-  if (mode === '1v1') {
+  if (practiceMode) {
+    const sparringWeapon: WeaponId = profile.equippedWeapon === 'sword' ? 'spear' : 'sword';
+    fighters.push(
+      createFighter({
+        id: 'sparring_partner',
+        isPlayer: false,
+        teamId: 'enemy_sparring',
+        weaponId: sparringWeapon,
+        weaponTier: 'gold',
+        armorTier: 'gold',
+        specialAbility: pickRandom(SPECIAL_ABILITY_ORDER, rng),
+        positionRank: 'normal',
+        x: 0,
+        z: -9.5,
+        facingAngle: 0,
+        potions: {
+          flame_resistance_potion: 99,
+          water_bottle: 99,
+          gold_resistance_potion: 99,
+        },
+        infinitePotions: true,
+      }),
+    );
+  } else if (mode === '1v1') {
     const rivalStarters = STARTER_WEAPONS.filter((w) => w !== profile.equippedWeapon);
     const enemyWeapon = pickRandom(rivalStarters.length > 0 ? rivalStarters : STARTER_WEAPONS, rng);
     const enemyTier = pickRandom(['emerald', 'gold', 'flame', 'electric'] as const, rng);
@@ -705,12 +778,13 @@ export function createMatch(options: CreateMatchOptions): MatchState {
 
   return {
     mode,
+    practiceMode,
     allyAcer,
     arenaRadius: ARENA_RADIUS,
     pillars: getArenaPillarsForMode(mode),
     stormActive: false,
     stormRadius: ARENA_RADIUS,
-    bounty: createMatchBounty(profile.infiniteHydrobucks, rng),
+    bounty: practiceMode ? null : createMatchBounty(profile.infiniteHydrobucks, rng),
     phase: 'intro',
     introTimer: INTRO_DURATION_SECONDS,
     introCountdown: 3,
@@ -1269,6 +1343,29 @@ function applyHitsToFighter(
     hitsRemaining: target.hitsRemaining,
     maxHits: target.maxHits,
   });
+
+  // Sparring Dojo auto-refill: when either fighter drops to <= 1 hit in practiceMode, refill both cleanly and never end the match!
+  if (state?.practiceMode && target.hitsRemaining <= 1) {
+    for (const f of fighters) {
+      f.hitsRemaining = f.maxHits;
+      f.alive = true;
+      f.lastBreath = false;
+      f.lastBreathTriggered = false;
+      f.guardStamina = f.maxGuardStamina;
+      f.invulnTimer = 0.5;
+      if (f.action === 'ko') {
+        f.action = 'idle';
+        f.actionTimer = 0;
+      }
+    }
+    events.push({
+      type: 'action_feedback',
+      fighterId: 'player',
+      kind: 'sparring_reset',
+      message: 'SPARRING RESET!',
+    });
+    return;
+  }
 
   if (target.hitsRemaining <= 0) {
     target.alive = false;
@@ -2132,6 +2229,8 @@ function updateAiFighter(
   const dist = Math.hypot(dx, dz) || 0.001;
   ai.facingAngle = Math.atan2(dx, dz);
 
+  const aiIq = getAiDefensiveIq(ai.armorTier, state.mode, state.tournamentRound);
+
   // Smart Anti-Spam AI: detect incoming enemy projectiles heading straight at this AI!
   for (const proj of state.projectiles) {
     if (proj.teamId === ai.teamId) continue;
@@ -2147,8 +2246,8 @@ function updateAiFighter(
     const perpMiss = Math.abs(pdx * -pdirZ + pdz * pdirX);
     if (perpMiss > 2.1) continue;
 
-    // 1. Perpendicular Side-Dash to dodge incoming projectiles cleanly!
-    if (ai.dashCooldown <= 0 && (proj.isExplosive || rng() < 0.52)) {
+    // 1. Perpendicular Side-Dash to dodge incoming projectiles cleanly (scaled by tier/mode IQ)!
+    if (ai.dashCooldown <= 0 && (proj.isExplosive || rng() < aiIq.dodgeChance)) {
       const sideSign = rng() < 0.5 ? 1 : -1;
       const dodgeX = -pdirZ * sideSign;
       const dodgeZ = pdirX * sideSign;
@@ -2167,13 +2266,11 @@ function updateAiFighter(
       return;
     }
 
-    // 2. Raise Guard (or Perfect-Parry Deflect for high-tier / boss AI!) against non-explosive spam!
+    // 2. Raise Guard (or Perfect-Parry Deflect scaled by tier/mode IQ!) against non-explosive spam!
     if (!proj.isExplosive && ai.guardStamina >= 1 && ai.aiGuardHoldTimer <= 0) {
       ai.guardActive = true;
       ai.aiGuardHoldTimer = 0.72;
-      // High-tier / Boss AI can even Perfect-Parry deflect projectiles back!
-      const tierRank = TIERS[ai.armorTier].rank;
-      ai.parryWindowTimer = ai.isBoss || tierRank >= 6 ? PARRY_WINDOW_SECONDS * 0.85 : PARRY_WINDOW_SECONDS * 0.35;
+      ai.parryWindowTimer = PARRY_WINDOW_SECONDS * aiIq.parryRatio;
       ai.action = 'guard';
       ai.vx = 0;
       ai.vz = 0;
@@ -2184,13 +2281,13 @@ function updateAiFighter(
 
   // If AI is mid-dash, carry dash velocity cleanly
   if (ai.action === 'dash') {
-    const nextPos = clampToArena(ai.x + ai.vx * dt, ai.z + ai.vz * dt);
+    const nextPos = clampToArena(ai.x + ai.vx * dt, ai.z + ai.vz * dt, ARENA_RADIUS - 1.1, state.pillars);
     ai.x = nextPos.x;
     ai.z = nextPos.z;
     return;
   }
 
-  // Smart readable AI Guard: hold guard briefly if already guarding, or raise guard reactively against nearby attackers
+  // Smart readable AI Guard: hold guard briefly if already guarding, or raise guard reactively (scaled by tier/mode IQ)
   if (ai.aiGuardHoldTimer > 0) {
     ai.aiGuardHoldTimer = Math.max(0, ai.aiGuardHoldTimer - dt);
     if (ai.guardStamina >= 1 && ai.aiGuardHoldTimer > 0) {
@@ -2205,12 +2302,11 @@ function updateAiFighter(
     ai.guardStamina >= 1 &&
     dist <= 5.2 &&
     (target.action === 'attack' || target.action === 'heavy_attack') &&
-    rng() < (ai.isBoss ? 0.45 : ai.weaponId === 'sword' || ai.weaponId === 'trident' ? 0.36 : 0.26) * dt * 10
+    rng() < (aiIq.guardChance + (ai.weaponId === 'sword' || ai.weaponId === 'trident' ? 0.08 : 0)) * dt * 10
   ) {
     ai.guardActive = true;
-    // Duelists (Sword/Trident) have sharper parry-window timing!
-    const isDuelist = ai.weaponId === 'sword' || ai.weaponId === 'trident';
-    ai.parryWindowTimer = PARRY_WINDOW_SECONDS * (isDuelist ? 0.72 : 0.45);
+    const duelistBonus = ai.weaponId === 'sword' || ai.weaponId === 'trident' ? 0.14 : 0;
+    ai.parryWindowTimer = PARRY_WINDOW_SECONDS * Math.min(0.95, aiIq.parryRatio + duelistBonus);
     ai.aiGuardHoldTimer = 0.65 + rng() * 0.45;
     ai.action = 'guard';
     ai.vx = 0;
@@ -2437,10 +2533,12 @@ function updateAiFighter(
     return;
   }
 
-  // Trigger primary weapon attack or telegraphed Heavy Guard-Break when in range
+  // Trigger primary weapon attack or telegraphed Heavy Guard-Break when in range (scaled by tier/mode IQ)
   if (ai.attackCooldown <= 0 && dist <= weapon.range + 0.45) {
-    const heavyChance =
-      ai.bossPhase === 2 ? 0.38 : ai.weaponId === 'axe' ? 0.4 : ai.weaponId === 'sword' ? 0.26 : 0.2;
+    const heavyChance = Math.min(
+      0.48,
+      aiIq.heavyChance + (ai.weaponId === 'axe' ? 0.14 : ai.bossPhase === 2 ? 0.1 : 0),
+    );
     const wantsHeavy =
       (weapon.archetype === 'melee' || ai.isBoss) &&
       dist <= 4.2 &&
@@ -3032,7 +3130,7 @@ function checkMatchBounty(state: MatchState, events: CombatEvent[]): void {
 }
 
 function checkMatchEnd(state: MatchState): void {
-  if (state.phase === 'ended' || state.phase === 'ko_finish') return;
+  if (state.practiceMode || state.phase === 'ended' || state.phase === 'ko_finish') return;
 
   const alivePlayerTeam = state.fighters.filter((f) => f.alive && f.teamId === PLAYER_TEAM_ID);
   const aliveEnemies = state.fighters.filter((f) => f.alive && f.teamId !== PLAYER_TEAM_ID);

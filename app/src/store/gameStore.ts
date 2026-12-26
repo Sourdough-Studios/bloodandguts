@@ -90,6 +90,7 @@ export interface FighterHudSummary {
 
 export interface MatchHudSnapshot {
   mode: CombatMode;
+  practiceMode: boolean;
   phase: MatchState['phase'];
   introCountdown: 3 | 2 | 1 | 0;
   koSlowMoActive: boolean;
@@ -276,6 +277,7 @@ export function buildMatchHudSnapshot(match: MatchState): MatchHudSnapshot {
 
   return {
     mode: match.mode,
+    practiceMode: match.practiceMode,
     phase: match.phase,
     introCountdown: match.introCountdown,
     koSlowMoActive: match.phase === 'ko_finish',
@@ -398,6 +400,7 @@ export interface GameState {
 
   // Match lifecycle
   startBattle: (modeOverride?: CombatMode) => void;
+  startSparringDojo: () => void;
   nextTournamentRound: () => void;
   rematch: () => void;
   equipPrizeAndRematch: () => void;
@@ -813,6 +816,38 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
   },
 
+  startSparringDojo: () => {
+    const s = get();
+    const profile = s.profiles[s.activeProfileId];
+    const match = createMatch({
+      mode: '1v1',
+      profile,
+      practiceMode: true,
+    });
+
+    const startBanner: CalloutBanner = {
+      id: ++bannerSeq,
+      kind: 'start',
+      text: 'SPARRING DOJO',
+      subtext: 'Practice Combos, Parries, Wall Slams & Potions · Zero Streak Risk!',
+      accentHex: '#38bdf8',
+      expiresAt: Date.now() + 2100,
+    };
+
+    set({
+      phase: 'battle',
+      paused: false,
+      armoryPreviewArmor: null,
+      armoryPreviewWeapon: null,
+      tournament: null,
+      activeMatch: match,
+      matchHud: buildMatchHudSnapshot(match),
+      lastPrize: null,
+      banners: [startBanner],
+      matchNonce: s.matchNonce + 1,
+    });
+  },
+
   nextTournamentRound: () => {
     const s = get();
     if (!s.tournament || s.tournament.completed) {
@@ -1060,13 +1095,18 @@ export const useGameStore = create<GameState>((set, get) => ({
           accentHex: '#38bdf8',
           expiresAt: now + 2000,
         });
-      } else if (ev.type === 'potion_drink' && ev.fighterId === 'player' && !profile.infinitePotions) {
+      } else if (
+        ev.type === 'potion_drink' &&
+        ev.fighterId === 'player' &&
+        !profile.infinitePotions &&
+        !match.practiceMode
+      ) {
         const playerFighter = match.fighters.find((f) => f.isPlayer);
         if (playerFighter) {
           profile = { ...profile, potions: { ...playerFighter.potions } };
           profileChanged = true;
         }
-      } else if (ev.type === 'match_end') {
+      } else if (ev.type === 'match_end' && !match.practiceMode) {
         if (ev.outcome === 'victory') {
           const nextWinStreak = (profile.winStreak ?? 0) + 1;
           const nextBestWinStreak = Math.max(profile.bestWinStreak ?? 0, nextWinStreak);

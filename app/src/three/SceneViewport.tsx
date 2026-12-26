@@ -949,7 +949,13 @@ export function SceneViewport({
           soundEngine.playCountdownTick(0);
           soundEngine.playBladeUnsheathe();
         } else if (ev.type === 'action_feedback') {
-          if (ev.fighterId === 'player') {
+          if (ev.kind === 'sparring_reset') {
+            soundEngine.playSpiritOrbSpawn();
+            const p = match.fighters.find((f) => f.isPlayer);
+            if (p) {
+              spawnPopup(p.x, 2.25, p.z, 'SPARRING RESET!', '#7dd3fc', '#0ea5e9', 1.18, 0.9);
+            }
+          } else if (ev.fighterId === 'player') {
             soundEngine.playDenied();
           }
         } else if (ev.type === 'attack') {

@@ -78,6 +78,7 @@ export interface WeaponSpec {
   creatorOnly?: boolean;
   price: number;
   description: string;
+  signatureMove: string;
   range: number;
   cooldown: number;
   projectileSpeed: number;
@@ -430,7 +431,12 @@ export type CombatEvent =
   | {
       type: 'action_feedback';
       fighterId: string;
-      kind: 'potion_already_active' | 'potion_empty' | 'special_cooldown' | 'special_out_of_range';
+      kind:
+        | 'potion_already_active'
+        | 'potion_empty'
+        | 'special_cooldown'
+        | 'special_out_of_range'
+        | 'sparring_reset';
       message: string;
     }
   | {
@@ -717,6 +723,7 @@ export type CombatEvent =
 
 export interface MatchState {
   mode: CombatMode;
+  practiceMode: boolean;
   allyAcer: boolean;
   arenaRadius: number;
   pillars: readonly ArenaPillar[];

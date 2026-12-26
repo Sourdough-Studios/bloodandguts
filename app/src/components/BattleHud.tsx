@@ -73,6 +73,29 @@ function markFirstBattleTipSeen(): void {
   }
 }
 
+function getUrgentPotionClasses(potionId: PotionId, reducedMotion: boolean): string {
+  const pulse = reducedMotion ? '' : 'animate-pulse ';
+  switch (potionId) {
+    case 'flame_resistance_potion':
+      return `${pulse}border-2 border-[#ff8c42] bg-[#4a1c08] text-[#fff3e0] ring-2 ring-[#ff8c42]/85 shadow-[0_0_18px_rgba(255,140,66,0.75)]`;
+    case 'water_bottle':
+      return `${pulse}border-2 border-[#5ce1ff] bg-[#0b2f3d] text-[#e6fbff] ring-2 ring-[#5ce1ff]/85 shadow-[0_0_18px_rgba(92,225,255,0.75)]`;
+    case 'gold_resistance_potion':
+      return `${pulse}border-2 border-[#ffe066] bg-[#3d2b07] text-[#fffbe6] ring-2 ring-[#ffe066]/85 shadow-[0_0_18px_rgba(255,224,102,0.8)]`;
+  }
+}
+
+function getUrgentPotionTextClass(potionId: PotionId): string {
+  switch (potionId) {
+    case 'flame_resistance_potion':
+      return 'text-[#ffb37a]';
+    case 'water_bottle':
+      return 'text-[#8cf0ff]';
+    case 'gold_resistance_potion':
+      return 'text-[#ffe680]';
+  }
+}
+
 function getPotionIcon(potionId: PotionId, className = 'h-3.5 w-3.5 shrink-0') {
   switch (potionId) {
     case 'flame_resistance_potion':
@@ -548,13 +571,23 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                 lastHitTension ? 'border-[#e8be5a] bg-[#2a0c0c]/95' : ''
               }`}
             >
-              <span className="font-woodblock font-extrabold uppercase tracking-wider text-[#e8be5a]">
-                {matchHud.mode === 'tournament' && tournament
-                  ? `${tournament.roundName} · R${tournament.round}/3`
-                  : modeSpec.shortName}
+              <span
+                className={`font-woodblock font-extrabold uppercase tracking-wider ${
+                  matchHud.practiceMode ? 'text-[#7be2fa]' : 'text-[#e8be5a]'
+                }`}
+              >
+                {matchHud.practiceMode
+                  ? 'Sparring Dojo'
+                  : matchHud.mode === 'tournament' && tournament
+                    ? `${tournament.roundName} · R${tournament.round}/3`
+                    : modeSpec.shortName}
               </span>
               <span className="h-3 w-px bg-[#d9a438]/30" />
-              {lastHitTension ? (
+              {matchHud.practiceMode ? (
+                <span className="font-stat font-extrabold uppercase tracking-wider text-[#a8e2f7]">
+                  Practice · ∞ Potions
+                </span>
+              ) : lastHitTension ? (
                 <span
                   className={`${
                     reducedMotion ? '' : 'animate-pulse '
@@ -906,8 +939,13 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                     const count = player.potions[potion.id] ?? 0;
                     const hasStock = player.infinitePotions || count > 0;
                     const isActiveShield = player.activeCounterPotion === potion.id;
-                    const isUrgent =
-                      alert?.requiredPotion === potion.id && player.alive && !isActiveShield;
+                    const isUrgent = Boolean(
+                      alert &&
+                        !alert.counterArmed &&
+                        alert.requiredPotion === potion.id &&
+                        player.alive &&
+                        !isActiveShield,
+                    );
                     const isDimmedBySpotlight = hasUrgentUnarmed && !isUrgent;
                     const isDisabled = !hasStock || !player.alive || isActiveShield;
 
@@ -923,7 +961,7 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                           isActiveShield
                             ? 'cursor-default border-2 border-[#58b8d6] bg-[#102530] text-[#c5f4ff]'
                             : isUrgent
-                              ? 'scale-105 cursor-pointer border-2 border-[#e8be5a] bg-[#3a1c0b] text-[#f8efd9] shadow-lg'
+                              ? `cursor-pointer ${getUrgentPotionClasses(potion.id, reducedMotion)}`
                               : hasStock && player.alive
                                 ? 'woodblock-panel cursor-pointer text-[#f4ead5] hover:border-[#e8be5a]/70'
                                 : 'cursor-not-allowed border-[#d9a438]/10 bg-[#14100e]/80 text-[#72685d]'
@@ -942,7 +980,9 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                           {isActiveShield ? (
                             <span className="text-[#7be2fa]">COUNTER ARMED!</span>
                           ) : isUrgent ? (
-                            <span className="text-[#e8be5a]">DRINK NOW!</span>
+                            <span className={`font-black ${getUrgentPotionTextClass(potion.id)}`}>
+                              DRINK! COUNTER!
+                            </span>
                           ) : (
                             <span className="text-[#b4a68e]">
                               vs {SPECIAL_ABILITIES[potion.countersAbility].name}
@@ -993,7 +1033,11 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                 Battle Menu
               </h2>
               <p className="font-stat mt-0.5 text-[11px] text-[#b4a68e]">
-                {touchActive ? 'Audio, Haptics & Controls' : 'Press Escape anytime to resume'}
+                {matchHud.practiceMode
+                  ? 'Sparring Dojo — Auto-Refill · ∞ Potions'
+                  : touchActive
+                    ? 'Audio, Haptics & Controls'
+                    : 'Press Escape anytime to resume'}
               </p>
             </div>
 
@@ -1174,7 +1218,7 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                 className={`katana-cta font-brush flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-2 text-sm uppercase tracking-widest text-[#f8efd9] sm:text-base ${FOCUS_RING}`}
               >
                 <Play className="h-4 w-4" />
-                Resume Battle
+                {matchHud.practiceMode ? 'Resume Sparring' : 'Resume Battle'}
               </button>
 
               <button
@@ -1183,7 +1227,7 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                 className={`font-stat flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 border border-[#cf2a1e]/60 bg-[#2a100e] text-xs font-extrabold uppercase tracking-wider text-[#f5b4ae] hover:border-[#e0382b] ${FOCUS_RING}`}
               >
                 <LogOut className="h-4 w-4" />
-                Exit to Title Screen
+                {matchHud.practiceMode ? 'Exit Dojo' : 'Exit to Title Screen'}
               </button>
             </div>
           </div>

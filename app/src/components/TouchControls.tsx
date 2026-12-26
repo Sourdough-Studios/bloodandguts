@@ -43,6 +43,18 @@ const HOLD_HEAVY_MS = 180;
 const RING_RADIUS = 35;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
+function getUrgentPotionClasses(potionId: PotionId, reducedMotion: boolean): string {
+  const pulse = reducedMotion ? '' : 'animate-pulse ';
+  switch (potionId) {
+    case 'flame_resistance_potion':
+      return `${pulse}border-2 border-[#ff8c42] bg-[#4a1c08] text-[#fff3e0] ring-2 ring-[#ff8c42]/85 shadow-[0_0_16px_rgba(255,140,66,0.8)]`;
+    case 'water_bottle':
+      return `${pulse}border-2 border-[#5ce1ff] bg-[#0b2f3d] text-[#e6fbff] ring-2 ring-[#5ce1ff]/85 shadow-[0_0_16px_rgba(92,225,255,0.8)]`;
+    case 'gold_resistance_potion':
+      return `${pulse}border-2 border-[#ffe066] bg-[#3d2b07] text-[#fffbe6] ring-2 ring-[#ffe066]/85 shadow-[0_0_16px_rgba(255,224,102,0.85)]`;
+  }
+}
+
 function getPotionIcon(potionId: PotionId) {
   switch (potionId) {
     case 'flame_resistance_potion':
@@ -60,6 +72,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
 }) => {
   const showTouchControls = useGameStore((s) => s.showTouchControls);
   const matchHud = useGameStore((s) => s.matchHud);
+  const reducedMotion = useGameStore((s) => s.reducedMotion);
   const [isCoarsePointer, setIsCoarsePointer] = useState(false);
   const [isShortViewport, setIsShortViewport] = useState(false);
   const [isNarrowViewport, setIsNarrowViewport] = useState(false);
@@ -303,7 +316,9 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             const count = player?.potions[pot.id] ?? 0;
             const hasStock = Boolean(player && (player.infinitePotions || count > 0));
             const isActiveShield = player?.activeCounterPotion === pot.id;
-            const isUrgent = alert?.requiredPotion === pot.id && !isActiveShield;
+            const isUrgent = Boolean(
+              alert && !alert.counterArmed && alert.requiredPotion === pot.id && !isActiveShield,
+            );
             const isDimmedBySpotlight = hasUrgentUnarmed && !isUrgent;
             const shortLabel =
               pot.id === 'flame_resistance_potion'
@@ -328,7 +343,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                   isActiveShield
                     ? 'border-2 border-[#58b8d6] bg-[#102530] text-[#c5f4ff]'
                     : isUrgent
-                      ? 'scale-105 animate-pulse border-2 border-[#e8be5a] bg-[#3d1c0a] text-[#f8efd9] shadow-lg'
+                      ? getUrgentPotionClasses(pot.id, reducedMotion)
                       : hasStock
                         ? 'border-[#d9a438]/45 bg-[#17120f]/94 text-[#f4ead5]'
                         : 'border-[#d9a438]/12 bg-[#14100d]/75 text-[#72685d]'
@@ -338,8 +353,18 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                   {getPotionIcon(pot.id)}
                   {!isNarrowViewport && <span>{shortLabel}</span>}
                 </div>
-                <span className="mt-0.5 text-[9px] text-[#e8be5a]">
-                  {isActiveShield ? 'ON' : player?.infinitePotions ? '∞' : `x${count}`}
+                <span
+                  className={`mt-0.5 text-[9px] font-black uppercase ${
+                    isUrgent ? 'text-[#fff8e7]' : 'text-[#e8be5a]'
+                  }`}
+                >
+                  {isActiveShield
+                    ? 'ON'
+                    : isUrgent
+                      ? 'DRINK!'
+                      : player?.infinitePotions
+                        ? '∞'
+                        : `x${count}`}
                 </span>
               </button>
             );

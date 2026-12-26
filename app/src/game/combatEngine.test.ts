@@ -25,6 +25,7 @@ import {
   createMatch,
   createTournamentBracket,
   generateVictoryPrize,
+  getAiDefensiveIq,
   getArenaPillarsForMode,
   stepMatch,
   triggerDrinkPotion,
@@ -1696,5 +1697,62 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     );
     expect(useGameStore.getState().lastPrize?.winStreak).toBe(2);
     expect(useGameStore.getState().lastPrize?.winStreakBonusHb).toBe(20);
+  });
+
+  it('implements Polish Sprint (#2a, #2b, #3): 10 weapon signatureMove tags, Sparring Dojo practice mode, and tier/mode-scaled AI Defensive IQ', () => {
+    // 1. All 10 weapons have crisp non-empty signatureMove tags
+    for (const wId of WEAPON_ORDER) {
+      expect(typeof WEAPONS[wId].signatureMove).toBe('string');
+      expect(WEAPONS[wId].signatureMove.trim().length).toBeGreaterThan(6);
+    }
+
+    // 2. Sparring Dojo: infinite practice potions, null bounty, auto-refills both fighters at <=1 HP with SPARRING RESET!, zero winStreak/HB risk
+    useGameStore.getState().resetProfiles();
+    useGameStore.setState((s) => ({
+      profiles: {
+        ...s.profiles,
+        normal: { ...s.profiles.normal, winStreak: 3, hydrobucks: 200 },
+      },
+    }));
+    useGameStore.getState().startSparringDojo();
+    const dojoMatch = useGameStore.getState().activeMatch!;
+    expect(dojoMatch.practiceMode).toBe(true);
+    expect(dojoMatch.bounty).toBeNull();
+    expect(useGameStore.getState().matchHud?.practiceMode).toBe(true);
+
+    dojoMatch.phase = 'fighting';
+    dojoMatch.introTimer = 0;
+    const player = dojoMatch.fighters.find((f) => f.isPlayer)!;
+    const partner = dojoMatch.fighters.find((f) => !f.isPlayer)!;
+    expect(player.infinitePotions).toBe(true);
+
+    // Bring partner down to 2 hits and strike -> drops to 1 hit -> triggers SPARRING RESET! and refills both to maxHits!
+    partner.hitsRemaining = 2;
+    partner.invulnTimer = 0;
+    partner.guardActive = false;
+    partner.attackCooldown = 99;
+    partner.specialCooldown = 99;
+    player.hitsRemaining = 3;
+    player.x = 0;
+    player.z = 0;
+    partner.x = 0;
+    partner.z = -1.8;
+    const resetEvs = stepMatch(dojoMatch, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(404));
+    expect(resetEvs.some((e) => e.type === 'action_feedback' && e.kind === 'sparring_reset')).toBe(true);
+    expect(partner.hitsRemaining).toBe(partner.maxHits);
+    expect(player.hitsRemaining).toBe(player.maxHits);
+    expect(dojoMatch.phase).toBe('fighting');
+    expect(useGameStore.getState().getActiveProfile().winStreak).toBe(3);
+    expect(useGameStore.getState().getActiveProfile().hydrobucks).toBe(200);
+
+    // 3. Tier- & Mode-Scaled AI Defensive IQ scales strictly from welcoming 1v1 Emerald up to sharp Tournament R3 / Shadow King Obsidian+
+    const iqEasy = getAiDefensiveIq('emerald', '1v1');
+    const iqMid = getAiDefensiveIq('obsidian', 'tournament', 2);
+    const iqBoss = getAiDefensiveIq('shadow_king', 'shadow_king');
+    expect(iqMid.guardChance).toBeGreaterThan(iqEasy.guardChance);
+    expect(iqMid.parryRatio).toBeGreaterThan(iqEasy.parryRatio);
+    expect(iqMid.dodgeChance).toBeGreaterThan(iqEasy.dodgeChance);
+    expect(iqBoss.guardChance).toBeGreaterThan(iqMid.guardChance);
+    expect(iqBoss.parryRatio).toBeGreaterThan(iqMid.parryRatio);
   });
 });

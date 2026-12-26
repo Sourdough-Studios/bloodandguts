@@ -36,19 +36,6 @@ type ArmoryTab = 'armor' | 'weapons' | 'specials' | 'potions';
 const FOCUS_RING =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8be5a] focus-visible:ring-offset-1 focus-visible:ring-offset-[#120e0c]';
 
-const WEAPON_SIGNATURE_TECHNIQUES: Record<WeaponId, string> = {
-  sword: '3rd Hit: Crescent Finisher · Extended Parry Riposte',
-  dagger: 'Blazing Flurry · Dash-Strike Shadow Flank',
-  spear: 'Outer-Tip Sweetspot (+Flow) · Halberd Sweep',
-  axe: 'Hold-ATK Unstoppable Poise · 360° Whirlwind',
-  bow: 'Hold-ATK Piercing Power-Shot',
-  crossbow: '2-Bolt Burst → Heavy 3rd · Dash-Reload',
-  grenade: '1-Bounce Blinking Fuse · Hold: Airburst',
-  grenade_launcher: 'Direct Shell · Hold: Cluster Mortar',
-  trident: '2 Thrusts → 3rd-Hit Piercing Surge',
-  shurikens: '3-Star Fan → 5-Star Ricochet Fan',
-};
-
 function getPotionIcon(potionId: PotionId) {
   switch (potionId) {
     case 'flame_resistance_potion':
@@ -68,6 +55,7 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
   const profiles = useGameStore((s) => s.profiles);
   const muted = useGameStore((s) => s.muted);
   const closeArmory = useGameStore((s) => s.closeArmory);
+  const startSparringDojo = useGameStore((s) => s.startSparringDojo);
   const buyArmor = useGameStore((s) => s.buyArmor);
   const buyWeapon = useGameStore((s) => s.buyWeapon);
   const buyPotion = useGameStore((s) => s.buyPotion);
@@ -296,14 +284,28 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
             </div>
           </div>
 
-          <div className="order-3 flex w-full items-center gap-2 sm:order-2 sm:w-auto">
-            <div className="font-stat flex min-h-[44px] items-center gap-1.5 border border-[#d9a438]/55 bg-[#221910] px-3 text-sm font-extrabold text-[#e8be5a]">
-              <Coins className="h-4 w-4 text-[#e8be5a]" />
+          <div className="order-3 flex w-full items-center justify-between gap-2 sm:order-2 sm:w-auto sm:justify-end">
+            <div className="font-stat flex min-h-[44px] items-center gap-1.5 border border-[#d9a438]/55 bg-[#221910] px-2.5 text-sm font-extrabold text-[#e8be5a] sm:px-3">
+              <Coins className="h-4 w-4 shrink-0 text-[#e8be5a]" />
               <span>
                 {profile.infiniteHydrobucks ? '∞' : profile.hydrobucks.toLocaleString()}
               </span>
-              <span className="text-[11px] font-bold uppercase text-[#d9a438]/85">Hydrobucks</span>
+              <span className="text-[10px] font-bold uppercase text-[#d9a438]/85 sm:text-[11px]">
+                HB
+              </span>
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                playClick();
+                startSparringDojo();
+              }}
+              className={`font-stat flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 border border-[#58b8d6]/65 bg-[#10242e] px-2.5 text-[11px] font-extrabold uppercase tracking-wider text-[#a8e2f7] transition-colors hover:border-[#7be2fa] hover:bg-[#163442] sm:px-3 sm:text-xs ${FOCUS_RING}`}
+            >
+              <Swords className="h-3.5 w-3.5 shrink-0 text-[#7be2fa]" />
+              <span>Sparring Dojo</span>
+            </button>
           </div>
 
           <button
@@ -599,7 +601,7 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
 
                         <p className="mt-2 text-xs text-[#cfc3ae]">{weapon.description}</p>
 
-                        {/* Signature Technique Tactical Loop Callout */}
+                        {/* Signature Move Callout (from WEAPONS catalog) */}
                         <div className="font-stat mt-2 flex items-start gap-1.5 border-l-2 border-[#d9a438] bg-[#1c1510] px-2.5 py-1.5 text-[11px] leading-snug text-[#f4ead5]">
                           <Sparkles
                             className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#e8be5a]"
@@ -607,9 +609,9 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                           />
                           <span>
                             <strong className="font-extrabold uppercase tracking-wide text-[#e8be5a]">
-                              Technique:{' '}
+                              Signature:{' '}
                             </strong>
-                            {WEAPON_SIGNATURE_TECHNIQUES[weapon.id]}
+                            {weapon.signatureMove}
                           </span>
                         </div>
 
