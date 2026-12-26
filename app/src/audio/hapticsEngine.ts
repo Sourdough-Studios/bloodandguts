@@ -11,16 +11,22 @@
 export type HapticPatternName =
   | 'uiTap'
   | 'dash'
+  | 'dashStrike'
   | 'lightHit'
+  | 'mediumHit'
   | 'heavyHit'
   | 'guardBlock'
   | 'perfectParry'
+  | 'parryRiposte'
   | 'guardBreak'
   | 'weaponClash'
+  | 'clashGrind'
   | 'explosion'
   | 'specialEruption'
   | 'bossRage'
-  | 'ko';
+  | 'lastHitHeartbeat'
+  | 'ko'
+  | 'koGroundThud';
 
 export interface HapticsEngine {
   /** Enables or disables haptic feedback. */
@@ -33,26 +39,40 @@ export interface HapticsEngine {
   uiTap(): void;
   /** Quick brisk dash impulse. */
   dash(): void;
+  /** Razor-fast Iaijutsu Dash-Strike impulse. */
+  dashStrike(): void;
+  /** Synced 3-hit combo crescendo haptic (0=LIGHT, 1=MEDIUM, 2=HEAVY). */
+  comboStrike(comboStep: number): void;
   /** Crisp light sword/strike hit. */
   lightHit(): void;
-  /** Heavy axe/trident cleave punch. */
+  /** Medium 2nd-hit combo strike. */
+  mediumHit(): void;
+  /** Heavy axe/trident cleave or combo finisher punch. */
   heavyHit(): void;
   /** Tight steel guard block thud. */
   guardBlock(): void;
   /** Signature double-pulse Perfect Parry snap. */
   perfectParry(): void;
+  /** Radiant Parry Riposte counter-slash double-heavy burst. */
+  parryRiposte(): void;
   /** Heavy shattering Guard Break impact. */
   guardBreak(): void;
   /** Crisp staccato steel Weapon Clash buzz. */
   weaponClash(): void;
+  /** Staccato steel-on-steel Clash Standoff grind rattle. */
+  clashGrind(): void;
   /** Rolling explosion shockwave rumble. */
   explosion(): void;
   /** Escalating Special Ability eruption pulse. */
   specialEruption(): void;
   /** Ominous Shadow King Phase 2 Rage rumble. */
   bossRage(): void;
+  /** Subtle "LAST HIT!" comeback tension double-heartbeat. */
+  lastHitHeartbeat(): void;
   /** Massive dramatic KO finish thump. */
   ko(): void;
+  /** Weighted airborne KO ground-bounce thud. */
+  koGroundThud(): void;
 }
 
 interface CapacitorHapticsPlugin {
@@ -84,15 +104,25 @@ const PATTERNS: Record<HapticPatternName, PatternDef> = {
     cap: { kind: 'impact', style: 'LIGHT' },
     cooldownMs: 60,
   },
-  lightHit: {
-    web: 18,
+  dashStrike: {
+    web: [14, 12, 26],
     cap: { kind: 'impact', style: 'MEDIUM' },
+    cooldownMs: 65,
+  },
+  lightHit: {
+    web: 16,
+    cap: { kind: 'impact', style: 'LIGHT' },
     cooldownMs: 40,
   },
+  mediumHit: {
+    web: [22, 14, 14],
+    cap: { kind: 'impact', style: 'MEDIUM' },
+    cooldownMs: 45,
+  },
   heavyHit: {
-    web: [32, 20, 22],
+    web: [32, 20, 26],
     cap: { kind: 'impact', style: 'HEAVY' },
-    cooldownMs: 60,
+    cooldownMs: 55,
   },
   guardBlock: {
     web: [16, 14, 12],
@@ -104,6 +134,11 @@ const PATTERNS: Record<HapticPatternName, PatternDef> = {
     cap: { kind: 'notification', type: 'SUCCESS' },
     cooldownMs: 80,
   },
+  parryRiposte: {
+    web: [24, 18, 48],
+    cap: { kind: 'impact', style: 'HEAVY' },
+    cooldownMs: 80,
+  },
   guardBreak: {
     web: [45, 24, 38, 18, 22],
     cap: { kind: 'notification', type: 'ERROR' },
@@ -113,6 +148,11 @@ const PATTERNS: Record<HapticPatternName, PatternDef> = {
     web: [14, 16, 20, 14, 14],
     cap: { kind: 'impact', style: 'HEAVY' },
     cooldownMs: 70,
+  },
+  clashGrind: {
+    web: [12, 18, 12, 18, 16, 18, 22],
+    cap: { kind: 'impact', style: 'MEDIUM' },
+    cooldownMs: 140,
   },
   explosion: {
     web: [50, 22, 36, 20, 24],
@@ -129,10 +169,20 @@ const PATTERNS: Record<HapticPatternName, PatternDef> = {
     cap: { kind: 'notification', type: 'WARNING' },
     cooldownMs: 250,
   },
+  lastHitHeartbeat: {
+    web: [16, 140, 22],
+    cap: { kind: 'impact', style: 'LIGHT' },
+    cooldownMs: 750,
+  },
   ko: {
     web: [70, 35, 90],
     cap: { kind: 'vibrate', duration: 220 },
     cooldownMs: 250,
+  },
+  koGroundThud: {
+    web: [38, 60, 18],
+    cap: { kind: 'impact', style: 'HEAVY' },
+    cooldownMs: 180,
   },
 };
 
@@ -216,16 +266,27 @@ export function createHapticsEngine(): HapticsEngine {
     trigger,
     uiTap: () => trigger('uiTap'),
     dash: () => trigger('dash'),
+    dashStrike: () => trigger('dashStrike'),
+    comboStrike: (comboStep: number) => {
+      if (comboStep >= 2) trigger('heavyHit');
+      else if (comboStep === 1) trigger('mediumHit');
+      else trigger('lightHit');
+    },
     lightHit: () => trigger('lightHit'),
+    mediumHit: () => trigger('mediumHit'),
     heavyHit: () => trigger('heavyHit'),
     guardBlock: () => trigger('guardBlock'),
     perfectParry: () => trigger('perfectParry'),
+    parryRiposte: () => trigger('parryRiposte'),
     guardBreak: () => trigger('guardBreak'),
     weaponClash: () => trigger('weaponClash'),
+    clashGrind: () => trigger('clashGrind'),
     explosion: () => trigger('explosion'),
     specialEruption: () => trigger('specialEruption'),
     bossRage: () => trigger('bossRage'),
+    lastHitHeartbeat: () => trigger('lastHitHeartbeat'),
     ko: () => trigger('ko'),
+    koGroundThud: () => trigger('koGroundThud'),
   };
 }
 

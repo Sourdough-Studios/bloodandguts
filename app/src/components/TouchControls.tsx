@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Droplets, Flame, Shield, Swords, Wind, Zap } from 'lucide-react';
+import { Droplets, Flame, Shield, Swords, Wind } from 'lucide-react';
 import { POTION_LIST } from '../game/catalog';
 import type { PotionId } from '../game/types';
 import { useGameStore } from '../store/gameStore';
@@ -60,6 +60,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   const [isCoarsePointer, setIsCoarsePointer] = useState(false);
   const [isShortViewport, setIsShortViewport] = useState(false);
   const [guardActiveUi, setGuardActiveUi] = useState(false);
+  const [atkHeldUi, setAtkHeldUi] = useState(false);
 
   const stickBaseRef = useRef<HTMLDivElement | null>(null);
   const stickKnobRef = useRef<HTMLDivElement | null>(null);
@@ -112,6 +113,9 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   const alert = matchHud.incomingAlert;
   const specialReady = Boolean(player && player.specialCooldown <= 0.05 && player.alive);
   const dashReady = Boolean(player && player.dashCooldown <= 0.05 && player.alive);
+  const hasUrgentUnarmed = Boolean(
+    alert && player?.alive && player.activeCounterPotion !== alert.requiredPotion,
+  );
 
   const updateStickFromPoint = (clientX: number, clientY: number) => {
     const base = stickBaseRef.current;
@@ -205,7 +209,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
         />
       </div>
 
-      {/* Right-Side Separate Counter Potion Strip + Ergonomic Samurai Interplay Cluster */}
+      {/* Right-Side 7-Button Streamlined Cluster (3 Potions + BLK + SPEC + DASH + Hold-Heavy ATK) */}
       <div
         ref={actionsClusterRef}
         style={{
@@ -216,7 +220,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
         }}
         className="pointer-events-auto flex flex-col items-end select-none touch-none"
       >
-        {/* Separate Counter Potion Strip */}
+        {/* Contextual Counter-Potion Strip (spotlights matching potion & dims non-matching during enemy special) */}
         <div
           className={`${isShortViewport ? 'mb-1.5' : 'mb-3'} flex items-center gap-1.5`}
           role="group"
@@ -227,6 +231,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             const hasStock = Boolean(player && (player.infinitePotions || count > 0));
             const isActiveShield = player?.activeCounterPotion === pot.id;
             const isUrgent = alert?.requiredPotion === pot.id && !isActiveShield;
+            const isDimmedBySpotlight = hasUrgentUnarmed && !isUrgent;
             const shortLabel =
               pot.id === 'flame_resistance_potion'
                 ? 'Flame'
@@ -244,11 +249,13 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                   inputRef.current.potionQueued = pot.id;
                 }}
                 aria-label={`Drink ${pot.name}`}
-                className={`flex min-h-[44px] min-w-[56px] flex-col items-center justify-center rounded-xl border px-1.5 py-1 text-[10px] font-black leading-tight ${
+                className={`flex min-h-[44px] min-w-[56px] flex-col items-center justify-center rounded-xl border px-1.5 py-1 text-[10px] font-black leading-tight transition-opacity ${
+                  isDimmedBySpotlight ? 'opacity-35' : 'opacity-100'
+                } ${
                   isActiveShield
                     ? 'border-2 border-sky-300 bg-[#0e2433] text-sky-200'
                     : isUrgent
-                      ? 'animate-pulse border-2 border-amber-300 bg-[#3d1c0a] text-white'
+                      ? 'scale-105 animate-pulse border-2 border-amber-300 bg-[#3d1c0a] text-white shadow-lg'
                       : hasStock
                         ? 'border-white/25 bg-[#181216]/92 text-white'
                         : 'border-white/5 bg-[#120e10]/70 text-[#6e6661]'
@@ -266,8 +273,8 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
           })}
         </div>
 
-        {/* Upper Samurai Interplay Row: BLK (Hold Guard/Parry) · HVY (Guard-Break) · SPEC */}
-        <div className={`${isShortViewport ? 'mb-1.5' : 'mb-2'} flex items-center gap-2`}>
+        {/* Upper Row: BLK (Hold Guard/Parry) + SPEC (HVY removed — now Hold ATK!) */}
+        <div className={`${isShortViewport ? 'mb-1.5' : 'mb-2'} flex items-center gap-2.5`}>
           <button
             type="button"
             onPointerDown={(e) => {
@@ -286,7 +293,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             aria-label="Guard and Perfect Parry"
             aria-pressed={guardActiveUi}
             className={`flex flex-col items-center justify-center rounded-full border text-[10px] font-black uppercase active:scale-95 ${
-              isShortViewport ? 'h-[46px] w-[46px]' : 'h-[52px] w-[52px]'
+              isShortViewport ? 'h-[48px] w-[48px]' : 'h-[54px] w-[54px]'
             } ${
               guardActiveUi
                 ? 'border-2 border-cyan-300 bg-[#0f2c3d] text-cyan-100 shadow-lg'
@@ -299,21 +306,6 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
 
           <button
             type="button"
-            onPointerDown={(e) => {
-              e.preventDefault();
-              inputRef.current.heavyQueued = true;
-            }}
-            aria-label="Heavy Guard-Break Strike"
-            className={`flex flex-col items-center justify-center rounded-full border border-orange-400/70 bg-gradient-to-b from-orange-700 to-orange-950 text-[10px] font-black uppercase text-orange-100 active:scale-95 ${
-              isShortViewport ? 'h-[46px] w-[46px]' : 'h-[52px] w-[52px]'
-            }`}
-          >
-            <Zap className="h-4 w-4 text-amber-300" />
-            <span>Hvy</span>
-          </button>
-
-          <button
-            type="button"
             disabled={!specialReady}
             onPointerDown={(e) => {
               e.preventDefault();
@@ -322,7 +314,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             }}
             aria-label="Special Ability"
             className={`flex flex-col items-center justify-center rounded-full border text-[10px] font-black uppercase active:scale-95 ${
-              isShortViewport ? 'h-[48px] w-[48px]' : 'h-[54px] w-[54px]'
+              isShortViewport ? 'h-[50px] w-[50px]' : 'h-[56px] w-[56px]'
             } ${
               specialReady
                 ? 'border-amber-300 bg-gradient-to-b from-amber-600 to-amber-900 text-white shadow-lg'
@@ -334,7 +326,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
           </button>
         </div>
 
-        {/* Lower Primary Row: DASH + ATK */}
+        {/* Lower Primary Row: DASH + ATK (Tap = Quick/Combo, Hold = Heavy Guard-Break!) */}
         <div className="flex items-end gap-2.5">
           <button
             type="button"
@@ -346,7 +338,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             }}
             aria-label="Dash"
             className={`mb-1 flex flex-col items-center justify-center rounded-full border text-[10px] font-black uppercase active:scale-95 ${
-              isShortViewport ? 'h-[48px] w-[48px]' : 'h-[52px] w-[52px]'
+              isShortViewport ? 'h-[48px] w-[48px]' : 'h-[54px] w-[54px]'
             } ${
               dashReady
                 ? 'border-sky-400/60 bg-[#162029]/92 text-[#f5efe6]'
@@ -363,20 +355,30 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               e.preventDefault();
               inputRef.current.attackHeld = true;
               inputRef.current.attackQueued = true;
+              setAtkHeldUi(true);
             }}
             onPointerUp={() => {
               inputRef.current.attackHeld = false;
+              setAtkHeldUi(false);
             }}
             onPointerCancel={() => {
               inputRef.current.attackHeld = false;
+              setAtkHeldUi(false);
             }}
-            aria-label="Quick Strike Attack"
-            className={`crimson-cta flex flex-col items-center justify-center rounded-full text-xs font-black uppercase text-white active:scale-95 ${
-              isShortViewport ? 'h-[60px] w-[60px]' : 'h-[68px] w-[68px]'
+            aria-label="Attack (Tap Quick Strike, Hold Heavy Guard-Break)"
+            className={`crimson-cta relative flex flex-col items-center justify-center rounded-full text-white active:scale-95 ${
+              isShortViewport ? 'h-[66px] w-[66px]' : 'h-[74px] w-[74px]'
+            } ${
+              atkHeldUi
+                ? 'ring-3 ring-amber-300 ring-offset-1 ring-offset-[#0c090a]'
+                : 'ring-1 ring-amber-300/45'
             }`}
           >
             <Swords className={isShortViewport ? 'h-5 w-5' : 'h-6 w-6'} />
-            <span>Atk</span>
+            <span className="text-[11px] font-black uppercase leading-none">Atk</span>
+            <span className="mt-0.5 text-[7px] font-black uppercase tracking-wider text-amber-200/90">
+              Hold=Hvy
+            </span>
           </button>
         </div>
       </div>

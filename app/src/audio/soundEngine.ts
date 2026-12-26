@@ -18,14 +18,20 @@ export interface SoundEngine {
   playBattleStart(): void;
   /** Crisp 3-2-1-GO! countdown cue (3/2/1 = rising taiko+hyoshigi tick, 0 = climactic GO!). */
   playCountdownTick(step: number): void;
-  /** Distinct layered attack SFX with organic pitch jitter for all 10 weapons. */
-  playWeaponAttack(weaponId: string): void;
+  /** Distinct layered attack SFX with organic pitch jitter + optional 3-hit combo crescendo & Flow koto shimmer. */
+  playWeaponAttack(weaponId: string, comboStep?: number, flowCount?: number): void;
   /** Crisp wind-burst + cloth snap for samurai dash. */
   playDash(): void;
+  /** Razor-fast Iaijutsu Dash-Strike flash-draw slash. */
+  playDashStrike(): void;
   /** Cast-steel weapon clash ring + spark crackle when two swings collide. */
   playWeaponClash(): void;
+  /** Tense 0.32s steel-on-steel Clash Standoff grind rattle. */
+  playClashGrind(): void;
   /** Resonant Perfect Parry chime + deep sub-hit + time-freeze shimmer. */
   playPerfectParry(): void;
+  /** Radiant Parry Riposte counter-slash chord + cinematic sub-slam. */
+  playParryRiposte(): void;
   /** Rising dark resonant blade charge hum for Heavy Guard-Break windup. */
   playHeavyCharge(): void;
   /** Tight damped steel-on-steel clang when Guard blocks a strike. */
@@ -36,8 +42,10 @@ export interface SoundEngine {
   playFlowUp(comboCount?: number): void;
   /** Ominous volcanic taiko slam + demonic horn swell for Shadow King Phase 2 Rage. */
   playBossRage(): void;
-  /** Crisp armor impact + sub thud (heavier crunch/sub when heavy = true). */
-  playHit(heavy?: boolean): void;
+  /** Subtle taiko double-heartbeat pulse + tension shimmer for "LAST HIT!" comeback climax. */
+  playLastHitHeartbeat(): void;
+  /** Crisp armor impact + sub thud (heavier crunch/sub when heavy = true, plus optional combo/flow layering). */
+  playHit(heavy?: boolean, comboStep?: number, flowCount?: number): void;
   /** Deep filtered noise + sub-bass boom for Grenade / Grenade Launcher. */
   playExplosion(): void;
   /** Distinct special ability SFX: lava_rise, gold_shot, air_burn. */
@@ -50,6 +58,8 @@ export interface SoundEngine {
   playPotionCounter(): void;
   /** Dramatic 0.8s KO hit-stop/slow-mo sub dive + cast-bronze dojo gong for "<NAME> KO!". */
   playKO(): void;
+  /** Weighted airborne KO ground-bounce thud on turf impact. */
+  playKoGroundThud(): void;
   /** Heroic pentatonic samurai victory fanfare (respects 0.8s KO impact beat). */
   playVictory(): void;
   /** Somber descending defeat cadence with inharmonic bronze gong tail (respects 0.8s KO beat). */
@@ -109,14 +119,25 @@ const THROTTLE_WINDOWS_SEC: Record<string, number> = {
   hit: 0.032,
   explosion: 0.04,
   dash: 0.035,
+  dash_strike: 0.05,
   guard_block: 0.035,
   weapon_clash: 0.045,
+  clash_grind: 0.14,
   heavy_charge: 0.08,
   flow_up: 0.06,
+  last_hit: 0.75,
+  ko_thud: 0.16,
   ui_click: 0.065,
   denied: 0.08,
   unmute: 0.12,
 };
+
+/** Semitone multiplier for 3-hit combo crescendo: Step 0 = +0st, Step 1 = +2st, Step 2 = +5st. */
+function comboPitchMultiplier(comboStep: number): number {
+  if (comboStep >= 2) return 1.3348; // +5 semitones (perfect fourth)
+  if (comboStep === 1) return 1.1225; // +2 semitones (major second)
+  return 1.0;
+}
 
 function getAudioContextCtor(): AudioContextCtor | null {
   try {
@@ -647,8 +668,41 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     });
   };
 
-  const playSwordWhoosh = (audioCtx: AudioContext, bus: AudioNode, now: number): void => {
-    const j = pitchJitter(0.06);
+  const playKotoShimmer = (
+    audioCtx: AudioContext,
+    bus: AudioNode,
+    time: number,
+    flowCount: number
+  ): void => {
+    if (flowCount < 3) return;
+    // Escalating pentatonic koto shimmer at Flow x3, x5, x8+
+    const notes =
+      flowCount >= 8
+        ? [880, 1174.66, 1760]
+        : flowCount >= 5
+          ? [783.99, 1174.66]
+          : [587.33, 880];
+    notes.forEach((freq, idx) => {
+      playTone(audioCtx, bus, {
+        type: 'triangle',
+        startFreq: freq,
+        endFreq: freq * 1.006,
+        startTime: time + idx * 0.022,
+        duration: 0.2 - idx * 0.02,
+        peakGain: 0.075 / (1 + idx * 0.25),
+        attack: 0.003,
+        detune: detuneJitter(8),
+      });
+    });
+  };
+
+  const playSwordWhoosh = (
+    audioCtx: AudioContext,
+    bus: AudioNode,
+    now: number,
+    pitchMul = 1
+  ): void => {
+    const j = pitchJitter(0.06) * pitchMul;
     // Crisp steel/tsuba draw transient
     playNoise(audioCtx, bus, {
       buffer: whiteNoise,
@@ -705,12 +759,13 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     });
   };
 
-  const playWeaponAttack = (weaponId: string): void => {
+  const playWeaponAttack = (weaponId: string, comboStep = 0, flowCount = 0): void => {
     withAudio((audioCtx, bus, now) => {
-      const j = pitchJitter(0.06);
+      const cMul = comboPitchMultiplier(comboStep);
+      const j = pitchJitter(0.06) * cMul;
       switch (weaponId) {
         case 'sword':
-          playSwordWhoosh(audioCtx, bus, now);
+          playSwordWhoosh(audioCtx, bus, now, cMul);
           break;
 
         case 'dagger':
@@ -1078,8 +1133,27 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
         }
 
         default:
-          playSwordWhoosh(audioCtx, bus, now);
+          playSwordWhoosh(audioCtx, bus, now, cMul);
           break;
+      }
+
+      // 3rd-hit Combo Finisher: punchy taiko sub-thump + bright steel harmonic accent
+      if (comboStep >= 2) {
+        playTaikoHit(audioCtx, bus, now, 0.72);
+        playTone(audioCtx, bus, {
+          type: 'triangle',
+          startFreq: 1975.53 * pitchJitter(0.03),
+          endFreq: 1480,
+          startTime: now + 0.008,
+          duration: 0.14,
+          peakGain: 0.08,
+          attack: 0.003,
+        });
+      }
+
+      // Flow x3 / x5 / x8+ koto harmonic shimmer overlay
+      if (flowCount >= 3) {
+        playKotoShimmer(audioCtx, bus, now + 0.01, flowCount);
       }
     }, 'weapon_attack');
   };
@@ -1123,6 +1197,55 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     }, 'dash');
   };
 
+  const playDashStrike = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      const j = pitchJitter(0.04);
+      // Iaijutsu scabbard flash-draw zip
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now,
+        duration: 0.11,
+        peakGain: 0.28,
+        attack: 0.004,
+        filterType: 'highpass',
+        startFreq: 2800 * j,
+        endFreq: 5600 * j,
+      });
+      // Rising steel-draw gleam
+      playTone(audioCtx, bus, {
+        type: 'triangle',
+        startFreq: 1850 * j,
+        endFreq: 3150 * j,
+        startTime: now,
+        duration: 0.12,
+        peakGain: 0.12,
+        attack: 0.003,
+      });
+      // Piercing wind-cut lunge body
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now + 0.015,
+        duration: 0.19,
+        peakGain: 0.28,
+        attack: 0.01,
+        filterType: 'bandpass',
+        startFreq: 620 * j,
+        endFreq: 2600 * j,
+        q: 1.8,
+      });
+      // Snappy sub-lunge push
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 165 * j,
+        endFreq: 50 * j,
+        startTime: now,
+        duration: 0.14,
+        peakGain: 0.3,
+        attack: 0.003,
+      });
+    }, 'dash_strike');
+  };
+
   const playWeaponClash = (): void => {
     withAudio((audioCtx, bus, now) => {
       const j = pitchJitter(0.05);
@@ -1162,6 +1285,37 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
         attack: 0.003,
       });
     }, 'weapon_clash');
+  };
+
+  const playClashGrind = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      const j = pitchJitter(0.04);
+      // Tense 0.32s steel-on-steel spark grind
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now,
+        duration: 0.32,
+        peakGain: 0.24,
+        attack: 0.012,
+        filterType: 'bandpass',
+        startFreq: 2400 * j,
+        endFreq: 4400 * j,
+        q: 3.2,
+      });
+      // Detuned metallic scrape harmonics
+      [1620, 1695, 2940].forEach((freq, idx) => {
+        playTone(audioCtx, bus, {
+          type: idx === 2 ? 'sine' : 'triangle',
+          startFreq: freq * j,
+          endFreq: freq * 1.08 * j,
+          startTime: now,
+          duration: 0.3,
+          peakGain: 0.09 / (1 + idx * 0.3),
+          attack: 0.015,
+          detune: detuneJitter(16),
+        });
+      });
+    }, 'clash_grind');
   };
 
   const playPerfectParry = (): void => {
@@ -1211,6 +1365,45 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
         startFreq: 2400,
         endFreq: 5200,
         q: 1.8,
+      });
+    });
+  };
+
+  const playParryRiposte = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      // Massive cinematic counter-slash sub-slam
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 148,
+        endFreq: 30,
+        startTime: now,
+        duration: 0.36,
+        peakGain: 0.54,
+        attack: 0.003,
+      });
+      // Razor anime counter-cleave sweep
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now,
+        duration: 0.22,
+        peakGain: 0.34,
+        attack: 0.006,
+        filterType: 'bandpass',
+        startFreq: 950,
+        endFreq: 4200,
+        q: 1.6,
+      });
+      // Radiant golden harmonic flash chord (D6 - A6 - D7)
+      [1174.66, 1760.0, 2349.32].forEach((freq, idx) => {
+        playTone(audioCtx, bus, {
+          type: idx === 0 ? 'triangle' : 'sine',
+          startFreq: freq,
+          endFreq: freq * 1.012,
+          startTime: now + idx * 0.014,
+          duration: 0.52 - idx * 0.06,
+          peakGain: 0.16 / (1 + idx * 0.3),
+          attack: 0.003,
+        });
       });
     });
   };
@@ -1407,30 +1600,59 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     });
   };
 
-  const playHit = (heavy = false): void => {
+  const playLastHitHeartbeat = (): void => {
     withAudio((audioCtx, bus, now) => {
+      // Subtle atmospheric taiko double-heartbeat (lub-dub) + faint tension shimmer
+      [0, 0.19].forEach((offset, idx) => {
+        const t = now + offset;
+        playTone(audioCtx, bus, {
+          type: 'sine',
+          startFreq: idx === 0 ? 78 : 68,
+          endFreq: 36,
+          startTime: t,
+          duration: idx === 0 ? 0.16 : 0.22,
+          peakGain: idx === 0 ? 0.26 : 0.32,
+          attack: 0.008,
+        });
+      });
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 1480,
+        endFreq: 1465,
+        startTime: now + 0.02,
+        duration: 0.38,
+        peakGain: 0.035,
+        attack: 0.04,
+      });
+    }, 'last_hit');
+  };
+
+  const playHit = (heavy = false, comboStep = 0, flowCount = 0): void => {
+    withAudio((audioCtx, bus, now) => {
+      const cMul = comboPitchMultiplier(comboStep);
       const j = pitchJitter(0.06);
+      const isHeavy = heavy || comboStep >= 2;
       // Sub impact thud
       playTone(audioCtx, bus, {
         type: 'sine',
-        startFreq: (heavy ? 135 : 155) * j,
-        endFreq: (heavy ? 34 : 48) * j,
+        startFreq: (isHeavy ? 135 : 155) * j,
+        endFreq: (isHeavy ? 34 : 48) * j,
         startTime: now,
-        duration: heavy ? 0.24 : 0.13,
-        peakGain: heavy ? 0.48 : 0.34,
+        duration: isHeavy ? 0.24 : 0.13,
+        peakGain: isHeavy ? 0.48 : 0.34,
         attack: 0.003,
       });
 
-      // Crisp armor clang partials
-      const partials = heavy ? [640, 1080, 1620] : [940, 1480];
+      // Crisp armor clang partials lifted by combo crescendo
+      const partials = isHeavy ? [640, 1080, 1620] : [940, 1480];
       partials.forEach((freq, idx) => {
         playTone(audioCtx, bus, {
           type: 'triangle',
-          startFreq: freq * j,
-          endFreq: freq * 0.86 * j,
+          startFreq: freq * j * cMul,
+          endFreq: freq * 0.86 * j * cMul,
           startTime: now,
-          duration: heavy ? 0.19 : 0.1,
-          peakGain: (heavy ? 0.16 : 0.12) / (1 + idx * 0.4),
+          duration: isHeavy ? 0.19 : 0.1,
+          peakGain: (isHeavy ? 0.16 : 0.12) / (1 + idx * 0.4),
           attack: 0.002,
           detune: detuneJitter(15),
         });
@@ -1440,14 +1662,22 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
       playNoise(audioCtx, bus, {
         buffer: whiteNoise,
         startTime: now,
-        duration: heavy ? 0.16 : 0.08,
-        peakGain: heavy ? 0.32 : 0.2,
+        duration: isHeavy ? 0.16 : 0.08,
+        peakGain: isHeavy ? 0.32 : 0.2,
         attack: 0.002,
         filterType: 'bandpass',
-        startFreq: (heavy ? 1200 : 1800) * j,
+        startFreq: (isHeavy ? 1200 : 1800) * j,
         endFreq: 380 * j,
         q: 1.2,
       });
+
+      // Combo Finisher taiko accent & Flow koto shimmer
+      if (comboStep >= 2) {
+        playTaikoHit(audioCtx, bus, now, 0.78);
+      }
+      if (flowCount >= 3) {
+        playKotoShimmer(audioCtx, bus, now + 0.015, flowCount);
+      }
     }, 'hit');
   };
 
@@ -1820,6 +2050,51 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     });
   };
 
+  const playKoGroundThud = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      const j = pitchJitter(0.05);
+      // Heavy weighted armor-on-turf impact
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 92 * j,
+        endFreq: 28 * j,
+        startTime: now,
+        duration: 0.26,
+        peakGain: 0.44,
+        attack: 0.004,
+      });
+      playNoise(audioCtx, bus, {
+        buffer: rumbleNoise ?? whiteNoise,
+        startTime: now,
+        duration: 0.22,
+        peakGain: 0.3,
+        attack: 0.005,
+        filterType: 'lowpass',
+        startFreq: 480 * j,
+        endFreq: 110,
+      });
+      // Armor plate rattle + secondary settle bounce
+      playTone(audioCtx, bus, {
+        type: 'triangle',
+        startFreq: 520 * j,
+        endFreq: 310 * j,
+        startTime: now + 0.01,
+        duration: 0.09,
+        peakGain: 0.11,
+        attack: 0.003,
+      });
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 72 * j,
+        endFreq: 32 * j,
+        startTime: now + 0.16,
+        duration: 0.15,
+        peakGain: 0.22,
+        attack: 0.005,
+      });
+    }, 'ko_thud');
+  };
+
   const playVictory = (): void => {
     withAudio((audioCtx, bus, now) => {
       // Respect the 0.8s KO hit-stop/slow-mo impact beat before launching the Victory fanfare
@@ -2051,13 +2326,17 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     playCountdownTick,
     playWeaponAttack,
     playDash,
+    playDashStrike,
     playWeaponClash,
+    playClashGrind,
     playPerfectParry,
+    playParryRiposte,
     playHeavyCharge,
     playGuardBlock,
     playGuardBreak,
     playFlowUp,
     playBossRage,
+    playLastHitHeartbeat,
     playHit,
     playExplosion,
     playSpecialCast,
@@ -2065,6 +2344,7 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     playPotionDrink,
     playPotionCounter,
     playKO,
+    playKoGroundThud,
     playVictory,
     playDefeat,
     playUiClick,

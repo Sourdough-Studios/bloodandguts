@@ -56,6 +56,7 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
   const tournament = useGameStore((s) => s.tournament);
   const lastPrize = useGameStore((s) => s.lastPrize);
   const muted = useGameStore((s) => s.muted);
+  const reducedMotion = useGameStore((s) => s.reducedMotion);
 
   const nextTournamentRound = useGameStore((s) => s.nextTournamentRound);
   const rematch = useGameStore((s) => s.rematch);
@@ -63,6 +64,8 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
   const returnToTitle = useGameStore((s) => s.returnToTitle);
 
   const [endModalReady, setEndModalReady] = useState(false);
+  const [vignetteTone, setVignetteTone] = useState<'gold' | 'crimson' | null>(null);
+  const lastFlashBannerIdRef = React.useRef<number>(0);
 
   const isMatchEnded = matchHud?.phase === 'ended' && matchHud.outcome !== null;
 
@@ -84,6 +87,31 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
     }, 200);
     return () => window.clearInterval(timer);
   }, [banners.length, pruneBanners]);
+
+  // Zero-FBO opacity-only CSS radial vignette rim-flash on Perfect Parry (gold) & KO / Guard Break / Boss Rage (crimson)
+  useEffect(() => {
+    if (reducedMotion || banners.length === 0) return;
+    const latest = banners[banners.length - 1];
+    if (!latest || latest.id === lastFlashBannerIdRef.current) return;
+    lastFlashBannerIdRef.current = latest.id;
+
+    const upper = latest.text.toUpperCase();
+    let tone: 'gold' | 'crimson' | null = null;
+    if (upper.includes('PARRY') || latest.kind === 'counter' || upper.includes('RIPOSTE')) {
+      tone = 'gold';
+    } else if (
+      latest.kind === 'ko' ||
+      upper.includes('GUARD BREAK') ||
+      upper.includes('ENRAGED')
+    ) {
+      tone = 'crimson';
+    }
+    if (!tone) return;
+
+    setVignetteTone(tone);
+    const clearTimer = window.setTimeout(() => setVignetteTone(null), 260);
+    return () => window.clearTimeout(clearTimer);
+  }, [banners, reducedMotion]);
 
   const playClick = () => {
     if (!muted) soundEngine.playUiClick();
@@ -147,10 +175,25 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
 
   return (
     <>
-      {/* Dramatic Full-Width Callout Banners ("BLOOD AND GUTS, GO!", "3-2-1", "<WEAPON> KO!", "LAVA RISE BLOCKED!") */}
+      {/* Zero-FBO Opacity-Only Radial Vignette Rim-Flash (Gold on Parry/Counter, Crimson on KO/Guard Break) */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-15 transition-opacity duration-200"
+        style={{
+          opacity: vignetteTone ? 1 : 0,
+          background:
+            vignetteTone === 'gold'
+              ? 'radial-gradient(circle at center, rgba(0,0,0,0) 56%, rgba(250,204,21,0.44) 100%)'
+              : vignetteTone === 'crimson'
+                ? 'radial-gradient(circle at center, rgba(0,0,0,0) 54%, rgba(220,38,38,0.48) 100%)'
+                : 'none',
+        }}
+      />
+
+      {/* Single Deduplicated Top-Center Callout Channel ("BLOOD AND GUTS, GO!", "3-2-1", "PERFECT PARRY!", "<WEAPON> KO!") */}
       {(activeBanner || introCountdownNum !== null) && !showEndModal && (
         <div
-          className="pointer-events-none fixed inset-x-0 top-1/4 z-30 flex flex-col items-center px-4 text-center"
+          className="pointer-events-none fixed inset-x-0 top-[18%] z-30 flex flex-col items-center px-4 text-center"
           role="status"
           aria-live="assertive"
         >

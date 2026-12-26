@@ -359,14 +359,15 @@ describe('Combat Engine Simulation', () => {
     enemy.specialCooldown = 99;
     enemy.attackCooldown = 99;
 
-    // 1. Post-hit 0.65s invulnerability prevents instant mash-melting
+    // 1. Dynamic invuln: Combo 1 sets 0.22s invuln (allows rhythmic 1-2-3 combos without whiffing, while preventing same-frame double hits)
     player.x = 0;
     player.z = 0;
     enemy.x = 0;
     enemy.z = -1.8;
     stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(11));
     expect(enemy.hitsRemaining).toBe(4);
-    expect(enemy.invulnTimer).toBeGreaterThan(0.5);
+    expect(enemy.invulnTimer).toBeGreaterThan(0.18);
+    expect(enemy.invulnTimer).toBeLessThanOrEqual(0.25);
 
     // Immediate second swing while enemy has invulnTimer > 0 deals 0 extra hits
     match.hitstopTimer = 0;
@@ -444,6 +445,7 @@ describe('Combat Engine Simulation', () => {
     // 5. Simultaneous Weapon Clash bounces both fighters back with 0 HP lost
     match.hitstopTimer = 0;
     player.invulnTimer = 0;
+    player.riposteTimer = 0;
     player.guardActive = false;
     player.action = 'idle';
     player.actionTimer = 0;
@@ -503,6 +505,87 @@ describe('Combat Engine Simulation', () => {
     expect(
       calculateStyleRank({ parries: 3, guardBreaks: 2, clashes: 1, potionCounters: 1, maxFlow: 5 }, true),
     ).toEqual({ styleRank: 'S', styleBonusHb: 0 });
+  });
+
+  it('supports 3-hit rhythmic auto-combo (0.22s combo vs 0.65s finisher invuln), Dash-Strike Iaijutsu lunge, and Parry Riposte', () => {
+    const profiles = createDefaultProfiles();
+    const match = createMatch({ mode: '1v1', profile: profiles.normal, rng: makeSeededRng(21) });
+    match.phase = 'fighting';
+    match.introTimer = 0;
+
+    const player = match.fighters.find((f) => f.isPlayer)!;
+    const enemy = match.fighters.find((f) => !f.isPlayer)!;
+    enemy.maxHits = 10;
+    enemy.hitsRemaining = 10;
+    enemy.attackCooldown = 99;
+    enemy.specialCooldown = 99;
+
+    // 1. 3-Hit Auto-Combo: comboStep 0 -> 1 -> 2, with 0.22s invuln on hits 1-2 and 0.65s on Finisher 3!
+    player.x = 0;
+    player.z = 0;
+    enemy.x = 0;
+    enemy.z = -1.8;
+    const hit1 = stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(21));
+    expect(hit1.some((e) => e.type === 'attack' && e.attackKind === 'combo_1' && e.comboStep === 0)).toBe(true);
+    expect(enemy.invulnTimer).toBeLessThanOrEqual(0.25);
+
+    match.hitstopTimer = 0;
+    enemy.invulnTimer = 0;
+    player.attackCooldown = 0;
+    enemy.x = 0;
+    enemy.z = -1.8;
+    const hit2 = stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(21));
+    expect(hit2.some((e) => e.type === 'attack' && e.attackKind === 'combo_2' && e.comboStep === 1)).toBe(true);
+    expect(enemy.invulnTimer).toBeLessThanOrEqual(0.25);
+
+    match.hitstopTimer = 0;
+    enemy.invulnTimer = 0;
+    player.attackCooldown = 0;
+    enemy.x = 0;
+    enemy.z = -1.8;
+    const hit3 = stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(21));
+    expect(hit3.some((e) => e.type === 'attack' && e.attackKind === 'combo_3' && e.comboStep === 2)).toBe(true);
+    expect(enemy.invulnTimer).toBeGreaterThan(0.5); // Full 0.65s Finisher invuln!
+
+    // 2. Dash-Strike Iaijutsu Lunge (+2.4u forward burst)
+    match.hitstopTimer = 0;
+    enemy.invulnTimer = 0;
+    player.x = 0;
+    player.z = 4;
+    player.dashCooldown = 0;
+    player.attackCooldown = 0;
+    enemy.x = 0;
+    enemy.z = -1.5;
+    stepMatch(match, { ...IDLE_INPUT, moveZ: -1, dash: true }, 0.016, makeSeededRng(21));
+    expect(player.action).toBe('dash');
+    const dashStrikeEvents = stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(21));
+    expect(dashStrikeEvents.some((e) => e.type === 'dash_strike')).toBe(true);
+    expect(player.action).toBe('dash_strike');
+
+    // 3. Parry Riposte (auto-closes onto staggered attacker + +50% Special refund)
+    match.hitstopTimer = 0;
+    enemy.invulnTimer = 0;
+    player.x = 0;
+    player.z = 0;
+    player.wasGuarding = false;
+    player.guardStamina = 3;
+    player.specialCooldown = 9.0;
+    enemy.x = 0;
+    enemy.z = -1.8;
+    enemy.action = 'idle';
+    enemy.attackCooldown = 0;
+    enemy.weaponId = 'sword';
+    const parryEvs = stepMatch(match, { ...IDLE_INPUT, guard: true }, 0.016, () => 0.99);
+    expect(parryEvs.some((e) => e.type === 'perfect_parry')).toBe(true);
+    expect(player.action).toBe('parry_flash');
+    expect(player.riposteTimer).toBeGreaterThan(0.4);
+
+    match.hitstopTimer = 0;
+    const cdBeforeRiposte = player.specialCooldown;
+    const riposteEvs = stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, () => 0.99);
+    expect(riposteEvs.some((e) => e.type === 'parry_riposte')).toBe(true);
+    expect(player.action).toBe('parry_riposte');
+    expect(player.specialCooldown).toBeLessThan(cdBeforeRiposte - 3.0);
   });
 });
 

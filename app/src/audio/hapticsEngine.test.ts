@@ -35,16 +35,25 @@ describe('hapticsEngine', () => {
     expect(() => {
       engine.uiTap();
       engine.dash();
+      engine.dashStrike();
+      engine.comboStrike(0);
+      engine.comboStrike(1);
+      engine.comboStrike(2);
       engine.lightHit();
+      engine.mediumHit();
       engine.heavyHit();
       engine.guardBlock();
       engine.perfectParry();
+      engine.parryRiposte();
       engine.guardBreak();
       engine.weaponClash();
+      engine.clashGrind();
       engine.explosion();
       engine.specialEruption();
       engine.bossRage();
+      engine.lastHitHeartbeat();
       engine.ko();
+      engine.koGroundThud();
     }).not.toThrow();
   });
 
@@ -100,10 +109,20 @@ describe('hapticsEngine', () => {
     };
 
     const engine = createHapticsEngine();
+    engine.comboStrike(0);
+    engine.comboStrike(1);
+    engine.comboStrike(2);
+    engine.dashStrike();
+    engine.parryRiposte();
+    engine.clashGrind();
+    engine.lastHitHeartbeat();
+    engine.koGroundThud();
     engine.heavyHit();
     engine.perfectParry();
     engine.ko();
 
+    expect(impact).toHaveBeenCalledWith({ style: 'LIGHT' });
+    expect(impact).toHaveBeenCalledWith({ style: 'MEDIUM' });
     expect(impact).toHaveBeenCalledWith({ style: 'HEAVY' });
     expect(notification).toHaveBeenCalledWith({ type: 'SUCCESS' });
     expect(vibrate).toHaveBeenCalledWith({ duration: 220 });
@@ -118,6 +137,12 @@ describe('hapticsEngine', () => {
     expect(typeof hapticsEngine.guardBreak).toBe('function');
     expect(typeof hapticsEngine.weaponClash).toBe('function');
     expect(typeof hapticsEngine.dash).toBe('function');
+    expect(typeof hapticsEngine.dashStrike).toBe('function');
+    expect(typeof hapticsEngine.comboStrike).toBe('function');
+    expect(typeof hapticsEngine.parryRiposte).toBe('function');
+    expect(typeof hapticsEngine.clashGrind).toBe('function');
+    expect(typeof hapticsEngine.lastHitHeartbeat).toBe('function');
+    expect(typeof hapticsEngine.koGroundThud).toBe('function');
     expect(typeof hapticsEngine.explosion).toBe('function');
     expect(typeof hapticsEngine.specialEruption).toBe('function');
     expect(typeof hapticsEngine.bossRage).toBe('function');

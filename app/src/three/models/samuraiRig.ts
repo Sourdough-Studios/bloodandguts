@@ -5,17 +5,20 @@ import { createWeaponMesh, normalizeWeaponId, type WeaponId, type WeaponModel } 
 export const SAMURAI_ANIM_STATES = [
   'idle',
   'run',
+  'dash',
   'melee_slash',
   'melee_thrust',
   'melee_cleave',
   'ranged_aim',
   'ranged_throw',
   'special_cast',
+  'drinking_potion',
   'hit_recoil',
   'ko',
   'victory',
   'guard',
   'parry_flash',
+  'riposte',
   'heavy_windup',
   'stagger',
 ] as const;
@@ -28,6 +31,14 @@ export interface SamuraiAnimationInput {
   speed?: number;
   /** Optional explicit normalized progress (0..1) for one-shot attacks/casts */
   progress?: number;
+  /** Optional 3-hit combo step (0 = opener, 1 = follow-up, 2 = finisher) */
+  comboStep?: 0 | 1 | 2;
+  /** Optional special ability ID ('lava_rise' | 'gold_shot' | 'air_burn') */
+  specialAbility?: string;
+  /** When true, freezes rig skeletal motion in a crisp impact hitstop frame */
+  hitstopActive?: boolean;
+  /** Optional directional hit recoil side (-1 left, 0 front, +1 right) */
+  hitDir?: number;
 }
 
 export interface SamuraiPivots {
@@ -36,10 +47,17 @@ export interface SamuraiPivots {
   head: THREE.Group;
   leftArm: THREE.Group;
   rightArm: THREE.Group;
+  leftForearm: THREE.Group;
+  rightForearm: THREE.Group;
   leftLeg: THREE.Group;
   rightLeg: THREE.Group;
+  leftShin: THREE.Group;
+  rightShin: THREE.Group;
   weaponMount: THREE.Group;
+  /** Alias for capeUpper (preserved for backwards compatibility) */
   cape: THREE.Group;
+  capeUpper: THREE.Group;
+  capeLower: THREE.Group;
 }
 
 export type SamuraiRole = 'player' | 'ally' | 'enemy' | 'boss';
@@ -58,10 +76,13 @@ export interface SamuraiRig {
   animTime: number;
   stateTime: number;
   currentState: SamuraiAnimState;
+  /** Internal zero-allocation spring state for 2-segment cape physics */
+  _capeUpperAngle: number;
+  _capeUpperVel: number;
+  _capeLowerAngle: number;
+  _capeLowerVel: number;
   setWeapon: (weaponId: string) => void;
-  /** Optional contrasting trim/role ring + overhead HP bar (zero per-frame allocations) */
   setRoleVisual: (role: SamuraiRole, trimHex?: number) => void;
-  /** Enraged visual state (e.g. Shadow King Phase 2 Rage <= 50% HP or Max Flow) */
   setRageMode: (enabled: boolean) => void;
   updateOverheadHp: (hp: number, maxHp: number, visible?: boolean, cameraQuaternion?: THREE.Quaternion) => void;
   setWireframe: (enabled: boolean) => void;
@@ -79,17 +100,20 @@ function resolveAnimState(raw: string): SamuraiAnimState {
     return s as SamuraiAnimState;
   }
   if (s === 'sprint' || s === 'move' || s === 'walk') return 'run';
+  if (s === 'lunge' || s === 'evade' || s === 'dodge') return 'dash';
   if (s === 'slash' || s === 'attack' || s === 'melee') return 'melee_slash';
   if (s === 'thrust' || s === 'stab') return 'melee_thrust';
   if (s === 'cleave' || s === 'heavy') return 'melee_cleave';
   if (s === 'aim' || s === 'shoot' || s === 'ranged') return 'ranged_aim';
   if (s === 'throw' || s === 'toss') return 'ranged_throw';
   if (s === 'cast' || s === 'special') return 'special_cast';
+  if (s === 'potion' || s === 'drink') return 'drinking_potion';
   if (s === 'hit' || s === 'hurt' || s === 'recoil') return 'hit_recoil';
   if (s === 'dead' || s === 'death' || s === 'down') return 'ko';
   if (s === 'win' || s === 'celebrate') return 'victory';
   if (s === 'block' || s === 'defend') return 'guard';
   if (s === 'parry' || s === 'deflect') return 'parry_flash';
+  if (s === 'counter' || s === 'parry_riposte') return 'riposte';
   if (s === 'windup' || s === 'charge' || s === 'heavy_charge') return 'heavy_windup';
   if (s === 'stun' || s === 'daze' || s === 'guard_broken') return 'stagger';
   return 'idle';
@@ -98,6 +122,45 @@ function resolveAnimState(raw: string): SamuraiAnimState {
 function damp(current: number, target: number, lambda: number, dt: number): number {
   const t = 1 - Math.exp(-lambda * Math.min(dt, 0.1));
   return current + (target - current) * t;
+}
+
+/**
+ * Piecewise 3-phase combat curve (Anticipation -> Whip Snap -> Overshoot Follow-Through).
+ * Returns signed swing phase in [-0.35 (coil), +1.08 (overshoot snap), +0.92 (settle)].
+ */
+function evalThreePhaseSwing(p: number): { swing: number; blend: number } {
+  if (p < 0.24) {
+    // Phase 1: Coiled Anticipation
+    const u = p / 0.24;
+    const ease = u * u;
+    return { swing: -0.35 * ease, blend: 26 };
+  }
+  if (p < 0.56) {
+    // Phase 2: Whip-Snap Strike (high blend = crisp anime snap!)
+    const u = (p - 0.24) / 0.32;
+    const snap = 1 - Math.pow(1 - u, 3);
+    return { swing: -0.35 + snap * 1.43, blend: 48 };
+  }
+  // Phase 3: Overshoot Follow-Through settle
+  const u = Math.min(1, (p - 0.56) / 0.44);
+  const settle = u * (2 - u);
+  return { swing: 1.08 - settle * 0.16, blend: 22 };
+}
+
+/**
+ * Samples the world-space base and tip of the samurai's equipped weapon with ZERO allocations.
+ */
+export function sampleWeaponBladeWorld(
+  rig: SamuraiRig,
+  outBase: THREE.Vector3,
+  outTip: THREE.Vector3
+): void {
+  rig.root.updateMatrixWorld(true);
+  const tip = rig.weapon.tipOffset;
+  outBase.set(tip.x * 0.12, tip.y * 0.14, tip.z * 0.14);
+  outTip.set(tip.x, tip.y, tip.z);
+  rig.pivots.weaponMount.localToWorld(outBase);
+  rig.pivots.weaponMount.localToWorld(outTip);
 }
 
 export function createSamuraiRig(
@@ -113,7 +176,6 @@ export function createSamuraiRig(
   const geometries: THREE.BufferGeometry[] = [];
   const extraMaterials: THREE.Material[] = [];
 
-  // Double-sided clone of primary & secondary for curved open-shell plates (Shikoro / Kusazuri)
   const primaryDouble = materials.primary.clone();
   primaryDouble.side = THREE.DoubleSide;
   const secondaryDouble = materials.secondary.clone();
@@ -123,7 +185,6 @@ export function createSamuraiRig(
   const root = new THREE.Group();
   root.name = `samurai_${resolvedTier}_${resolvedWeapon}`;
 
-  // Rank-based heroic stature (Shadow King boss towers at 1.35x; Creator/God stand tall)
   let statureScale = 1.0;
   if (resolvedTier === 'shadow_king') {
     statureScale = 1.35;
@@ -140,7 +201,6 @@ export function createSamuraiRig(
   hips.position.set(0, 0.96, 0);
   root.add(hips);
 
-  // Sculpted tapered pelvis & Obi waist wrap
   const pelvis = new THREE.Mesh(
     trackGeo(geometries, new THREE.CylinderGeometry(0.21, 0.19, 0.18, 12)),
     materials.cloth
@@ -163,7 +223,7 @@ export function createSamuraiRig(
   beltBuckle.position.set(0, 0.055, 0.19);
   hips.add(beltBuckle);
 
-  // Curved flared Kusazuri waist armor skirt (4 overlapping curved shell plates + gilded hem trim)
+  // Curved flared Kusazuri waist armor skirt
   const tassetAngles = [0, Math.PI * 0.5, Math.PI, Math.PI * 1.5];
   for (let i = 0; i < 4; i++) {
     const startAngle = tassetAngles[i] - Math.PI * 0.21;
@@ -196,7 +256,6 @@ export function createSamuraiRig(
   torso.position.set(0, 0.1, 0);
   hips.add(torso);
 
-  // Sculpted elliptical tiered Do lamellar cuirass (tapers heroically from waist to broad chest)
   const lowerDo = new THREE.Mesh(
     trackGeo(geometries, new THREE.CylinderGeometry(0.24, 0.205, 0.18, 12)),
     materials.primary
@@ -221,7 +280,6 @@ export function createSamuraiRig(
   upperDo.position.y = 0.47;
   torso.add(upperDo);
 
-  // Horizontal lamellar trim ribs across cuirass
   for (const ribY of [0.21, 0.39]) {
     const rib = new THREE.Mesh(
       trackGeo(geometries, new THREE.TorusGeometry(0.255, 0.015, 6, 16)),
@@ -233,7 +291,6 @@ export function createSamuraiRig(
     torso.add(rib);
   }
 
-  // Watagami curved shoulder straps over clavicles
   for (const side of [-1, 1]) {
     const strapCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(side * 0.16, 0.5, 0.19),
@@ -247,7 +304,6 @@ export function createSamuraiRig(
     torso.add(strap);
   }
 
-  // Sternum emblem & Nodowa throat gorget
   const chestCrest = new THREE.Mesh(
     trackGeo(geometries, new THREE.OctahedronGeometry(0.082, 0)),
     materials.accent
@@ -263,45 +319,64 @@ export function createSamuraiRig(
   collar.position.y = 0.61;
   torso.add(collar);
 
-  // Sculpted pleated cloth cape banner (replaces rigid pipe cylinder!)
-  const cape = new THREE.Group();
-  cape.name = 'pivot_cape';
-  cape.position.set(0, 0.56, -0.2);
-  torso.add(cape);
+  // --- 2-SEGMENT SPRING-DAMPED PLEATED CAPE (capeUpper -> capeLower) ---
+  const capeUpper = new THREE.Group();
+  capeUpper.name = 'pivot_capeUpper';
+  capeUpper.position.set(0, 0.56, -0.2);
+  torso.add(capeUpper);
 
-  const capeGeo = trackGeo(geometries, new THREE.PlaneGeometry(0.46, 1.02, 6, 8));
-  const capePos = capeGeo.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < capePos.count; i++) {
-    const x = capePos.getX(i); // -0.23 .. +0.23
-    const y = capePos.getY(i); // -0.51 .. +0.51
-    const v = 0.5 - y / 1.02; // 0 at shoulders -> 1 at hem
-    const u = x / 0.23; // -1 .. +1
-    // Gentle trapezoid flare + vertical fabric pleats + graceful downward drape
-    const flaredX = x * (1.0 + v * 0.34);
-    const shiftedY = y - 0.51; // anchor top cleanly at y = 0 on shoulders
-    const pleatZ = Math.sin(u * Math.PI * 2.5) * 0.022 * (0.25 + v * 0.75);
-    const drapeZ = -v * v * 0.14 + pleatZ;
-    capePos.setXYZ(i, flaredX, shiftedY, drapeZ);
+  const upperCapeGeo = trackGeo(geometries, new THREE.PlaneGeometry(0.46, 0.52, 6, 4));
+  const uPos = upperCapeGeo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < uPos.count; i++) {
+    const x = uPos.getX(i);
+    const y = uPos.getY(i);
+    const v = 0.5 - y / 0.52;
+    const u = x / 0.23;
+    uPos.setXYZ(
+      i,
+      x * (1.0 + v * 0.16),
+      y - 0.26,
+      -v * 0.05 + Math.sin(u * Math.PI * 2.5) * 0.018 * (0.25 + v * 0.75)
+    );
   }
-  capeGeo.computeVertexNormals();
+  upperCapeGeo.computeVertexNormals();
+  capeUpper.add(new THREE.Mesh(upperCapeGeo, materials.cloth));
 
-  const capeCloth = new THREE.Mesh(capeGeo, materials.cloth);
-  cape.add(capeCloth);
+  const capeLower = new THREE.Group();
+  capeLower.name = 'pivot_capeLower';
+  capeLower.position.set(0, -0.51, -0.05);
+  capeUpper.add(capeLower);
+
+  const lowerCapeGeo = trackGeo(geometries, new THREE.PlaneGeometry(0.53, 0.52, 6, 4));
+  const lPos = lowerCapeGeo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < lPos.count; i++) {
+    const x = lPos.getX(i);
+    const y = lPos.getY(i);
+    const v = 0.5 - y / 0.52;
+    const u = x / 0.265;
+    lPos.setXYZ(
+      i,
+      x * (1.0 + v * 0.18),
+      y - 0.26,
+      -v * 0.08 + Math.sin(u * Math.PI * 2.5) * 0.024
+    );
+  }
+  lowerCapeGeo.computeVertexNormals();
+  capeLower.add(new THREE.Mesh(lowerCapeGeo, materials.cloth));
 
   const capeHemTrim = new THREE.Mesh(
-    trackGeo(geometries, new THREE.BoxGeometry(0.61, 0.045, 0.024)),
+    trackGeo(geometries, new THREE.BoxGeometry(0.62, 0.045, 0.024)),
     materials.secondary
   );
-  capeHemTrim.position.set(0, -1.01, -0.14);
-  cape.add(capeHemTrim);
+  capeHemTrim.position.set(0, -0.52, -0.08);
+  capeLower.add(capeHemTrim);
 
-  // --- HEAD PIVOT (Sculpted Kabuto helmet, curved Maedate crest, Oni Menpo mask, glowing eyes) ---
+  // --- HEAD PIVOT ---
   const head = new THREE.Group();
   head.name = 'pivot_head';
   head.position.set(0, 0.66, 0);
   torso.add(head);
 
-  // Sculpted cranium under-mask
   const faceCore = new THREE.Mesh(
     trackGeo(geometries, new THREE.SphereGeometry(0.145, 12, 10)),
     materials.grip
@@ -310,7 +385,6 @@ export function createSamuraiRig(
   faceCore.position.y = 0.135;
   head.add(faceCore);
 
-  // Sculpted angular Oni Menpo cheek & jaw armor (kept cleanly below the eyes)
   const menpoJaw = new THREE.Mesh(
     trackGeo(geometries, new THREE.CylinderGeometry(0.142, 0.102, 0.11, 8, 1, false, -Math.PI * 0.45, Math.PI * 0.9)),
     materials.primary
@@ -335,7 +409,6 @@ export function createSamuraiRig(
   menpoFangs.position.set(0, 0.048, 0.085);
   head.add(menpoFangs);
 
-  // Fierce, crisp, unobstructed glowing samurai eyes right under the Mabizashi visor
   const eyeGeo = trackGeo(geometries, new THREE.BoxGeometry(0.064, 0.024, 0.032));
   const leftEye = new THREE.Mesh(eyeGeo, materials.accent);
   leftEye.position.set(-0.056, 0.148, 0.138);
@@ -349,7 +422,6 @@ export function createSamuraiRig(
   rightEye.rotation.y = 0.18;
   head.add(rightEye);
 
-  // Ribbed Kabuto helmet dome (Suji-bachi)
   const kabutoDome = new THREE.Mesh(
     trackGeo(geometries, new THREE.SphereGeometry(0.205, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56)),
     materials.primary
@@ -357,7 +429,6 @@ export function createSamuraiRig(
   kabutoDome.position.set(0, 0.17, -0.01);
   head.add(kabutoDome);
 
-  // Decorative Kabuto meridian ribs + Tehen finial
   const tehen = new THREE.Mesh(
     trackGeo(geometries, new THREE.CylinderGeometry(0.042, 0.068, 0.052, 10)),
     materials.secondary
@@ -365,7 +436,6 @@ export function createSamuraiRig(
   tehen.position.set(0, 0.375, -0.01);
   head.add(tehen);
 
-  // Curved Mabizashi brow visor (replaces flat box brim)
   const brim = new THREE.Mesh(
     trackGeo(
       geometries,
@@ -377,7 +447,6 @@ export function createSamuraiRig(
   brim.rotation.x = 0.14;
   head.add(brim);
 
-  // Sweeping Shikoro neck guards (3 tiered flared DoubleSide plates — zero backface culling!)
   for (let i = 0; i < 3; i++) {
     const r = 0.21 + i * 0.038;
     const shikoro = new THREE.Mesh(
@@ -391,7 +460,6 @@ export function createSamuraiRig(
     head.add(shikoro);
   }
 
-  // Maedate crest: curved sweeping TubeGeometry crescent horns (or Shadow King demon horns!)
   const crestGroup = new THREE.Group();
   crestGroup.position.set(0, 0.235, 0.17);
   head.add(crestGroup);
@@ -449,7 +517,6 @@ export function createSamuraiRig(
     }
   }
 
-  // Gleaming floating Golden Crown for golden_crown tier (regal double band + crimson velvet cap + 6 jeweled spires)!
   let crownGroup: THREE.Group | null = null;
   if (resolvedTier === 'golden_crown') {
     crownGroup = new THREE.Group();
@@ -463,7 +530,6 @@ export function createSamuraiRig(
     });
     extraMaterials.push(velvetMat);
 
-    // Inner royal crimson velvet cushion dome
     const velvetCap = new THREE.Mesh(
       trackGeo(geometries, new THREE.SphereGeometry(0.155, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.52)),
       velvetMat
@@ -471,7 +537,6 @@ export function createSamuraiRig(
     velvetCap.position.y = 0.01;
     crownGroup.add(velvetCap);
 
-    // Rich royal-gold circlet band + upper rim
     const circlet = new THREE.Mesh(
       trackGeo(geometries, new THREE.CylinderGeometry(0.178, 0.165, 0.075, 18, 1, true)),
       secondaryDouble
@@ -507,14 +572,13 @@ export function createSamuraiRig(
     head.add(crownGroup);
   }
 
-  // --- ARMS & CURVED LAYERED SODE SHOULDER PAULDRONS ---
-  function buildArm(side: -1 | 1): THREE.Group {
+  // --- ARTICULATED ARMS WITH ELBOW FOREARM PIVOTS (0 extra draw calls!) ---
+  function buildArm(side: -1 | 1): { armPivot: THREE.Group; forearmPivot: THREE.Group } {
     const armPivot = new THREE.Group();
     armPivot.name = side === -1 ? 'pivot_leftArm' : 'pivot_rightArm';
     armPivot.position.set(side * 0.38, 0.52, 0);
     torso.add(armPivot);
 
-    // 3-tiered curved Sode shoulder pauldrons
     for (let i = 0; i < 3; i++) {
       const sodeArc = new THREE.Mesh(
         trackGeo(
@@ -537,7 +601,6 @@ export function createSamuraiRig(
       armPivot.add(sodeArc);
     }
 
-    // Slightly thicker upper arm sleeve for bold 3D/2.5D/2D silhouette
     const upperArm = new THREE.Mesh(
       trackGeo(geometries, new THREE.CylinderGeometry(0.082, 0.072, 0.27, 10)),
       materials.cloth
@@ -545,65 +608,66 @@ export function createSamuraiRig(
     upperArm.position.y = -0.14;
     armPivot.add(upperArm);
 
-    // Hijigane elbow armor cap
+    // Articulated Elbow Pivot at y = -0.27
+    const forearmPivot = new THREE.Group();
+    forearmPivot.name = side === -1 ? 'pivot_leftForearm' : 'pivot_rightForearm';
+    forearmPivot.position.set(0, -0.27, 0);
+    armPivot.add(forearmPivot);
+
     const elbowCap = new THREE.Mesh(
       trackGeo(geometries, new THREE.SphereGeometry(0.074, 8, 6)),
       materials.secondary
     );
-    elbowCap.position.set(0, -0.27, -0.015);
-    armPivot.add(elbowCap);
+    elbowCap.position.set(0, 0, -0.015);
+    forearmPivot.add(elbowCap);
 
-    // Kote armored forearm gauntlet
     const forearm = new THREE.Mesh(
       trackGeo(geometries, new THREE.CylinderGeometry(0.076, 0.064, 0.27, 10)),
       materials.primary
     );
-    forearm.position.set(0, -0.39, 0.032);
-    forearm.rotation.x = -0.18;
-    armPivot.add(forearm);
+    forearm.position.set(0, -0.125, 0.018);
+    forearmPivot.add(forearm);
 
     const wristGuard = new THREE.Mesh(
       trackGeo(geometries, new THREE.CylinderGeometry(0.072, 0.072, 0.052, 10)),
       materials.secondary
     );
-    wristGuard.position.set(0, -0.5, 0.052);
-    wristGuard.rotation.x = -0.18;
-    armPivot.add(wristGuard);
+    wristGuard.position.set(0, -0.235, 0.025);
+    forearmPivot.add(wristGuard);
 
-    // Armored Tekko hand gauntlet (sculpted sphere/bevel + dorsal knuckle plate)
     const hand = new THREE.Mesh(
       trackGeo(geometries, new THREE.DodecahedronGeometry(0.06, 0)),
       materials.grip
     );
-    hand.position.set(0, -0.56, 0.068);
-    armPivot.add(hand);
+    hand.position.set(0, -0.295, 0.032);
+    forearmPivot.add(hand);
 
     const tekkoPlate = new THREE.Mesh(
       trackGeo(geometries, new THREE.CylinderGeometry(0.052, 0.056, 0.068, 6)),
       materials.primary
     );
     tekkoPlate.scale.set(1.1, 1, 0.5);
-    tekkoPlate.position.set(side * 0.025, -0.555, 0.078);
-    armPivot.add(tekkoPlate);
+    tekkoPlate.position.set(side * 0.025, -0.29, 0.042);
+    forearmPivot.add(tekkoPlate);
 
-    return armPivot;
+    return { armPivot, forearmPivot };
   }
 
-  const leftArm = buildArm(-1);
-  const rightArm = buildArm(1);
+  const { armPivot: leftArm, forearmPivot: leftForearm } = buildArm(-1);
+  const { armPivot: rightArm, forearmPivot: rightForearm } = buildArm(1);
 
-  // Weapon mount attached to right hand
+  // Weapon mount attached to right forearm wrist/hand
   const weaponMount = new THREE.Group();
   weaponMount.name = 'pivot_weaponMount';
-  weaponMount.position.set(0.03, -0.57, 0.1);
-  rightArm.add(weaponMount);
+  weaponMount.position.set(0.03, -0.305, 0.052);
+  rightForearm.add(weaponMount);
 
   let weapon = createWeaponMesh(resolvedWeapon, resolvedTier, materials);
   weaponMount.rotation.copy(weapon.gripEuler);
   weaponMount.add(weapon.group);
 
-  // --- LEGS (Hakama thighs + Tateage knee guards + Suneate greaves + armored boots) ---
-  function buildLeg(side: -1 | 1): THREE.Group {
+  // --- ARTICULATED LEGS WITH KNEE SHIN PIVOTS (0 extra draw calls!) ---
+  function buildLeg(side: -1 | 1): { legPivot: THREE.Group; shinPivot: THREE.Group } {
     const legPivot = new THREE.Group();
     legPivot.name = side === -1 ? 'pivot_leftLeg' : 'pivot_rightLeg';
     legPivot.position.set(side * 0.15, -0.06, 0);
@@ -616,46 +680,48 @@ export function createSamuraiRig(
     thigh.position.y = -0.2;
     legPivot.add(thigh);
 
-    // Sculpted Tateage knee guard
+    // Articulated Knee Pivot at y = -0.40
+    const shinPivot = new THREE.Group();
+    shinPivot.name = side === -1 ? 'pivot_leftShin' : 'pivot_rightShin';
+    shinPivot.position.set(0, -0.4, 0);
+    legPivot.add(shinPivot);
+
     const kneeGuard = new THREE.Mesh(
       trackGeo(geometries, new THREE.SphereGeometry(0.088, 8, 6)),
       materials.secondary
     );
     kneeGuard.scale.set(0.95, 1.15, 0.85);
-    kneeGuard.position.set(0, -0.4, 0.045);
-    legPivot.add(kneeGuard);
+    kneeGuard.position.set(0, 0, 0.045);
+    shinPivot.add(kneeGuard);
 
-    // Suneate armored shin greave
     const shin = new THREE.Mesh(
       trackGeo(geometries, new THREE.CylinderGeometry(0.09, 0.074, 0.4, 10)),
       materials.primary
     );
-    shin.position.y = -0.62;
-    legPivot.add(shin);
+    shin.position.y = -0.22;
+    shinPivot.add(shin);
 
-    // Armored Waraji boot resting cleanly at y = 0 in root space
     const bootHeel = new THREE.Mesh(
       trackGeo(geometries, new THREE.CylinderGeometry(0.068, 0.072, 0.1, 8)),
       materials.grip
     );
-    bootHeel.position.set(0, -0.85, 0.0);
-    legPivot.add(bootHeel);
+    bootHeel.position.set(0, -0.45, 0.0);
+    shinPivot.add(bootHeel);
 
     const bootToe = new THREE.Mesh(
       trackGeo(geometries, new THREE.SphereGeometry(0.072, 8, 6)),
       materials.primary
     );
     bootToe.scale.set(0.95, 0.72, 1.45);
-    bootToe.position.set(0, -0.85, 0.085);
-    legPivot.add(bootToe);
+    bootToe.position.set(0, -0.45, 0.085);
+    shinPivot.add(bootToe);
 
-    return legPivot;
+    return { legPivot, shinPivot };
   }
 
-  const leftLeg = buildLeg(-1);
-  const rightLeg = buildLeg(1);
+  const { legPivot: leftLeg, shinPivot: leftShin } = buildLeg(-1);
+  const { legPivot: rightLeg, shinPivot: rightShin } = buildLeg(1);
 
-  // Enable shadows on every physical samurai mesh
   root.traverse((obj) => {
     if (obj instanceof THREE.Mesh) {
       obj.castShadow = true;
@@ -663,7 +729,7 @@ export function createSamuraiRig(
     }
   });
 
-  // --- GROUND AURA / ROLE RING (zero PointLights, castShadow = false) ---
+  // --- GROUND AURA / ROLE RING ---
   const isEliteAura =
     resolvedTier === 'golden_crown' ||
     resolvedTier === 'shadow_king' ||
@@ -695,7 +761,6 @@ export function createSamuraiRig(
     auraRing.receiveShadow = false;
     root.add(auraRing);
 
-    // Ominous outer dark-crimson boss sigil ring for Shadow King
     if (resolvedTier === 'shadow_king') {
       const bossOuterMat = new THREE.MeshBasicMaterial({
         color: 0xff143b,
@@ -718,7 +783,6 @@ export function createSamuraiRig(
     }
   }
 
-  // Subtle role ground ring (visible during battle for instant player/ally/enemy/boss contrast in 2D/FFA)
   const roleRingMat = new THREE.MeshBasicMaterial({
     color: 0x38f29b,
     transparent: true,
@@ -737,7 +801,6 @@ export function createSamuraiRig(
   roleRing.receiveShadow = false;
   root.add(roleRing);
 
-  // Compact world-space overhead HP bar (hidden by default until updateOverheadHp(..., true) is called)
   const overheadGroup = new THREE.Group();
   overheadGroup.name = 'overhead_hp_bar';
   overheadGroup.position.set(0, 2.38, 0);
@@ -788,10 +851,16 @@ export function createSamuraiRig(
       head,
       leftArm,
       rightArm,
+      leftForearm,
+      rightForearm,
       leftLeg,
       rightLeg,
+      leftShin,
+      rightShin,
       weaponMount,
-      cape,
+      cape: capeUpper,
+      capeUpper,
+      capeLower,
     },
     materials,
     weapon,
@@ -801,6 +870,10 @@ export function createSamuraiRig(
     animTime: 0,
     stateTime: 0,
     currentState: 'idle',
+    _capeUpperAngle: 0.14,
+    _capeUpperVel: 0,
+    _capeLowerAngle: 0.08,
+    _capeLowerVel: 0,
     setWeapon(nextWeaponId: string) {
       const normalized = normalizeWeaponId(nextWeaponId);
       if (normalized === rig.weaponId) return;
@@ -826,7 +899,6 @@ export function createSamuraiRig(
         roleRingMat.opacity = 0.78;
         hpFillMat.color.setHex(0xff2949);
       } else {
-        // Enemy rival: contrasting crimson-amber trim & ring so rivals never look like emerald mirrors
         const contrastHex = trimHex ?? 0xff5a36;
         roleRingMat.color.setHex(contrastHex);
         roleRingMat.opacity = 0.62;
@@ -889,7 +961,8 @@ export function createSamuraiRig(
 }
 
 /**
- * Updates hierarchical samurai rig animation with zero per-frame heap allocations.
+ * Updates full-body articulated samurai rig animation (elbows, knees, 2-segment spring cape,
+ * 3-phase anticipation->snap->follow-through curves, hitstop rig-freeze) with ZERO heap allocations.
  */
 export function updateSamuraiAnimation(
   rig: SamuraiRig,
@@ -897,9 +970,23 @@ export function updateSamuraiAnimation(
   dt: number
 ): void {
   const safeDt = Math.max(0.0001, Math.min(dt, 0.1));
-  const rawState = typeof stateOrInput === 'string' ? stateOrInput : stateOrInput.state;
-  const speed = typeof stateOrInput === 'string' ? 1 : (stateOrInput.speed ?? 1);
-  const explicitProgress = typeof stateOrInput === 'string' ? undefined : stateOrInput.progress;
+  const isObj = typeof stateOrInput !== 'string';
+  const rawState = isObj ? stateOrInput.state : stateOrInput;
+  const speed = isObj ? (stateOrInput.speed ?? 1) : 1;
+  const explicitProgress = isObj ? stateOrInput.progress : undefined;
+  const comboStep = isObj ? (stateOrInput.comboStep ?? 0) : 0;
+  const hitstopActive = isObj ? Boolean(stateOrInput.hitstopActive) : false;
+  const hitDir = isObj ? (stateOrInput.hitDir ?? 0) : 0;
+
+  const p = rig.pivots;
+
+  // Hitstop Rig-Freeze: lock skeletal pose on impact frame with crisp micro-vibration!
+  if (hitstopActive) {
+    rig.animTime += safeDt;
+    const vib = Math.sin(rig.animTime * 110) * 0.015;
+    p.torso.rotation.z += vib * 0.5;
+    return;
+  }
 
   const nextState = resolveAnimState(rawState);
   if (nextState !== rig.currentState) {
@@ -912,15 +999,15 @@ export function updateSamuraiAnimation(
 
   const t = rig.animTime;
   const st = rig.stateTime;
-  const p = rig.pivots;
   const baseGripX = rig.weapon.gripEuler.x;
   const baseGripZ = rig.weapon.gripEuler.z;
   const isForwardRanged =
     rig.weaponId === 'bow' || rig.weaponId === 'crossbow' || rig.weaponId === 'grenade_launcher';
 
-  // Target pose scalars (all stack primitives — zero allocations)
+  // Target pose scalars (stack primitives — zero allocations)
   let hipsY = 0.96;
   let hipsRotX = 0;
+  let hipsRotY = 0;
   let hipsRotZ = 0;
   let torsoRotX = 0.04;
   let torsoRotY = 0;
@@ -929,164 +1016,307 @@ export function updateSamuraiAnimation(
   let headRotY = 0;
   let leftArmX = -0.18;
   let leftArmZ = 0.16;
+  let leftElbowX = -0.25;
   let rightArmX = isForwardRanged ? -0.95 : -0.35;
   let rightArmY = 0;
   let rightArmZ = -0.14;
+  let rightElbowX = -0.28;
   let leftLegX = 0;
   let rightLegX = 0;
   let leftLegY = 0;
   let rightLegY = 0;
   let leftLegZ = 0;
   let rightLegZ = 0;
-  let capeRotX = 0.14 + Math.sin(t * 2.6) * 0.05;
+  let leftKneeX = 0.12;
+  let rightKneeX = 0.12;
+  let capeTarget = 0.12 + Math.sin(t * 2.6) * 0.04;
+  let capeRoll = 0;
   let weaponMountX = baseGripX;
   let weaponMountZ = baseGripZ;
+  let blend = 20;
 
   switch (nextState) {
     case 'idle': {
-      // Heroic, grounded samurai stance: wider leg stance + slight torso turn + weapon held clearly to the right
+      // Athletic grounded samurai stance with slight knee sink & elbow cock
       const breathe = Math.sin(t * 2.4);
-      hipsY = 0.945 + breathe * 0.016;
-      torsoRotX = 0.05 + breathe * 0.022;
-      torsoRotY = -0.16 + Math.sin(t * 1.1) * 0.05;
-      headRotY = 0.14;
-      leftLegX = 0.08;
-      rightLegX = -0.1;
+      hipsY = 0.93 + breathe * 0.016;
+      torsoRotX = 0.06 + breathe * 0.022;
+      torsoRotY = -0.18 + Math.sin(t * 1.1) * 0.05;
+      headRotY = 0.16;
+      leftLegX = -0.12;
+      rightLegX = 0.08;
       leftLegY = 0.22;
       rightLegY = -0.22;
-      leftLegZ = -0.13;
-      rightLegZ = 0.13;
-      leftArmX = isForwardRanged ? -0.82 + breathe * 0.04 : -0.28 + breathe * 0.04;
-      rightArmX = isForwardRanged ? -0.98 - breathe * 0.04 : -0.52 - breathe * 0.04;
+      leftLegZ = -0.14;
+      rightLegZ = 0.14;
+      leftKneeX = 0.22;
+      rightKneeX = 0.18;
+      leftArmX = isForwardRanged ? -0.76 + breathe * 0.04 : -0.26 + breathe * 0.04;
+      leftElbowX = isForwardRanged ? -0.45 : -0.36;
+      rightArmX = isForwardRanged ? -0.92 - breathe * 0.04 : -0.46 - breathe * 0.04;
+      rightElbowX = isForwardRanged ? -0.28 : -0.42;
       leftArmZ = 0.28;
       rightArmY = isForwardRanged ? 0 : -0.26;
       rightArmZ = isForwardRanged ? -0.18 : -0.34;
-      // Counter-pitch ranged weapon slightly so barrel/arrow stays level in hand
-      if (isForwardRanged) weaponMountX = 0.98;
+      if (isForwardRanged) weaponMountX = 1.18;
       break;
     }
 
     case 'run': {
-      const strideRate = 10.5 * Math.max(0.55, Math.min(speed, 1.8));
+      const strideRate = 11.2 * Math.max(0.55, Math.min(speed, 1.8));
       const cycle = t * strideRate;
       const swing = Math.sin(cycle);
-      hipsY = 0.93 + Math.abs(Math.cos(cycle)) * 0.075;
-      torsoRotX = 0.28;
-      torsoRotY = swing * 0.18;
-      headRotX = -0.18;
-      leftLegX = swing * 0.85;
-      rightLegX = -swing * 0.85;
-      leftArmX = -swing * 0.78 - 0.15;
-      rightArmX = isForwardRanged ? -0.95 + swing * 0.18 : swing * 0.52 - 0.55;
-      if (isForwardRanged) weaponMountX = 0.72;
-      capeRotX = 0.28 + Math.sin(cycle * 2) * 0.07;
+      const lift = Math.cos(cycle);
+      hipsY = 0.9 + Math.abs(lift) * 0.08;
+      torsoRotX = 0.3;
+      torsoRotY = swing * 0.2;
+      headRotX = -0.2;
+      leftLegX = swing * 0.85 - 0.12;
+      rightLegX = -swing * 0.85 - 0.12;
+      // Athletic knee fold on backswing / drive
+      leftKneeX = Math.max(0.12, -swing * 0.95 + 0.35);
+      rightKneeX = Math.max(0.12, swing * 0.95 + 0.35);
+      leftArmX = -swing * 0.72 - 0.15;
+      leftElbowX = -0.78;
+      rightArmX = isForwardRanged ? -0.9 + swing * 0.16 : swing * 0.46 - 0.52;
+      rightElbowX = isForwardRanged ? -0.3 : -0.68;
+      if (isForwardRanged) weaponMountX = 1.02;
+      capeTarget = 0.32 + Math.sin(cycle * 2) * 0.08;
+      capeRoll = swing * 0.08;
+      blend = 24;
+      break;
+    }
+
+    case 'dash': {
+      // Aerodynamic low-slung samurai dash lunge (Iaijutsu sprint posture!)
+      hipsY = 0.78;
+      torsoRotX = 0.58;
+      torsoRotY = -0.38;
+      headRotX = -0.42;
+      headRotY = 0.34;
+      leftLegX = -0.78;
+      leftKneeX = 0.95;
+      rightLegX = 0.68;
+      rightKneeX = 0.35;
+      leftArmX = -0.72;
+      leftElbowX = -0.95;
+      leftArmZ = 0.42;
+      rightArmX = 0.52;
+      rightElbowX = -0.55;
+      rightArmZ = -0.45;
+      weaponMountX = baseGripX + 0.45;
+      capeTarget = 0.42;
+      blend = 36;
       break;
     }
 
     case 'melee_slash': {
-      const prog = explicitProgress !== undefined ? explicitProgress : Math.min(1, st / 0.34);
-      const slash = Math.sin(prog * Math.PI);
-      const sweep = -1.1 + prog * 2.4;
-      hipsY = 0.92;
-      torsoRotX = 0.18 + slash * 0.14;
-      torsoRotY = -0.75 + prog * 1.65;
-      rightArmX = -1.35 + slash * 0.45;
-      rightArmY = sweep * 0.75;
-      rightArmZ = -0.45 - slash * 0.35;
-      leftArmX = -0.45;
-      leftArmZ = 0.55;
-      leftLegX = -0.28;
-      rightLegX = 0.32;
-      weaponMountX = baseGripX + 0.42;
-      capeRotX = 0.26;
+      const prog = explicitProgress !== undefined ? explicitProgress : Math.min(1, st / 0.32);
+      const { swing, blend: curveBlend } = evalThreePhaseSwing(prog);
+      blend = curveBlend;
+
+      if (comboStep === 1) {
+        // Combo Hit 2: Snappy reverse backhand diagonal slash (left -> right)
+        hipsY = 0.87;
+        torsoRotX = 0.22;
+        torsoRotY = 0.92 - swing * 1.92;
+        headRotY = -torsoRotY * 0.45;
+        rightArmX = -1.25 - swing * 0.28;
+        rightArmY = 0.85 - swing * 1.75;
+        rightArmZ = 0.35 - swing * 0.95;
+        rightElbowX = -0.55 + swing * 0.45;
+        leftArmX = -0.45;
+        leftElbowX = -0.65;
+        leftLegX = -0.42;
+        leftKneeX = 0.55;
+        rightLegX = 0.38;
+        rightKneeX = 0.32;
+        weaponMountX = baseGripX + 0.48;
+        capeTarget = 0.34;
+        capeRoll = -0.22;
+      } else if (comboStep === 2) {
+        // Combo Hit 3: Signature 360° spinning crescent Finisher!
+        hipsY = 0.86 + Math.sin(prog * Math.PI) * 0.14;
+        hipsRotY = prog * Math.PI * 2;
+        torsoRotX = 0.26;
+        rightArmX = -1.42;
+        rightArmY = -0.6 + swing * 1.6;
+        rightArmZ = -0.82;
+        rightElbowX = -0.15;
+        leftArmX = -0.65;
+        leftArmZ = 0.72;
+        leftElbowX = -0.55;
+        leftLegX = -0.36;
+        leftKneeX = 0.48;
+        rightLegX = 0.36;
+        rightKneeX = 0.48;
+        weaponMountX = baseGripX + 0.55;
+        capeTarget = 0.4;
+        capeRoll = 0.32;
+      } else {
+        // Combo Hit 1: Crisp right-to-left diagonal katana opener
+        hipsY = 0.88;
+        torsoRotX = 0.18 + Math.max(0, swing) * 0.14;
+        torsoRotY = -0.88 + swing * 1.85;
+        headRotY = -torsoRotY * 0.4;
+        rightArmX = -1.48 + swing * 0.65;
+        rightArmY = -0.85 + swing * 1.72;
+        rightArmZ = -0.48 - Math.max(0, swing) * 0.32;
+        rightElbowX = -0.62 + Math.max(0, swing) * 0.5;
+        leftArmX = -0.45;
+        leftElbowX = -0.75;
+        leftArmZ = 0.55;
+        leftLegX = -0.42;
+        leftKneeX = 0.55;
+        rightLegX = 0.36;
+        rightKneeX = 0.28;
+        weaponMountX = baseGripX + 0.42;
+        capeTarget = 0.32;
+        capeRoll = 0.2;
+      }
       break;
     }
 
     case 'melee_thrust': {
-      const prog = explicitProgress !== undefined ? explicitProgress : Math.min(1, st / 0.3);
-      const lunge = Math.sin(prog * Math.PI);
-      hipsY = 0.88;
-      torsoRotX = 0.24 + lunge * 0.2;
-      torsoRotY = -0.45 * lunge;
-      rightArmX = -1.45 - lunge * 0.25;
+      const prog = explicitProgress !== undefined ? explicitProgress : Math.min(1, st / 0.28);
+      const { swing, blend: curveBlend } = evalThreePhaseSwing(prog);
+      blend = curveBlend;
+      const lunge = Math.max(-0.35, swing);
+      hipsY = 0.82;
+      torsoRotX = 0.28 + lunge * 0.22;
+      torsoRotY = -0.55 + lunge * 0.18;
+      headRotY = 0.42;
+      rightArmX = -1.52 - lunge * 0.22;
+      rightElbowX = -0.85 + Math.max(0, lunge) * 0.8; // Uncoils elbow straight on thrust!
       rightArmZ = -0.05;
-      leftArmX = 0.35 * lunge;
-      leftLegX = -0.45 * lunge;
-      rightLegX = 0.48 * lunge;
-      weaponMountX = baseGripX + 0.25;
-      capeRotX = 0.3;
+      leftArmX = 0.42 * lunge;
+      leftElbowX = -0.5;
+      leftLegX = -0.68 * Math.max(0.2, lunge);
+      leftKneeX = 0.82;
+      rightLegX = 0.58 * Math.max(0.2, lunge);
+      rightKneeX = 0.25;
+      weaponMountX = baseGripX + 0.22;
+      capeTarget = 0.36;
       break;
     }
 
     case 'melee_cleave': {
-      const prog = explicitProgress !== undefined ? explicitProgress : Math.min(1, st / 0.45);
-      const slam = prog < 0.4 ? -prog / 0.4 : -1 + ((prog - 0.4) / 0.6) * 2.4;
-      hipsY = 0.94 - Math.max(0, slam) * 0.12;
-      torsoRotX = -0.25 + (slam + 1) * 0.36;
-      rightArmX = -2.45 + (slam + 1) * 1.15;
-      leftArmX = -2.1 + (slam + 1) * 0.95;
+      const prog = explicitProgress !== undefined ? explicitProgress : Math.min(1, st / 0.44);
+      const { swing, blend: curveBlend } = evalThreePhaseSwing(prog);
+      blend = curveBlend;
+      // High leaping overhead windup -> earth-shattering slam!
+      const airborne = prog > 0.15 && prog < 0.55 ? Math.sin(((prog - 0.15) / 0.4) * Math.PI) * 0.26 : 0;
+      hipsY = 0.88 + airborne - Math.max(0, swing) * 0.14;
+      torsoRotX = -0.35 + (swing + 0.35) * 0.68;
+      rightArmX = -2.65 + (swing + 0.35) * 1.55;
+      rightElbowX = -0.55 + Math.max(0, swing) * 0.48;
+      leftArmX = -2.35 + (swing + 0.35) * 1.35;
+      leftElbowX = -0.6 + Math.max(0, swing) * 0.48;
       rightArmZ = -0.08;
       leftArmZ = 0.08;
-      weaponMountX = baseGripX + 0.25;
-      capeRotX = 0.32;
+      leftLegX = -0.45;
+      leftKneeX = 0.65;
+      rightLegX = 0.35;
+      rightKneeX = 0.45;
+      weaponMountX = baseGripX + 0.3;
+      capeTarget = 0.38;
       break;
     }
 
     case 'ranged_aim': {
-      hipsY = 0.94;
-      torsoRotY = -0.32;
-      torsoRotX = 0.06;
-      headRotY = 0.3;
+      hipsY = 0.9;
+      torsoRotY = -0.36;
+      torsoRotX = 0.08;
+      headRotY = 0.34;
       leftArmX = -1.38;
+      leftElbowX = -0.25;
       leftArmZ = 0.18;
-      rightArmX = -1.38;
+      rightArmX = -1.32;
+      rightElbowX = -0.42;
       rightArmZ = -0.22;
-      leftLegX = -0.18;
-      rightLegX = 0.2;
-      // Counter-rotate rightArm's -1.38 X pitch so bow/crossbow/launcher aims dead-level forward (+Z)!
-      weaponMountX = isForwardRanged ? 1.38 : baseGripX;
+      leftLegX = -0.28;
+      leftKneeX = 0.38;
+      rightLegX = 0.24;
+      rightKneeX = 0.22;
+      weaponMountX = isForwardRanged ? 1.65 : baseGripX;
       break;
     }
 
     case 'ranged_throw': {
-      const prog = explicitProgress !== undefined ? explicitProgress : Math.min(1, st / 0.28);
-      const flick = Math.sin(prog * Math.PI);
-      hipsY = 0.94;
-      torsoRotY = -0.5 + prog * 1.15;
-      torsoRotX = 0.14;
-      rightArmX = -2.1 + prog * 1.95;
-      rightArmZ = -0.4 - flick * 0.25;
+      const prog = explicitProgress !== undefined ? explicitProgress : Math.min(1, st / 0.26);
+      const { swing, blend: curveBlend } = evalThreePhaseSwing(prog);
+      blend = curveBlend;
+      hipsY = 0.9;
+      torsoRotY = -0.62 + swing * 1.28;
+      torsoRotX = 0.16;
+      rightArmX = -2.15 + (swing + 0.35) * 1.45;
+      rightElbowX = -0.85 + Math.max(0, swing) * 0.78;
+      rightArmZ = -0.42;
       leftArmX = -0.5;
+      leftElbowX = -0.65;
       leftArmZ = 0.45;
-      capeRotX = 0.45;
+      leftLegX = -0.34;
+      leftKneeX = 0.45;
+      rightLegX = 0.3;
+      rightKneeX = 0.25;
+      capeTarget = 0.32;
       break;
     }
 
     case 'special_cast': {
       const pulse = Math.sin(st * 14);
-      hipsY = 1.0 + Math.sin(st * 6) * 0.04;
+      hipsY = 0.96 + Math.sin(st * 6) * 0.05;
       torsoRotX = -0.18;
       headRotX = -0.2;
       leftArmX = -2.2 + pulse * 0.08;
+      leftElbowX = -0.35;
       rightArmX = -2.2 - pulse * 0.08;
+      rightElbowX = -0.35;
       leftArmZ = 0.65;
       rightArmZ = -0.65;
-      capeRotX = 0.36 + pulse * 0.06;
+      leftKneeX = 0.28;
+      rightKneeX = 0.28;
+      capeTarget = 0.38 + pulse * 0.06;
+      break;
+    }
+
+    case 'drinking_potion': {
+      // Left hand raises potion to Menpo mask while right arm stays defensively poised
+      const sip = Math.sin(Math.min(1, st / 0.45) * Math.PI);
+      hipsY = 0.92;
+      torsoRotX = -0.12 * sip;
+      headRotX = -0.28 * sip;
+      leftArmX = -1.65 * sip - 0.3;
+      leftElbowX = -1.25 * sip - 0.3;
+      leftArmZ = -0.35 * sip;
+      rightArmX = -0.85;
+      rightElbowX = -0.65;
+      rightArmZ = -0.25;
+      leftKneeX = 0.22;
+      rightKneeX = 0.22;
+      blend = 26;
       break;
     }
 
     case 'hit_recoil': {
       const prog = explicitProgress !== undefined ? explicitProgress : Math.min(1, st / 0.25);
       const knock = Math.sin(prog * Math.PI);
-      hipsY = 0.92;
-      torsoRotX = -0.45 * knock;
-      torsoRotZ = 0.22 * knock;
-      headRotX = -0.35 * knock;
+      const sideTwist = hitDir !== 0 ? Math.sign(hitDir) * 0.42 : 0.22;
+      hipsY = 0.88;
+      torsoRotX = -0.48 * knock;
+      torsoRotY = sideTwist * knock;
+      torsoRotZ = sideTwist * 0.55 * knock;
+      headRotX = -0.38 * knock;
       leftArmX = -0.8 * knock;
+      leftElbowX = -0.65 * knock;
       rightArmX = -0.7 * knock;
+      rightElbowX = -0.65 * knock;
       leftArmZ = 0.65 * knock;
       rightArmZ = -0.65 * knock;
-      capeRotX = 0.05;
+      leftKneeX = 0.38 * knock;
+      rightKneeX = 0.38 * knock;
+      capeTarget = 0.06;
+      blend = 38;
       break;
     }
 
@@ -1098,106 +1328,154 @@ export function updateSamuraiAnimation(
       hipsRotZ = fall * 0.18;
       torsoRotX = -0.15 * fall;
       leftArmX = -0.6 * fall;
+      leftElbowX = -0.45 * fall;
       rightArmX = -0.4 * fall;
+      rightElbowX = -0.4 * fall;
       leftArmZ = 0.95 * fall;
       rightArmZ = -0.95 * fall;
       leftLegX = 0.22 * fall;
+      leftKneeX = 0.55 * fall;
       rightLegX = -0.18 * fall;
-      capeRotX = 0.02;
+      rightKneeX = 0.35 * fall;
+      capeTarget = 0.02;
+      blend = 16;
       break;
     }
 
     case 'victory': {
       const cheer = Math.sin(t * 4.5);
-      hipsY = 0.98 + Math.max(0, cheer) * 0.05;
+      hipsY = 0.96 + Math.max(0, cheer) * 0.05;
       torsoRotX = -0.12;
       torsoRotY = Math.sin(t * 1.8) * 0.18;
       rightArmX = -2.65 + cheer * 0.14;
+      rightElbowX = -0.15;
       rightArmZ = -0.25;
       leftArmX = -0.35;
+      leftElbowX = -0.55;
       leftArmZ = 0.45;
+      leftKneeX = 0.14;
+      rightKneeX = 0.14;
       weaponMountX = isForwardRanged ? 0.55 : baseGripX - 0.2;
-      capeRotX = 0.32 + Math.sin(t * 5) * 0.1;
+      capeTarget = 0.32 + Math.sin(t * 5) * 0.1;
       break;
     }
 
     case 'guard': {
-      // Braced samurai guard stance: weapon held diagonally across chest to intercept strikes
-      hipsY = 0.9;
-      torsoRotX = 0.12;
-      torsoRotY = -0.35;
-      headRotY = 0.32;
-      leftLegX = -0.26;
+      hipsY = 0.86;
+      torsoRotX = 0.14;
+      torsoRotY = -0.38;
+      headRotY = 0.34;
+      leftLegX = -0.32;
+      leftKneeX = 0.48;
       rightLegX = 0.24;
-      leftLegZ = -0.12;
-      rightLegZ = 0.12;
-      rightArmX = -1.32;
+      rightKneeX = 0.36;
+      leftLegZ = -0.14;
+      rightLegZ = 0.14;
+      rightArmX = -1.25;
+      rightElbowX = -0.82;
       rightArmY = 0.55;
       rightArmZ = 0.42;
-      leftArmX = -1.15;
+      leftArmX = -1.1;
+      leftElbowX = -0.9;
       leftArmZ = -0.35;
       weaponMountX = isForwardRanged ? 1.15 : baseGripX - 0.55;
       weaponMountZ = -0.72;
-      capeRotX = 0.18;
+      capeTarget = 0.16;
+      blend = 30;
       break;
     }
 
     case 'parry_flash': {
-      // Snappy upward/outward deflection riposte!
-      const prog = explicitProgress !== undefined ? explicitProgress : Math.min(1, st / 0.26);
-      const snap = Math.sin(prog * Math.PI);
-      hipsY = 0.96 + snap * 0.04;
-      torsoRotX = -0.14 * snap;
-      torsoRotY = 0.48 * snap;
-      rightArmX = -1.95 - snap * 0.45;
-      rightArmY = -0.65 * snap;
-      rightArmZ = -0.65;
+      // Snappy upward/outward katana deflection riposte!
+      const prog = explicitProgress !== undefined ? explicitProgress : Math.min(1, st / 0.24);
+      const { swing, blend: curveBlend } = evalThreePhaseSwing(prog);
+      blend = Math.max(36, curveBlend);
+      hipsY = 0.94 + Math.max(0, swing) * 0.05;
+      torsoRotX = -0.16 * Math.max(0, swing);
+      torsoRotY = 0.58 * Math.max(0, swing);
+      rightArmX = -1.95 - swing * 0.48;
+      rightElbowX = -0.65 + Math.max(0, swing) * 0.55;
+      rightArmY = -0.68 * Math.max(0, swing);
+      rightArmZ = -0.68;
       leftArmX = -0.5;
+      leftElbowX = -0.7;
       leftArmZ = 0.55;
+      leftKneeX = 0.24;
+      rightKneeX = 0.24;
       weaponMountX = baseGripX - 0.25;
-      capeRotX = 0.36;
+      capeTarget = 0.36;
+      break;
+    }
+
+    case 'riposte': {
+      // Radiant auto-closing Parry Riposte flash-thrust/slash!
+      const prog = explicitProgress !== undefined ? explicitProgress : Math.min(1, st / 0.3);
+      const { swing, blend: curveBlend } = evalThreePhaseSwing(prog);
+      blend = Math.max(44, curveBlend);
+      hipsY = 0.84;
+      torsoRotX = 0.32;
+      torsoRotY = -0.95 + swing * 2.1;
+      rightArmX = -1.55;
+      rightElbowX = -0.75 + Math.max(0, swing) * 0.72;
+      rightArmY = -0.9 + swing * 1.85;
+      rightArmZ = -0.55;
+      leftArmX = 0.35;
+      leftElbowX = -0.6;
+      leftLegX = -0.58;
+      leftKneeX = 0.72;
+      rightLegX = 0.48;
+      rightKneeX = 0.32;
+      weaponMountX = baseGripX + 0.48;
+      capeTarget = 0.4;
       break;
     }
 
     case 'heavy_windup': {
-      // Dramatic coiled Heavy Guard-Break charge — unmistakable telegraph!
       const tremor = Math.sin(st * 28) * 0.04;
-      hipsY = 0.88;
-      torsoRotX = -0.22;
-      torsoRotY = -0.68;
-      headRotY = 0.52;
-      leftLegX = -0.3;
-      rightLegX = 0.34;
+      hipsY = 0.84;
+      torsoRotX = -0.24;
+      torsoRotY = -0.74;
+      headRotY = 0.58;
+      leftLegX = -0.38;
+      leftKneeX = 0.58;
+      rightLegX = 0.36;
+      rightKneeX = 0.42;
       rightArmX = -2.35 + tremor;
+      rightElbowX = -0.82;
       rightArmY = -0.35;
       rightArmZ = -0.35;
       leftArmX = -1.55 + tremor;
+      leftElbowX = -0.78;
       leftArmZ = 0.25;
       weaponMountX = baseGripX - 0.15;
-      capeRotX = 0.34;
+      capeTarget = 0.34;
+      blend = 24;
       break;
     }
 
     case 'stagger': {
-      // Wide-open guard-broken / parried daze sway
       const sway = Math.sin(st * 11);
-      hipsY = 0.91;
-      torsoRotX = -0.32;
+      hipsY = 0.86;
+      torsoRotX = -0.34;
       torsoRotZ = sway * 0.24;
       headRotX = -0.25;
       headRotY = sway * 0.35;
       leftArmX = -0.45;
+      leftElbowX = -0.45;
       rightArmX = -0.4;
+      rightElbowX = -0.45;
       leftArmZ = 0.82;
       rightArmZ = -0.82;
-      capeRotX = 0.08;
+      leftKneeX = 0.42;
+      rightKneeX = 0.42;
+      capeTarget = 0.08;
       break;
     }
   }
 
-  const blend = nextState === 'ko' ? 14 : 18;
   p.hips.position.y = damp(p.hips.position.y, hipsY, blend, safeDt);
   p.hips.rotation.x = damp(p.hips.rotation.x, hipsRotX, blend, safeDt);
+  p.hips.rotation.y = damp(p.hips.rotation.y, hipsRotY, blend, safeDt);
   p.hips.rotation.z = damp(p.hips.rotation.z, hipsRotZ, blend, safeDt);
 
   p.torso.rotation.x = damp(p.torso.rotation.x, torsoRotX, blend, safeDt);
@@ -1209,19 +1487,41 @@ export function updateSamuraiAnimation(
 
   p.leftArm.rotation.x = damp(p.leftArm.rotation.x, leftArmX, blend, safeDt);
   p.leftArm.rotation.z = damp(p.leftArm.rotation.z, leftArmZ, blend, safeDt);
+  p.leftForearm.rotation.x = damp(p.leftForearm.rotation.x, leftElbowX, blend, safeDt);
 
   p.rightArm.rotation.x = damp(p.rightArm.rotation.x, rightArmX, blend, safeDt);
   p.rightArm.rotation.y = damp(p.rightArm.rotation.y, rightArmY, blend, safeDt);
   p.rightArm.rotation.z = damp(p.rightArm.rotation.z, rightArmZ, blend, safeDt);
+  p.rightForearm.rotation.x = damp(p.rightForearm.rotation.x, rightElbowX, blend, safeDt);
 
   p.leftLeg.rotation.x = damp(p.leftLeg.rotation.x, leftLegX, blend, safeDt);
   p.leftLeg.rotation.y = damp(p.leftLeg.rotation.y, leftLegY, blend, safeDt);
   p.leftLeg.rotation.z = damp(p.leftLeg.rotation.z, leftLegZ, blend, safeDt);
+  p.leftShin.rotation.x = damp(p.leftShin.rotation.x, leftKneeX, blend, safeDt);
+
   p.rightLeg.rotation.x = damp(p.rightLeg.rotation.x, rightLegX, blend, safeDt);
   p.rightLeg.rotation.y = damp(p.rightLeg.rotation.y, rightLegY, blend, safeDt);
   p.rightLeg.rotation.z = damp(p.rightLeg.rotation.z, rightLegZ, blend, safeDt);
+  p.rightShin.rotation.x = damp(p.rightShin.rotation.x, rightKneeX, blend, safeDt);
 
-  p.cape.rotation.x = damp(p.cape.rotation.x, capeRotX, blend, safeDt);
+  // 2-segment spring-damped cape simulation (zero allocations)
+  const kUpper = 42;
+  const dUpper = 8.5;
+  const accU = (capeTarget - rig._capeUpperAngle) * kUpper - rig._capeUpperVel * dUpper;
+  rig._capeUpperVel += accU * safeDt;
+  rig._capeUpperAngle += rig._capeUpperVel * safeDt;
+
+  const lowerTarget = rig._capeUpperAngle * 0.55 + Math.sin(t * 5.2) * 0.06;
+  const kLower = 34;
+  const dLower = 7.2;
+  const accL = (lowerTarget - rig._capeLowerAngle) * kLower - rig._capeLowerVel * dLower;
+  rig._capeLowerVel += accL * safeDt;
+  rig._capeLowerAngle += rig._capeLowerVel * safeDt;
+
+  p.capeUpper.rotation.x = Math.max(-0.05, Math.min(0.45, rig._capeUpperAngle));
+  p.capeUpper.rotation.z = damp(p.capeUpper.rotation.z, capeRoll, 14, safeDt);
+  p.capeLower.rotation.x = Math.max(-0.15, Math.min(0.42, rig._capeLowerAngle));
+
   p.weaponMount.rotation.x = damp(p.weaponMount.rotation.x, weaponMountX, blend, safeDt);
   p.weaponMount.rotation.z = damp(p.weaponMount.rotation.z, weaponMountZ, blend, safeDt);
 

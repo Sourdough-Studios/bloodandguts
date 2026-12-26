@@ -72,6 +72,9 @@ export interface FighterHudSummary {
   flowCount: number;
   flowCombo: number;
   invulnActive: boolean;
+  actionProgress: number;
+  comboStep: 0 | 1 | 2;
+  riposteReady: boolean;
   potions: Record<PotionId, number>;
   infinitePotions: boolean;
 }
@@ -81,6 +84,7 @@ export interface MatchHudSnapshot {
   phase: MatchState['phase'];
   introCountdown: 3 | 2 | 1 | 0;
   koSlowMoActive: boolean;
+  hitstopActive: boolean;
   elapsedTime: number;
   aliveCount: number;
   totalCount: number;
@@ -196,6 +200,9 @@ export function buildMatchHudSnapshot(match: MatchState): MatchHudSnapshot {
       flowCount: f.flowCount,
       flowCombo: f.flowCount,
       invulnActive: f.invulnTimer > 0,
+      actionProgress: f.actionProgress,
+      comboStep: f.comboStep,
+      riposteReady: f.riposteTimer > 0,
       potions: { ...f.potions },
       infinitePotions: f.infinitePotions,
     };
@@ -210,6 +217,7 @@ export function buildMatchHudSnapshot(match: MatchState): MatchHudSnapshot {
     phase: match.phase,
     introCountdown: match.introCountdown,
     koSlowMoActive: match.phase === 'ko_finish',
+    hitstopActive: match.hitstopActive,
     elapsedTime: match.elapsedTime,
     aliveCount: match.fighters.filter((f) => f.alive).length,
     totalCount: match.fighters.length,

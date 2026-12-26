@@ -14,6 +14,7 @@ import {
 import {
   createSamuraiRig,
   SAMURAI_ANIM_STATES,
+  sampleWeaponBladeWorld,
   updateSamuraiAnimation,
 } from './samuraiRig';
 import {
@@ -119,10 +120,16 @@ describe('samuraiRig — Articulated Samurai Warrior & Animations', () => {
     expect(rig.pivots.head).toBeInstanceOf(THREE.Group);
     expect(rig.pivots.leftArm).toBeInstanceOf(THREE.Group);
     expect(rig.pivots.rightArm).toBeInstanceOf(THREE.Group);
+    expect(rig.pivots.leftForearm).toBeInstanceOf(THREE.Group);
+    expect(rig.pivots.rightForearm).toBeInstanceOf(THREE.Group);
     expect(rig.pivots.leftLeg).toBeInstanceOf(THREE.Group);
     expect(rig.pivots.rightLeg).toBeInstanceOf(THREE.Group);
+    expect(rig.pivots.leftShin).toBeInstanceOf(THREE.Group);
+    expect(rig.pivots.rightShin).toBeInstanceOf(THREE.Group);
     expect(rig.pivots.weaponMount).toBeInstanceOf(THREE.Group);
     expect(rig.pivots.cape).toBeInstanceOf(THREE.Group);
+    expect(rig.pivots.capeUpper).toBeInstanceOf(THREE.Group);
+    expect(rig.pivots.capeLower).toBeInstanceOf(THREE.Group);
     expect(rig.crownGroup).toBeNull();
     expect(countPointLights(rig.root)).toBe(0);
 
@@ -157,9 +164,20 @@ describe('samuraiRig — Articulated Samurai Warrior & Animations', () => {
 
     for (const state of SAMURAI_ANIM_STATES) {
       updateSamuraiAnimation(rig, state, 0.016);
-      updateSamuraiAnimation(rig, { state, speed: 1.2 }, 0.05);
+      updateSamuraiAnimation(rig, { state, speed: 1.2, progress: 0.45, comboStep: 1 }, 0.05);
       expect(rig.currentState).toBe(state);
     }
+
+    // Verify 3-hit combo steps + hitstop freeze + world blade sampling
+    updateSamuraiAnimation(rig, { state: 'melee_slash', progress: 0.5, comboStep: 2 }, 0.016);
+    const frozenArmX = rig.pivots.rightArm.rotation.x;
+    updateSamuraiAnimation(rig, { state: 'melee_slash', progress: 0.8, hitstopActive: true }, 0.016);
+    expect(rig.pivots.rightArm.rotation.x).toBe(frozenArmX);
+
+    const baseVec = new THREE.Vector3();
+    const tipVec = new THREE.Vector3();
+    sampleWeaponBladeWorld(rig, baseVec, tipVec);
+    expect(baseVec.distanceTo(tipVec)).toBeGreaterThan(0.1);
 
     // Verify KO drops hips downward cleanly
     for (let i = 0; i < 20; i++) {
@@ -222,6 +240,10 @@ describe('combatVfx — Pooled 3D Combat & Special Ability VFX', () => {
     vfx.spawnHeavyWindup({ x: 2, z: -1 }, 0xff6b1a);
     vfx.spawnDustPuffs({ x: 0, z: 2 }, 6);
     vfx.spawnRageTransition({ x: 0, z: -4 });
+    vfx.spawnAnimeCrossFlash({ x: 0, y: 1.2, z: 0 }, 0xffe680, 1.5);
+    vfx.updateBladeTrail('p1', { x: 0, y: 1, z: 0 }, { x: 0, y: 2.1, z: 0.2 }, true, 0x5effa8);
+    vfx.updateBladeTrail('p1', { x: 0.2, y: 1, z: 0.1 }, { x: 0.8, y: 1.9, z: 0.6 }, true, 0x5effa8);
+    vfx.updateBladeTrail('p1', { x: 0.2, y: 1, z: 0.1 }, { x: 0.8, y: 1.9, z: 0.6 }, false, 0x5effa8);
 
     expect(countPointLights(vfx.group)).toBe(0);
 

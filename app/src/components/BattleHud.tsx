@@ -169,6 +169,7 @@ export const BattleHud: React.FC<BattleHudProps> = ({
   interplayCallout,
 }) => {
   const matchHud = useGameStore((s) => s.matchHud);
+  const banners = useGameStore((s) => s.banners);
   const viewMode = useGameStore((s) => s.viewMode);
   const muted = useGameStore((s) => s.muted);
   const showWireframe = useGameStore((s) => s.showWireframe);
@@ -224,7 +225,7 @@ export const BattleHud: React.FC<BattleHudProps> = ({
 
   const activeCounterTimer = player.activeCounterTimer;
 
-  // Read Iteration 1 samurai interplay fields gracefully
+  // Read Iteration 1 + Phase 1 samurai interplay fields gracefully
   const extPlayer = player as FighterHudSummary & {
     guardStamina?: number;
     maxGuardStamina?: number;
@@ -232,6 +233,8 @@ export const BattleHud: React.FC<BattleHudProps> = ({
     isHeavyWindup?: boolean;
     flowCombo?: number;
     staggerTimer?: number;
+    comboStep?: number;
+    riposteReady?: boolean;
   };
   const guardStamina = extPlayer.guardStamina ?? 3;
   const maxGuardStamina = extPlayer.maxGuardStamina ?? 3;
@@ -239,6 +242,18 @@ export const BattleHud: React.FC<BattleHudProps> = ({
   const isHeavyWindup = Boolean(extPlayer.isHeavyWindup);
   const flowCombo = extPlayer.flowCombo ?? 0;
   const isStaggered = (extPlayer.staggerTimer ?? 0) > 0.05;
+  const riposteReady = Boolean(extPlayer.riposteReady);
+
+  // Deduplicate interplayCallout against BattleOverlays active banner so we NEVER show two stacked banners
+  const activeStoreBanner = banners.length > 0 ? banners[banners.length - 1] : null;
+  const showFallbackInterplayCallout = Boolean(
+    interplayCallout &&
+      (!activeStoreBanner ||
+        activeStoreBanner.text.toUpperCase() !== interplayCallout.text.toUpperCase()),
+  );
+  const hasUrgentUnarmed = Boolean(
+    alert && player.alive && player.activeCounterPotion !== alert.requiredPotion,
+  );
 
   const specialReady = player.specialCooldown <= 0.05 && player.alive;
   const dashReady = player.dashCooldown <= 0.05 && player.alive;
@@ -351,7 +366,11 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                     </div>
                   </div>
 
-                  {flowCombo >= 2 ? (
+                  {riposteReady ? (
+                    <span className="shrink-0 animate-pulse rounded-md border border-cyan-300 bg-cyan-950 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-cyan-200 shadow">
+                      RIPOSTE!
+                    </span>
+                  ) : flowCombo >= 2 ? (
                     <span className="shrink-0 rounded-md border border-amber-300/80 bg-gradient-to-r from-amber-600 to-red-700 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-white shadow">
                       FLOW x{flowCombo}
                     </span>
@@ -503,13 +522,13 @@ export const BattleHud: React.FC<BattleHudProps> = ({
           )}
         </div>
 
-        {/* Non-Blocking Floating Interplay Callout (PERFECT PARRY! / GUARD BREAK! / WEAPON CLASH!) */}
-        {interplayCallout && (
+        {/* Deduplicated Non-Blocking Top-Center Interplay Callout (fallback only if not already shown in BattleOverlays) */}
+        {showFallbackInterplayCallout && interplayCallout && (
           <div
             key={interplayCallout.id}
             role="status"
             aria-live="polite"
-            className="pointer-events-none mx-auto my-auto flex flex-col items-center px-4 text-center"
+            className="pointer-events-none fixed inset-x-0 top-[18%] z-30 flex flex-col items-center px-4 text-center"
           >
             <div
               className={`rounded-xl border-2 px-5 py-2 shadow-2xl ${
@@ -701,6 +720,7 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                     const isActiveShield = player.activeCounterPotion === potion.id;
                     const isUrgent =
                       alert?.requiredPotion === potion.id && player.alive && !isActiveShield;
+                    const isDimmedBySpotlight = hasUrgentUnarmed && !isUrgent;
                     const isDisabled = !hasStock || !player.alive || isActiveShield;
 
                     return (
@@ -709,7 +729,9 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                         type="button"
                         disabled={isDisabled}
                         onClick={() => onDrinkPotion?.(potion.id)}
-                        className={`flex min-h-[50px] min-w-[116px] flex-col justify-center rounded-xl border px-2.5 py-1.5 text-left transition-transform ${FOCUS_RING} ${
+                        className={`flex min-h-[50px] min-w-[116px] flex-col justify-center rounded-xl border px-2.5 py-1.5 text-left transition-all ${FOCUS_RING} ${
+                          isDimmedBySpotlight ? 'opacity-35' : 'opacity-100'
+                        } ${
                           isActiveShield
                             ? 'cursor-default border-2 border-sky-300 bg-[#102533] text-sky-100'
                             : isUrgent

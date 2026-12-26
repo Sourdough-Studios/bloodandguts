@@ -21,6 +21,7 @@ import { useGameStore } from '../store/gameStore';
 import { createGrasslandsArena } from './models/grasslandsArena';
 import {
   createSamuraiRig,
+  sampleWeaponBladeWorld,
   updateSamuraiAnimation,
   type SamuraiAnimState,
   type SamuraiRig,
@@ -78,10 +79,20 @@ function mapFighterAnimState(fighter: FighterState, match: MatchState): SamuraiA
       return 'hit_recoil';
     case 'guard':
       return 'guard';
+    case 'parry_flash':
+      return 'parry_flash';
+    case 'parry_riposte':
+      return 'riposte';
     case 'heavy_windup':
       return 'heavy_windup';
     case 'heavy_attack':
       return 'melee_cleave';
+    case 'dash':
+      return 'dash';
+    case 'dash_strike':
+      return 'melee_thrust';
+    case 'drinking_potion':
+      return 'drinking_potion';
     case 'staggered':
     case 'guard_broken':
       return 'stagger';
@@ -95,7 +106,6 @@ function mapFighterAnimState(fighter: FighterState, match: MatchState): SamuraiA
       if (w === 'grenade' || w === 'shurikens') return 'ranged_throw';
       return 'melee_slash';
     }
-    case 'dash':
     case 'move':
       return 'run';
     default:
@@ -367,6 +377,7 @@ export function SceneViewport({
     const keysDown = new Set<string>();
     let mouseAttackHeld = false;
     let rmbGuardHeld = false;
+    let wasHoldingAttack = false;
     let attackHoldDuration = 0;
     let heavyTriggeredFromHold = false;
     let queuedAttack = false;
@@ -439,9 +450,7 @@ export function SceneViewport({
 
       if (store.phase !== 'battle' || pausedRef.current || store.paused) return;
 
-      if (code === 'Space' && !e.repeat) {
-        queuedAttack = true;
-      } else if (code === 'KeyR' && !e.repeat) {
+      if (code === 'KeyR' && !e.repeat) {
         queuedHeavy = true;
       } else if ((code === 'ShiftLeft' || code === 'ShiftRight') && !e.repeat) {
         queuedDash = true;
@@ -457,6 +466,11 @@ export function SceneViewport({
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && keysDown.has('Space')) {
+        if (!heavyTriggeredFromHold && useGameStore.getState().phase === 'battle') {
+          queuedAttack = true;
+        }
+      }
       keysDown.delete(e.code);
     };
 
@@ -464,6 +478,7 @@ export function SceneViewport({
       keysDown.clear();
       mouseAttackHeld = false;
       rmbGuardHeld = false;
+      wasHoldingAttack = false;
       attackHoldDuration = 0;
       heavyTriggeredFromHold = false;
     };
@@ -546,14 +561,20 @@ export function SceneViewport({
           pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
           pointerAimActive = true;
         }
+        // Hold-to-Heavy: do NOT fire light attack on frame-0 down; fire on <220ms release or >=220ms hold!
         mouseAttackHeld = true;
-        queuedAttack = true;
       }
     };
 
     const onPointerUp = (e: PointerEvent) => {
       if (e.pointerType === 'mouse' && e.button === 2) {
         rmbGuardHeld = false;
+      }
+      if (e.pointerType === 'mouse' && e.button === 0 && mouseAttackHeld) {
+        if (!heavyTriggeredFromHold && useGameStore.getState().phase === 'battle') {
+          queuedAttack = true;
+        }
+        mouseAttackHeld = false;
       }
       activeCanvasPointers.delete(e.pointerId);
       if (activeCanvasPointers.size < 2) {
@@ -599,6 +620,8 @@ export function SceneViewport({
     const lookPos = new THREE.Vector3(0, 1.35, 0);
     const lookTargetPos = new THREE.Vector3(0, 1.35, 0);
     const projVec = new THREE.Vector3();
+    const bladeBase = new THREE.Vector3();
+    const bladeTip = new THREE.Vector3();
     const vfxOriginA = { x: 0, y: 0, z: 0 };
     const vfxOriginB = { x: 0, y: 0, z: 0 };
     const playerInput: PlayerInput = {
@@ -640,7 +663,7 @@ export function SceneViewport({
             soundEngine.playDenied();
           }
         } else if (ev.type === 'attack') {
-          soundEngine.playWeaponAttack(ev.weaponId);
+          soundEngine.playWeaponAttack(ev.weaponId, ev.comboStep, ev.flowCount);
           if (ev.archetype === 'melee') {
             const attacker = match.fighters.find((f) => f.id === ev.attackerId);
             const tierHex = attacker
@@ -651,15 +674,43 @@ export function SceneViewport({
             vfxOriginA.z = ev.z + Math.cos(ev.angle) * 1.1;
             vfx.spawnMeleeSlash(vfxOriginA, ev.angle, tierHex);
           }
+        } else if (ev.type === 'dash_strike') {
+          soundEngine.playDashStrike();
+          if (ev.attackerId === 'player') {
+            hapticsEngine.dashStrike();
+          }
+          vfxOriginA.x = ev.x + Math.sin(ev.angle) * 1.3;
+          vfxOriginA.y = 1.25;
+          vfxOriginA.z = ev.z + Math.cos(ev.angle) * 1.3;
+          vfx.spawnMeleeSlash(vfxOriginA, ev.angle, 0x38bdf8);
+        } else if (ev.type === 'parry_riposte') {
+          soundEngine.playParryRiposte();
+          if (ev.attackerId === 'player' || ev.targetId === 'player') {
+            hapticsEngine.parryRiposte();
+            cameraPunch = 1.0;
+          }
+          vfxOriginA.x = ev.x;
+          vfxOriginA.y = 1.3;
+          vfxOriginA.z = ev.z;
+          vfx.spawnAnimeCrossFlash(vfxOriginA, 0xffd700, 1.35);
+          shakeTrauma = Math.min(1, shakeTrauma + 0.55);
         } else if (ev.type === 'hit') {
+          const attacker = match.fighters.find((f) => f.id === ev.attackerId);
           const heavy =
             ev.weaponId === 'axe' ||
             ev.weaponId === 'grenade_launcher' ||
-            ev.weaponId === 'trident';
-          soundEngine.playHit(heavy);
+            ev.weaponId === 'trident' ||
+            attacker?.action === 'heavy_attack' ||
+            attacker?.action === 'parry_riposte';
+          soundEngine.playHit(heavy, attacker?.comboStep, attacker?.flowCount);
           if (ev.attackerId === 'player' || ev.targetId === 'player') {
-            if (heavy) hapticsEngine.heavyHit();
-            else hapticsEngine.lightHit();
+            if (ev.attackerId === 'player' && !heavy && attacker) {
+              hapticsEngine.comboStrike(attacker.comboStep);
+            } else if (heavy) {
+              hapticsEngine.heavyHit();
+            } else {
+              hapticsEngine.lightHit();
+            }
           }
           vfxOriginA.x = ev.x;
           vfxOriginA.y = 1.3;
@@ -1103,27 +1154,32 @@ export function SceneViewport({
             aimGroup.visible = false;
           }
 
-          // Hold Attack (>280ms) on Desktop triggers Heavy Guard-Break
-          const holdingDesktopAttack = mouseAttackHeld || keysDown.has('Space');
-          if (holdingDesktopAttack) {
+          // True Hold-to-Heavy (<220ms tap release = Quick Strike/Combo, >=220ms hold = Heavy Guard-Break, ZERO frame-0 light whiff!)
+          const holdingAttack = mouseAttackHeld || keysDown.has('Space') || touch.attackHeld;
+          if (holdingAttack) {
             attackHoldDuration += dt;
-            if (attackHoldDuration >= 0.28 && !heavyTriggeredFromHold) {
+            if (attackHoldDuration >= 0.22 && !heavyTriggeredFromHold) {
               queuedHeavy = true;
               heavyTriggeredFromHold = true;
             }
           } else {
+            if (wasHoldingAttack && !heavyTriggeredFromHold) {
+              queuedAttack = true;
+            } else if (touch.attackQueued && !heavyTriggeredFromHold) {
+              // Sub-frame ultra-fast touch tap (down + up within same rAF)
+              queuedAttack = true;
+            }
             attackHoldDuration = 0;
             heavyTriggeredFromHold = false;
           }
+          wasHoldingAttack = holdingAttack;
 
           playerInput.aimAngle = computedAimAngle;
           playerInput.aimX = computedAimAngle !== null ? aimWorld.x : null;
           playerInput.aimZ = computedAimAngle !== null ? aimWorld.z : null;
           playerInput.guard = keysDown.has('KeyF') || rmbGuardHeld || touch.guardHeld;
           playerInput.heavyAttack = queuedHeavy || touch.heavyQueued;
-          playerInput.attack =
-            !playerInput.heavyAttack &&
-            (queuedAttack || mouseAttackHeld || touch.attackHeld || touch.attackQueued);
+          playerInput.attack = !playerInput.heavyAttack && queuedAttack;
           playerInput.dash = queuedDash || touch.dashQueued;
           playerInput.useSpecial = queuedSpecial || touch.specialQueued || hudQ.specialQueued;
           playerInput.drinkPotion = queuedPotion ?? touch.potionQueued ?? hudQ.potionQueued;
@@ -1180,8 +1236,29 @@ export function SceneViewport({
 
               const animState = mapFighterAnimState(f, activeMatch);
               const speedMag = Math.hypot(f.vx, f.vz) / 8;
-              updateSamuraiAnimation(rig, { state: animState, speed: speedMag }, dt);
+              updateSamuraiAnimation(
+                rig,
+                {
+                  state: animState,
+                  speed: speedMag,
+                  progress: f.actionProgress,
+                  comboStep: f.comboStep,
+                  hitstopActive: activeMatch.hitstopActive,
+                },
+                dt,
+              );
               rig.setRageMode(f.bossPhase === 2 || f.flowCount >= 5);
+
+              // 16-segment blade-mounted dynamic ribbon trails (zero per-frame allocations)
+              const bladeActive =
+                f.alive &&
+                (f.action === 'attack' ||
+                  f.action === 'heavy_attack' ||
+                  f.action === 'dash_strike' ||
+                  f.action === 'parry_riposte');
+              sampleWeaponBladeWorld(rig, bladeBase, bladeTip);
+              const trailHex = hexStringToNumber(TIERS[f.weaponTier].material.emissiveHex);
+              vfx.updateBladeTrail(f.id, bladeBase, bladeTip, bladeActive, trailHex);
 
               const showOverhead =
                 f.alive &&

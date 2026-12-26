@@ -154,9 +154,12 @@ export type FighterActionState =
   | 'idle'
   | 'move'
   | 'attack'
+  | 'dash_strike'
+  | 'parry_riposte'
   | 'heavy_windup'
   | 'heavy_attack'
   | 'guard'
+  | 'parry_flash'
   | 'guard_broken'
   | 'staggered'
   | 'dash'
@@ -164,6 +167,14 @@ export type FighterActionState =
   | 'drinking_potion'
   | 'hit'
   | 'ko';
+
+export type AttackKind =
+  | 'combo_1'
+  | 'combo_2'
+  | 'combo_3'
+  | 'heavy'
+  | 'dash_strike'
+  | 'parry_riposte';
 
 export interface FighterState {
   id: string;
@@ -189,6 +200,13 @@ export interface FighterState {
   facingAngle: number;
   action: FighterActionState;
   actionTimer: number;
+  actionDuration: number;
+  actionProgress: number;
+  comboStep: 0 | 1 | 2;
+  comboWindowTimer: number;
+  dashStrikeWindowTimer: number;
+  riposteTimer: number;
+  riposteTargetId: string | null;
   attackCooldown: number;
   dashCooldown: number;
   specialCooldown: number;
@@ -393,6 +411,26 @@ export type CombatEvent =
       attackerId: string;
       weaponId: WeaponId;
       archetype: WeaponArchetype;
+      attackKind: AttackKind;
+      comboStep: 0 | 1 | 2;
+      flowCount: number;
+      x: number;
+      z: number;
+      angle: number;
+    }
+  | {
+      type: 'dash_strike';
+      attackerId: string;
+      weaponId: WeaponId;
+      x: number;
+      z: number;
+      angle: number;
+    }
+  | {
+      type: 'parry_riposte';
+      attackerId: string;
+      targetId: string | null;
+      weaponId: WeaponId;
       x: number;
       z: number;
       angle: number;
@@ -487,6 +525,7 @@ export interface MatchState {
   introTimer: number;
   introCountdown: 3 | 2 | 1 | 0;
   hitstopTimer: number;
+  hitstopActive: boolean;
   koSlowMoTimer: number;
   pendingOutcome: 'victory' | 'defeat' | null;
   elapsedTime: number;

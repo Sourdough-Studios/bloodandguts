@@ -14,6 +14,7 @@ import {
 } from './catalog';
 import type {
   ActiveSpecialCast,
+  AttackKind,
   CombatEvent,
   CombatMode,
   FighterState,
@@ -37,6 +38,10 @@ export const PLAYER_TEAM_ID = 'player_team';
 export const INTRO_DURATION_SECONDS = 2.0;
 export const KO_SLOWMO_DURATION = 0.85;
 export const POST_HIT_INVULN_SECONDS = 0.65;
+export const COMBO_HIT_INVULN_SECONDS = 0.22;
+export const COMBO_WINDOW_SECONDS = 0.9;
+export const DASH_STRIKE_WINDOW_SECONDS = 0.18;
+export const RIPOSTE_WINDOW_SECONDS = 0.45;
 export const PARRY_WINDOW_SECONDS = 0.24;
 export const HEAVY_WINDUP_SECONDS = 0.42;
 export const MAX_GUARD_STAMINA = 3;
@@ -49,6 +54,17 @@ export const DASH_DURATION = 0.22;
 export const DASH_COOLDOWN = 1.75;
 export const COUNTER_POTION_WINDOW = 2.2;
 export const FIGHTER_HIT_RADIUS = 1.05;
+
+function setFighterAction(
+  fighter: FighterState,
+  action: FighterState['action'],
+  duration: number,
+): void {
+  fighter.action = action;
+  fighter.actionTimer = duration;
+  fighter.actionDuration = duration;
+  fighter.actionProgress = 0;
+}
 
 function getMeleeLunge(weaponId: WeaponId): number {
   switch (weaponId) {
@@ -195,6 +211,13 @@ function createFighter(params: {
     facingAngle: params.facingAngle,
     action: 'idle',
     actionTimer: 0,
+    actionDuration: 0,
+    actionProgress: 0,
+    comboStep: 0,
+    comboWindowTimer: 0,
+    dashStrikeWindowTimer: 0,
+    riposteTimer: 0,
+    riposteTargetId: null,
     attackCooldown: 0,
     dashCooldown: 0,
     specialCooldown: params.isPlayer ? 0 : 4.2,
@@ -552,6 +575,7 @@ export function createMatch(options: CreateMatchOptions): MatchState {
     introTimer: INTRO_DURATION_SECONDS,
     introCountdown: 3,
     hitstopTimer: 0,
+    hitstopActive: false,
     koSlowMoTimer: 0,
     pendingOutcome: null,
     elapsedTime: 0,
@@ -764,6 +788,7 @@ function applyHitsToFighter(
   bypassDashIframe = false,
   isHeavyStrike = false,
   bypassGuard = false,
+  attackKind: AttackKind = 'combo_1',
 ): void {
   if (!target.alive || hits <= 0) return;
 
@@ -772,7 +797,7 @@ function applyHitsToFighter(
     return;
   }
 
-  // Post-hit breathing room (0.65s i-frames) prevents 2-second mash-melting while keeping exact hit HP!
+  // Dynamic post-hit invuln: 0.22s for Combo 1-2 / rapid weapons so combos connect smoothly; 0.65s for Finishers/Heavy/Special!
   if (!bypassDashIframe && target.invulnTimer > 0) {
     return;
   }
@@ -782,8 +807,11 @@ function applyHitsToFighter(
   // Samurai Guard & Perfect Parry interplay
   if (!bypassGuard && target.guardActive) {
     if (target.parryWindowTimer > 0) {
-      // PERFECT PARRY! 95ms freeze-frame, stagger attacker 1.0s, +35% Special refund, +2 Flow
+      // PERFECT PARRY! 95ms freeze-frame, parry_flash pose, 0.45s Riposte window, stagger attacker 1.0s, +35% Special refund, +2 Flow
       target.parryWindowTimer = 0;
+      target.riposteTimer = RIPOSTE_WINDOW_SECONDS;
+      target.riposteTargetId = attacker?.id ?? null;
+      setFighterAction(target, 'parry_flash', 0.24);
       const specCd = SPECIAL_ABILITIES[target.specialAbility].cooldown;
       target.specialCooldown = Math.max(0, target.specialCooldown - specCd * 0.35);
       bumpFlow(target, 2, events, state);
@@ -792,12 +820,12 @@ function applyHitsToFighter(
       }
       if (state) {
         state.hitstopTimer = Math.max(state.hitstopTimer, 0.095);
+        state.hitstopActive = true;
       }
       if (attacker && attacker.alive) {
         attacker.heavyPending = false;
         attacker.heavyWindupTimer = 0;
-        attacker.action = 'staggered';
-        attacker.actionTimer = 1.0;
+        setFighterAction(attacker, 'staggered', 1.0);
         attacker.attackCooldown = Math.max(attacker.attackCooldown, 1.0);
         const adx = attacker.x - target.x;
         const adz = attacker.z - target.z;
@@ -826,14 +854,14 @@ function applyHitsToFighter(
       target.guardActive = false;
       target.guardStamina = 0;
       target.aiGuardHoldTimer = 0;
-      target.action = 'guard_broken';
-      target.actionTimer = 1.15;
+      setFighterAction(target, 'guard_broken', 1.15);
       bumpFlow(attacker, 2, events, state);
       if (attacker?.isPlayer && state) {
         state.combatStats.guardBreaks += 1;
       }
       if (state) {
         state.hitstopTimer = Math.max(state.hitstopTimer, 0.085);
+        state.hitstopActive = true;
       }
       events.push({
         type: 'guard_break',
@@ -850,8 +878,7 @@ function applyHitsToFighter(
       if (target.guardStamina < 1) {
         target.guardActive = false;
         target.aiGuardHoldTimer = 0;
-        target.action = 'guard_broken';
-        target.actionTimer = 0.6;
+        setFighterAction(target, 'guard_broken', 0.6);
       }
       const srcX = originX ?? attacker?.x ?? target.x;
       const srcZ = originZ ?? attacker?.z ?? target.z;
@@ -865,6 +892,7 @@ function applyHitsToFighter(
       }
       if (state) {
         state.hitstopTimer = Math.max(state.hitstopTimer, 0.035);
+        state.hitstopActive = true;
       }
       events.push({
         type: 'guard_block',
@@ -887,18 +915,31 @@ function applyHitsToFighter(
 
   target.hitsRemaining = Math.max(0, target.hitsRemaining - hits);
   target.hitFlashTimer = 0.25;
-  target.invulnTimer = POST_HIT_INVULN_SECONDS;
+
+  // Dynamic invuln: short (0.22s) on Combo 1-2 / rapid weapons so 3-hit combos flow; full 0.65s on Finisher/Heavy/Riposte/Special!
+  const isRapidComboHit =
+    !bypassDashIframe &&
+    !isHeavyStrike &&
+    (attackKind === 'combo_1' || attackKind === 'combo_2') &&
+    WEAPONS[weaponId].archetype !== 'explosive';
+  target.invulnTimer = isRapidComboHit ? COMBO_HIT_INVULN_SECONDS : POST_HIT_INVULN_SECONDS;
   target.flowCount = 0;
   target.flowTimer = 0;
 
-  bumpFlow(attacker, 1, events, state);
+  const flowBonus = attackKind === 'combo_3' || attackKind === 'parry_riposte' ? 2 : 1;
+  bumpFlow(attacker, flowBonus, events, state);
 
   const srcX = originX ?? attacker?.x ?? target.x;
   const srcZ = originZ ?? attacker?.z ?? target.z;
   const dx = target.x - srcX;
   const dz = target.z - srcZ;
   const dist = Math.hypot(dx, dz);
-  const kb = isHeavyStrike ? Math.max(2.6, getWeaponKnockback(weaponId) * 1.45) : getWeaponKnockback(weaponId);
+  let kb = getWeaponKnockback(weaponId);
+  if (isHeavyStrike) kb = Math.max(2.6, kb * 1.45);
+  else if (attackKind === 'combo_3') kb = Math.max(2.1, kb * 1.8);
+  else if (attackKind === 'parry_riposte') kb = Math.max(2.4, kb * 1.6);
+  else if (attackKind === 'dash_strike') kb = Math.max(1.6, kb * 1.25);
+
   if (dist > 0.001 && kb > 0) {
     const pushed = clampToArena(target.x + (dx / dist) * kb, target.z + (dz / dist) * kb);
     target.x = pushed.x;
@@ -906,8 +947,16 @@ function applyHitsToFighter(
   }
 
   if (state) {
-    const stopDur = isHeavyStrike ? 0.07 : isHeavyWeapon(weaponId) || hits >= 2 ? 0.06 : 0.045;
+    const stopDur =
+      attackKind === 'parry_riposte'
+        ? 0.095
+        : isHeavyStrike || attackKind === 'combo_3'
+          ? 0.07
+          : isHeavyWeapon(weaponId) || hits >= 2
+            ? 0.06
+            : 0.04;
     state.hitstopTimer = Math.max(state.hitstopTimer, stopDur);
+    state.hitstopActive = true;
   }
 
   events.push({
@@ -1019,8 +1068,7 @@ export function triggerDrinkPotion(
 
   fighter.activeCounterPotion = potionId;
   fighter.activeCounterTimer = COUNTER_POTION_WINDOW;
-  fighter.action = 'drinking_potion';
-  fighter.actionTimer = 0.35;
+  setFighterAction(fighter, 'drinking_potion', 0.35);
 
   events.push({
     type: 'potion_drink',
@@ -1037,8 +1085,7 @@ function startHeavyWindup(attacker: FighterState, events: CombatEvent[]): void {
   attacker.guardActive = false;
   attacker.heavyPending = true;
   attacker.heavyWindupTimer = HEAVY_WINDUP_SECONDS;
-  attacker.action = 'heavy_windup';
-  attacker.actionTimer = HEAVY_WINDUP_SECONDS;
+  setFighterAction(attacker, 'heavy_windup', HEAVY_WINDUP_SECONDS);
   events.push({
     type: 'heavy_windup',
     attackerId: attacker.id,
@@ -1057,22 +1104,121 @@ function executeAttack(
   events: CombatEvent[],
   state?: MatchState,
   isHeavyStrike = false,
+  overrideKind?: 'dash_strike' | 'parry_riposte',
 ): void {
   const weapon = WEAPONS[attacker.weaponId];
   const tierScale = TIERS[attacker.weaponTier].cooldownScale;
   const allyTempoScale = attacker.isAllyAcer ? 1.35 : 1.0;
   const bossRageScale = attacker.bossPhase === 2 ? 0.78 : 1.0;
 
+  // Determine contextual AttackKind & 3-hit rhythmic combo progression
+  let attackKind: AttackKind = 'combo_1';
+  if (overrideKind === 'parry_riposte') {
+    attackKind = 'parry_riposte';
+    attacker.comboStep = 0;
+    attacker.comboWindowTimer = COMBO_WINDOW_SECONDS;
+    attacker.riposteTimer = 0;
+    const riposteTarget = attacker.riposteTargetId
+      ? fighters.find((f) => f.id === attacker.riposteTargetId && f.alive)
+      : findNearestEnemy(attacker, fighters);
+    attacker.riposteTargetId = null;
+    if (riposteTarget) {
+      const rdx = riposteTarget.x - attacker.x;
+      const rdz = riposteTarget.z - attacker.z;
+      const rdist = Math.hypot(rdx, rdz);
+      if (rdist > 0.01) {
+        attacker.facingAngle = Math.atan2(rdx, rdz);
+        const closeStep = Math.min(4.2, Math.max(0, rdist - 1.5));
+        const closed = clampToArena(
+          attacker.x + (rdx / rdist) * closeStep,
+          attacker.z + (rdz / rdist) * closeStep,
+        );
+        attacker.x = closed.x;
+        attacker.z = closed.z;
+      }
+    }
+    const specCd = SPECIAL_ABILITIES[attacker.specialAbility].cooldown;
+    attacker.specialCooldown = Math.max(0, attacker.specialCooldown - specCd * 0.5);
+    events.push({
+      type: 'parry_riposte',
+      attackerId: attacker.id,
+      targetId: riposteTarget?.id ?? null,
+      weaponId: attacker.weaponId,
+      x: attacker.x,
+      z: attacker.z,
+      angle: attacker.facingAngle,
+    });
+  } else if (overrideKind === 'dash_strike') {
+    attackKind = 'dash_strike';
+    attacker.comboStep = 0;
+    attacker.comboWindowTimer = COMBO_WINDOW_SECONDS;
+    attacker.dashStrikeWindowTimer = 0;
+    events.push({
+      type: 'dash_strike',
+      attackerId: attacker.id,
+      weaponId: attacker.weaponId,
+      x: attacker.x,
+      z: attacker.z,
+      angle: attacker.facingAngle,
+    });
+  } else if (isHeavyStrike) {
+    attackKind = 'heavy';
+    attacker.comboStep = 0;
+    attacker.comboWindowTimer = 0;
+  } else {
+    if (attacker.comboWindowTimer > 0) {
+      attacker.comboStep = ((attacker.comboStep + 1) % 3) as 0 | 1 | 2;
+    } else {
+      attacker.comboStep = 0;
+    }
+    attacker.comboWindowTimer = COMBO_WINDOW_SECONDS;
+    attackKind =
+      attacker.comboStep === 0 ? 'combo_1' : attacker.comboStep === 1 ? 'combo_2' : 'combo_3';
+  }
+
   attacker.guardActive = false;
+  const comboCdScale =
+    attackKind === 'combo_2'
+      ? 0.84
+      : attackKind === 'combo_3'
+        ? 1.15
+        : attackKind === 'heavy'
+          ? 1.25
+          : 1.0;
   attacker.attackCooldown =
-    weapon.cooldown * tierScale * allyTempoScale * bossRageScale * (isHeavyStrike ? 1.25 : 1.0);
-  attacker.action = isHeavyStrike ? 'heavy_attack' : 'attack';
-  attacker.actionTimer = isHeavyStrike ? 0.34 : 0.28;
+    weapon.cooldown * tierScale * allyTempoScale * bossRageScale * comboCdScale;
+
+  const animAction: FighterState['action'] =
+    attackKind === 'parry_riposte'
+      ? 'parry_riposte'
+      : attackKind === 'dash_strike'
+        ? 'dash_strike'
+        : isHeavyStrike
+          ? 'heavy_attack'
+          : 'attack';
+  const animDur =
+    attackKind === 'parry_riposte'
+      ? 0.36
+      : attackKind === 'dash_strike'
+        ? 0.32
+        : isHeavyStrike || attackKind === 'combo_3'
+          ? 0.34
+          : 0.28;
+  setFighterAction(attacker, animAction, animDur);
   attacker.swingActiveTimer = SWING_CLASH_WINDOW;
 
-  // Micro forward-lunge on melee swings (extra lunge on Heavy Guard-Break)
+  // Micro forward-lunge on melee swings (massive +2.4u Iaijutsu lunge on Dash-Strike, extra lunge on Heavy/Finisher)
   const baseLunge = getMeleeLunge(attacker.weaponId);
-  const lunge = isHeavyStrike ? Math.max(0.95, baseLunge + 0.5) : baseLunge;
+  const lunge =
+    attackKind === 'dash_strike'
+      ? 2.4
+      : attackKind === 'parry_riposte'
+        ? 0.65
+        : isHeavyStrike
+          ? Math.max(0.95, baseLunge + 0.5)
+          : attackKind === 'combo_3'
+            ? Math.max(0.85, baseLunge * 1.35)
+            : baseLunge;
   if (lunge > 0) {
     const nextPos = clampToArena(
       attacker.x + Math.sin(attacker.facingAngle) * lunge,
@@ -1087,19 +1233,40 @@ function executeAttack(
     attackerId: attacker.id,
     weaponId: attacker.weaponId,
     archetype: weapon.archetype,
+    attackKind,
+    comboStep: attacker.comboStep,
+    flowCount: attacker.flowCount,
     x: attacker.x,
     z: attacker.z,
     angle: attacker.facingAngle,
   });
 
-  // Melee hit check (pure melee weapons, Trident hybrid, OR Heavy Guard-Break lunge)
-  if (weapon.archetype === 'melee' || weapon.id === 'trident' || isHeavyStrike) {
-    const meleeRange = isHeavyStrike
-      ? Math.max(3.9, weapon.archetype === 'melee' ? weapon.range + 0.6 : 3.9)
-      : weapon.id === 'trident'
-        ? 3.8
-        : weapon.range;
-    const halfArc = (isHeavyStrike ? Math.max(weapon.swingArcRad || 1.4, 1.8) : weapon.swingArcRad || 1.2) * 0.5;
+  // Melee hit check (pure melee weapons, Trident hybrid, Heavy Guard-Break, Dash-Strike, or Parry Riposte)
+  const isMeleeHitCheck =
+    weapon.archetype === 'melee' ||
+    weapon.id === 'trident' ||
+    isHeavyStrike ||
+    attackKind === 'dash_strike' ||
+    attackKind === 'parry_riposte';
+  if (isMeleeHitCheck) {
+    const meleeRange =
+      attackKind === 'parry_riposte'
+        ? Math.max(4.1, weapon.range + 0.8)
+        : attackKind === 'dash_strike'
+          ? Math.max(4.0, weapon.archetype === 'melee' ? weapon.range + 0.5 : 4.0)
+          : isHeavyStrike
+            ? Math.max(3.9, weapon.archetype === 'melee' ? weapon.range + 0.6 : 3.9)
+            : weapon.id === 'trident'
+              ? 3.8
+              : attackKind === 'combo_3'
+                ? weapon.range * 1.15
+                : weapon.range;
+    const baseArc = weapon.swingArcRad || 1.25;
+    const arcMult = attackKind === 'combo_3' ? 1.35 : 1.0;
+    const halfArc =
+      (isHeavyStrike || attackKind === 'parry_riposte'
+        ? Math.max(baseArc, 1.8)
+        : baseArc * arcMult) * 0.5;
     for (const target of fighters) {
       if (!target.alive || target.id === attacker.id || target.teamId === attacker.teamId) continue;
       const dx = target.x - attacker.x;
@@ -1114,7 +1281,12 @@ function executeAttack(
       }
 
       // Simultaneous Weapon Clash! Two melee swings colliding in range bounce both samurai back in sparks!
-      if (!isHeavyStrike && target.swingActiveTimer > 0 && WEAPONS[target.weaponId].archetype === 'melee') {
+      if (
+        !isHeavyStrike &&
+        attackKind !== 'parry_riposte' &&
+        target.swingActiveTimer > 0 &&
+        WEAPONS[target.weaponId].archetype === 'melee'
+      ) {
         target.swingActiveTimer = 0;
         attacker.swingActiveTimer = 0;
         const clashDist = Math.max(0.001, dist);
@@ -1130,6 +1302,7 @@ function executeAttack(
         bumpFlow(target, 1, events, state);
         if (state) {
           state.hitstopTimer = Math.max(state.hitstopTimer, 0.08);
+          state.hitstopActive = true;
           if (attacker.isPlayer || target.isPlayer) {
             state.combatStats.clashes += 1;
           }
@@ -1154,8 +1327,10 @@ function executeAttack(
         state,
         attacker.x,
         attacker.z,
-        false,
+        attackKind === 'parry_riposte',
         isHeavyStrike,
+        attackKind === 'parry_riposte',
+        attackKind,
       );
     }
   }
@@ -1273,8 +1448,7 @@ export function triggerSpecialAbility(
     .map((f) => f.id);
 
   caster.specialCooldown = spec.cooldown * tierScale * (caster.bossPhase === 2 ? 0.78 : 1.0);
-  caster.action = 'casting_special';
-  caster.actionTimer = 0.55;
+  setFighterAction(caster, 'casting_special', 0.55);
 
   const cast: ActiveSpecialCast = {
     id: nextUid('spec'),
@@ -1730,16 +1904,18 @@ export function stepMatch(
     return events;
   }
 
-  // Punchy 45-60ms hitstop freeze-frame on heavy/clean hits
+  // Punchy 40-95ms hitstop freeze-frame on heavy/clean hits, parries, and clashes
   if (state.hitstopTimer > 0) {
     state.hitstopTimer = Math.max(0, state.hitstopTimer - rawDt);
+    state.hitstopActive = state.hitstopTimer > 0;
     return events;
   }
+  state.hitstopActive = false;
 
   const dt = rawDt;
   state.elapsedTime += dt;
 
-  // Tick fighter cooldowns, timers, Flow combo, Guard Stamina, and Heavy Windup releases
+  // Tick fighter cooldowns, timers, Flow combo, Guard Stamina, Combo/Dash-Strike/Riposte windows, and Heavy Windup releases
   for (const f of state.fighters) {
     if (!f.alive) continue;
     f.attackCooldown = Math.max(0, f.attackCooldown - dt);
@@ -1753,6 +1929,21 @@ export function stepMatch(
     f.invulnTimer = Math.max(0, f.invulnTimer - dt);
     f.parryWindowTimer = Math.max(0, f.parryWindowTimer - dt);
     f.swingActiveTimer = Math.max(0, f.swingActiveTimer - dt);
+    f.dashStrikeWindowTimer = Math.max(0, f.dashStrikeWindowTimer - dt);
+
+    if (f.comboWindowTimer > 0) {
+      f.comboWindowTimer = Math.max(0, f.comboWindowTimer - dt);
+      if (f.comboWindowTimer <= 0) {
+        f.comboStep = 0;
+      }
+    }
+
+    if (f.riposteTimer > 0) {
+      f.riposteTimer = Math.max(0, f.riposteTimer - dt);
+      if (f.riposteTimer <= 0) {
+        f.riposteTargetId = null;
+      }
+    }
 
     if (f.flowTimer > 0) {
       f.flowTimer = Math.max(0, f.flowTimer - dt);
@@ -1783,9 +1974,19 @@ export function stepMatch(
     }
 
     if (f.actionTimer > 0) {
+      const wasDashing = f.action === 'dash';
       f.actionTimer = Math.max(0, f.actionTimer - dt);
+      f.actionProgress =
+        f.actionDuration > 0
+          ? Math.min(1, Math.max(0, 1 - f.actionTimer / f.actionDuration))
+          : 1;
       if (f.actionTimer <= 0 && f.action !== 'ko' && f.action !== 'guard') {
+        if (wasDashing) {
+          f.dashStrikeWindowTimer = DASH_STRIKE_WINDOW_SECONDS;
+        }
         f.action = 'idle';
+        f.actionDuration = 0;
+        f.actionProgress = 0;
       }
     }
   }
@@ -1828,8 +2029,7 @@ export function stepMatch(
       player.facingAngle = Math.atan2(dashDirX, dashDirZ);
       player.vx = dashDirX * DASH_SPEED;
       player.vz = dashDirZ * DASH_SPEED;
-      player.action = 'dash';
-      player.actionTimer = DASH_DURATION;
+      setFighterAction(player, 'dash', DASH_DURATION);
       player.dashCooldown = DASH_COOLDOWN;
       events.push({
         type: 'dash',
@@ -1879,7 +2079,7 @@ export function stepMatch(
           }
         }
         startHeavyWindup(player, events);
-      } else if (input.attack && player.attackCooldown <= 0) {
+      } else if (input.attack && (player.attackCooldown <= 0 || player.riposteTimer > 0 || player.action === 'dash')) {
         // Gentle auto-aim toward nearest enemy when player didn't pass an explicit aimAngle
         if (input.aimAngle == null) {
           const nearest = findNearestEnemy(player, state.fighters);
@@ -1891,7 +2091,14 @@ export function stepMatch(
             }
           }
         }
-        executeAttack(player, state.fighters, state.projectiles, events, state, false);
+        // Contextual Parry Riposte -> Dash-Strike -> 3-Hit Rhythmic Auto-Combo!
+        if (player.riposteTimer > 0) {
+          executeAttack(player, state.fighters, state.projectiles, events, state, false, 'parry_riposte');
+        } else if (player.action === 'dash' || player.dashStrikeWindowTimer > 0) {
+          executeAttack(player, state.fighters, state.projectiles, events, state, false, 'dash_strike');
+        } else {
+          executeAttack(player, state.fighters, state.projectiles, events, state, false);
+        }
       }
     }
   }

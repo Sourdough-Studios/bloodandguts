@@ -138,14 +138,19 @@ describe('soundEngine', () => {
       engine.playWeaponAttack('sword');
       engine.playWeaponAttack('shurikens');
       engine.playDash();
+      engine.playDashStrike();
       engine.playWeaponClash();
+      engine.playClashGrind();
       engine.playPerfectParry();
+      engine.playParryRiposte();
       engine.playHeavyCharge();
       engine.playGuardBlock();
       engine.playGuardBreak();
       engine.playFlowUp(3);
       engine.playBossRage();
-      engine.playHit();
+      engine.playLastHitHeartbeat();
+      engine.playHit(false, 2, 5);
+      engine.playKoGroundThud();
       engine.playHit(true);
       engine.playExplosion();
       engine.playSpecialCast('lava_rise');
@@ -184,13 +189,18 @@ describe('soundEngine', () => {
     expect(typeof soundEngine.playCountdownTick).toBe('function');
     expect(typeof soundEngine.playWeaponAttack).toBe('function');
     expect(typeof soundEngine.playDash).toBe('function');
+    expect(typeof soundEngine.playDashStrike).toBe('function');
     expect(typeof soundEngine.playWeaponClash).toBe('function');
+    expect(typeof soundEngine.playClashGrind).toBe('function');
     expect(typeof soundEngine.playPerfectParry).toBe('function');
+    expect(typeof soundEngine.playParryRiposte).toBe('function');
     expect(typeof soundEngine.playHeavyCharge).toBe('function');
     expect(typeof soundEngine.playGuardBlock).toBe('function');
     expect(typeof soundEngine.playGuardBreak).toBe('function');
     expect(typeof soundEngine.playFlowUp).toBe('function');
     expect(typeof soundEngine.playBossRage).toBe('function');
+    expect(typeof soundEngine.playLastHitHeartbeat).toBe('function');
+    expect(typeof soundEngine.playKoGroundThud).toBe('function');
     expect(typeof soundEngine.playHit).toBe('function');
     expect(typeof soundEngine.playExplosion).toBe('function');
     expect(typeof soundEngine.playSpecialCast).toBe('function');
@@ -358,15 +368,22 @@ describe('soundEngine', () => {
       ['playCountdownTick(1)', () => engine.playCountdownTick(1)],
       ['playCountdownTick(0)', () => engine.playCountdownTick(0)],
       ['playDash', () => engine.playDash()],
+      ['playDashStrike', () => engine.playDashStrike()],
+      ['playWeaponAttack(sword, combo 1, flow 3)', () => engine.playWeaponAttack('sword', 1, 3)],
+      ['playWeaponAttack(sword, combo 2, flow 8)', () => engine.playWeaponAttack('sword', 2, 8)],
       ['playWeaponClash', () => engine.playWeaponClash()],
+      ['playClashGrind', () => engine.playClashGrind()],
       ['playPerfectParry', () => engine.playPerfectParry()],
+      ['playParryRiposte', () => engine.playParryRiposte()],
       ['playHeavyCharge', () => engine.playHeavyCharge()],
       ['playGuardBlock', () => engine.playGuardBlock()],
       ['playGuardBreak', () => engine.playGuardBreak()],
       ['playFlowUp(2)', () => engine.playFlowUp(2)],
       ['playFlowUp(5)', () => engine.playFlowUp(5)],
       ['playBossRage', () => engine.playBossRage()],
-      ['playHit(false)', () => engine.playHit(false)],
+      ['playLastHitHeartbeat', () => engine.playLastHitHeartbeat()],
+      ['playHit(false, 2, 5)', () => engine.playHit(false, 2, 5)],
+      ['playKoGroundThud', () => engine.playKoGroundThud()],
       ['playHit(true)', () => engine.playHit(true)],
       ['playExplosion', () => engine.playExplosion()],
       ['playSpecialWarning', () => engine.playSpecialWarning()],
