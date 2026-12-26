@@ -48,7 +48,18 @@ interface TelegraphRing {
   mat: THREE.MeshBasicMaterial;
 }
 
+interface FloatingPopupSlot {
+  active: boolean;
+  age: number;
+  duration: number;
+  worldX: number;
+  worldY: number;
+  worldZ: number;
+  baseScale: number;
+}
+
 const MAX_EDGE_INDICATORS = 8;
+const MAX_FLOATING_POPUPS = 12;
 const RIVAL_TRIM_PALETTE = [0xdc2626, 0x2563eb, 0xd97706, 0x9333ea, 0xe11d48, 0x0891b2];
 
 const SKY_DAY = new THREE.Color(0x9ec8e8);
@@ -129,6 +140,7 @@ export function SceneViewport({
 }: SceneViewportProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const indicatorElsRef = useRef<(HTMLDivElement | null)[]>([]);
+  const popupElsRef = useRef<(HTMLDivElement | null)[]>([]);
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
   const onTogglePauseRef = useRef(onTogglePause);
@@ -294,6 +306,104 @@ export function SceneViewport({
       }
     };
 
+    // Pre-allocated 12-slot zero-re-render 3D-projected floating combat popups
+    const popupSlots: FloatingPopupSlot[] = Array.from({ length: MAX_FLOATING_POPUPS }, () => ({
+      active: false,
+      age: 0,
+      duration: 0.78,
+      worldX: 0,
+      worldY: 1.85,
+      worldZ: 0,
+      baseScale: 1,
+    }));
+
+    const clearAllPopups = () => {
+      for (let i = 0; i < MAX_FLOATING_POPUPS; i++) {
+        popupSlots[i].active = false;
+        const el = popupElsRef.current[i];
+        if (el) el.style.display = 'none';
+      }
+    };
+
+    const spawnPopup = (
+      x: number,
+      y: number,
+      z: number,
+      text: string,
+      color: string,
+      borderColor: string,
+      baseScale = 1.0,
+      duration = 0.78,
+    ) => {
+      let chosen = 0;
+      let oldestAge = -1;
+      for (let i = 0; i < MAX_FLOATING_POPUPS; i++) {
+        if (!popupSlots[i].active) {
+          chosen = i;
+          break;
+        }
+        if (popupSlots[i].age > oldestAge) {
+          oldestAge = popupSlots[i].age;
+          chosen = i;
+        }
+      }
+      const slot = popupSlots[chosen];
+      slot.active = true;
+      slot.age = 0;
+      slot.duration = duration;
+      slot.worldX = x + ((chosen % 3) - 1) * 0.28;
+      slot.worldY = y;
+      slot.worldZ = z;
+      slot.baseScale = baseScale;
+      const el = popupElsRef.current[chosen];
+      if (el) {
+        el.textContent = text;
+        el.style.color = color;
+        el.style.borderColor = borderColor;
+        el.style.opacity = '1';
+        el.style.display = 'inline-flex';
+      }
+    };
+
+    const updateFloatingPopups = (dt: number, reduced: boolean) => {
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      if (w <= 0 || h <= 0) return;
+
+      for (let i = 0; i < MAX_FLOATING_POPUPS; i++) {
+        const slot = popupSlots[i];
+        if (!slot.active) continue;
+        slot.age += dt;
+        const el = popupElsRef.current[i];
+        if (slot.age >= slot.duration || !el) {
+          slot.active = false;
+          if (el) el.style.display = 'none';
+          continue;
+        }
+
+        const t = slot.age / slot.duration;
+        const riseY = reduced ? 0.35 : 0.95 * (1 - (1 - t) * (1 - t));
+        projVec.set(slot.worldX, slot.worldY + riseY, slot.worldZ).project(camera);
+        if (projVec.z > 1) {
+          el.style.display = 'none';
+          continue;
+        }
+
+        const px = (projVec.x * 0.5 + 0.5) * w;
+        const py = (-projVec.y * 0.5 + 0.5) * h;
+        const popScale = reduced
+          ? slot.baseScale
+          : t < 0.16
+            ? slot.baseScale * (0.72 + (t / 0.16) * 0.44)
+            : slot.baseScale * (1.16 - Math.min(1, (t - 0.16) / 0.25) * 0.16);
+        const alpha = t > 0.65 ? Math.max(0, 1 - (t - 0.65) / 0.35) : 1;
+
+        el.style.display = 'inline-flex';
+        el.style.opacity = alpha.toFixed(2);
+        el.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0) translate(-50%, -50%) scale(${popScale.toFixed(2)})`;
+      }
+    };
+
     const clearBattleEntities = () => {
       for (const rig of fighterRigs.values()) {
         battleGroup.remove(rig.root);
@@ -321,6 +431,7 @@ export function SceneViewport({
 
       aimGroup.visible = false;
       hideAllEdgeIndicators();
+      clearAllPopups();
       vfx.clear();
     };
 
@@ -337,6 +448,7 @@ export function SceneViewport({
         const scale = f.isBoss ? 1.35 : f.positionRank === 'creator' ? 1.08 : 1.0;
         rig.root.scale.setScalar(scale);
         rig.root.userData.baseEmissive = rig.materials.primary.emissiveIntensity;
+        rig.root.userData.baseBladeEmissive = rig.materials.blade.emissiveIntensity;
         rig.root.position.set(f.x, 0, f.z);
         rig.root.rotation.y = f.facingAngle;
         if (f.isPlayer) {
@@ -705,6 +817,7 @@ export function SceneViewport({
           vfxOriginA.y = 1.3;
           vfxOriginA.z = ev.z;
           vfx.spawnAnimeCrossFlash(vfxOriginA, 0xffd700, 1.35);
+          spawnPopup(ev.x, 2.05, ev.z, 'RIPOSTE!', '#fef08a', '#eab308', 1.22, 0.9);
           shakeTrauma = Math.min(1, shakeTrauma + 0.55);
         } else if (ev.type === 'hit') {
           const attacker = match.fighters.find((f) => f.id === ev.attackerId);
@@ -730,6 +843,13 @@ export function SceneViewport({
           vfxOriginA.y = 1.3;
           vfxOriginA.z = ev.z;
           vfx.spawnHitSparks(vfxOriginA, heavy ? 0xff7722 : 0xffe066);
+          if (attacker?.comboStep === 2 && !heavy) {
+            spawnPopup(ev.x, 1.95, ev.z, 'FINISHER!', '#fde047', '#f59e0b', 1.15, 0.85);
+          } else {
+            const hitColor = ev.targetId === 'player' ? '#fca5a5' : '#ffffff';
+            const hitBorder = ev.targetId === 'player' ? '#ef4444' : 'rgba(255,255,255,0.45)';
+            spawnPopup(ev.x, 1.85, ev.z, '-1 HIT', hitColor, hitBorder, heavy ? 1.12 : 0.96, 0.72);
+          }
           if (heavy) {
             vfxOriginA.y = 0.03;
             vfx.spawnGroundDecal(vfxOriginA, 'crack', 1.35);
@@ -758,9 +878,11 @@ export function SceneViewport({
             vfx.spawnDashAfterimage(vfxOriginA, 0, 0x38bdf8);
           } else if (ev.kind === 'tipper') {
             vfx.spawnAnimeCrossFlash(vfxOriginA, 0x38bdf8, 1.05);
+            spawnPopup(ev.x, 2.1, ev.z, 'TIPPER!', '#67e8f9', '#06b6d4', 1.12, 0.82);
           } else if (ev.kind === 'poise') {
             soundEngine.playGuardBlock();
             vfx.spawnGuardBlock(vfxOriginA);
+            spawnPopup(ev.x, 2.0, ev.z, 'POISE!', '#fdba74', '#f97316', 1.12, 0.82);
           } else if (ev.kind === 'power_shot') {
             vfx.spawnAnimeCrossFlash(vfxOriginA, 0xfef08a, 1.05);
           } else if (ev.kind === 'trident_surge') {
@@ -787,6 +909,7 @@ export function SceneViewport({
           vfxOriginA.y = 1.25;
           vfxOriginA.z = ev.z;
           vfx.spawnGuardBlock(vfxOriginA);
+          spawnPopup(ev.x, 1.9, ev.z, 'BLOCKED', '#cbd5e1', '#38bdf8', 0.95, 0.68);
           shakeTrauma = Math.min(1, shakeTrauma + 0.18);
         } else if (ev.type === 'perfect_parry') {
           soundEngine.playPerfectParry();
@@ -926,6 +1049,7 @@ export function SceneViewport({
           vfxOriginA.y = 0.2;
           vfxOriginA.z = ev.z;
           vfx.spawnPotionBarrier(vfxOriginA, ev.potionId);
+          spawnPopup(ev.x, 2.1, ev.z, 'COUNTER!', '#7dd3fc', '#0ea5e9', 1.2, 0.9);
         } else if (ev.type === 'ko') {
           soundEngine.playKO();
           hapticsEngine.ko();
@@ -1350,6 +1474,20 @@ export function SceneViewport({
                 rig.materials.primary.emissiveIntensity = baseEmissive;
               }
 
+              // Smooth 0 -> 100% Hold-to-Heavy blade charge glow on player samurai
+              const baseBladeEmissive =
+                typeof rig.root.userData.baseBladeEmissive === 'number'
+                  ? rig.root.userData.baseBladeEmissive
+                  : 0.35;
+              if (f.isPlayer && attackHoldDuration > 0.03 && !heavyTriggeredFromHold) {
+                const chargePct = Math.min(1, attackHoldDuration / 0.22);
+                rig.materials.blade.emissiveIntensity = baseBladeEmissive + chargePct * 1.85;
+              } else if (f.action === 'heavy_windup') {
+                rig.materials.blade.emissiveIntensity = baseBladeEmissive + 1.9;
+              } else {
+                rig.materials.blade.emissiveIntensity = baseBladeEmissive;
+              }
+
               const animState = mapFighterAnimState(f, activeMatch);
               const speedMag = Math.hypot(f.vx, f.vz) / 8;
               updateSamuraiAnimation(
@@ -1579,6 +1717,9 @@ export function SceneViewport({
 
       if (phase === 'battle' && activeMatch) {
         updateEdgeIndicators(activeMatch);
+        updateFloatingPopups(pausedRef.current || store.paused ? 0 : dt, store.reducedMotion);
+      } else {
+        clearAllPopups();
       }
 
       renderer.render(scene, camera);
@@ -1640,7 +1781,7 @@ export function SceneViewport({
       data-testid="scene-viewport"
       className="fixed inset-0 h-full w-full overflow-hidden"
     >
-      {/* Off-screen enemy / boss / ally edge indicators (zero React re-renders per frame) */}
+      {/* Off-screen enemy / boss / ally edge indicators & 3D-projected floating combat popups (zero React re-renders) */}
       <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden">
         {Array.from({ length: MAX_EDGE_INDICATORS }, (_, idx) => (
           <div
@@ -1654,6 +1795,16 @@ export function SceneViewport({
             <span className="inline-block text-xs leading-none">➤</span>
             <span />
           </div>
+        ))}
+        {Array.from({ length: MAX_FLOATING_POPUPS }, (_, idx) => (
+          <div
+            key={`popup-${idx}`}
+            ref={(el) => {
+              popupElsRef.current[idx] = el;
+            }}
+            style={{ display: 'none', willChange: 'transform, opacity' }}
+            className="absolute left-0 top-0 items-center justify-center rounded-full border bg-[#120b0d]/92 px-2 py-0.5 text-[11px] font-black uppercase tracking-[0.12em] shadow-[0_3px_12px_rgba(0,0,0,0.85)]"
+          />
         ))}
       </div>
     </div>

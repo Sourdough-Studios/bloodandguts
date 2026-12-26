@@ -39,6 +39,9 @@ export interface TouchControlsProps {
 
 const JOYSTICK_RADIUS = 50;
 const DEADZONE = 0.12;
+const HOLD_HEAVY_MS = 220;
+const RING_RADIUS = 35;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
 function getPotionIcon(potionId: PotionId) {
   switch (potionId) {
@@ -62,11 +65,56 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   const [isNarrowViewport, setIsNarrowViewport] = useState(false);
   const [guardActiveUi, setGuardActiveUi] = useState(false);
   const [atkHeldUi, setAtkHeldUi] = useState(false);
+  const [heavyChargedUi, setHeavyChargedUi] = useState(false);
 
   const stickBaseRef = useRef<HTMLDivElement | null>(null);
   const stickKnobRef = useRef<HTMLDivElement | null>(null);
   const actionsClusterRef = useRef<HTMLDivElement | null>(null);
+  const atkRingCircleRef = useRef<SVGCircleElement | null>(null);
+  const atkChargeRafRef = useRef<number | null>(null);
+  const atkHoldStartRef = useRef<number>(0);
   const activePointerIdRef = useRef<number | null>(null);
+
+  const stopAtkChargeRing = () => {
+    if (atkChargeRafRef.current !== null) {
+      window.cancelAnimationFrame(atkChargeRafRef.current);
+      atkChargeRafRef.current = null;
+    }
+    if (atkRingCircleRef.current) {
+      atkRingCircleRef.current.style.strokeDashoffset = String(RING_CIRCUMFERENCE);
+      atkRingCircleRef.current.style.opacity = '0';
+    }
+    setHeavyChargedUi(false);
+  };
+
+  const startAtkChargeRing = () => {
+    stopAtkChargeRing();
+    atkHoldStartRef.current = performance.now();
+    const tick = (now: number) => {
+      const elapsed = now - atkHoldStartRef.current;
+      const pct = Math.max(0, Math.min(1, elapsed / HOLD_HEAVY_MS));
+      const circle = atkRingCircleRef.current;
+      if (circle) {
+        circle.style.opacity = pct > 0.08 ? '1' : '0';
+        circle.style.strokeDashoffset = String(RING_CIRCUMFERENCE * (1 - pct));
+      }
+      if (pct >= 1) {
+        setHeavyChargedUi(true);
+        atkChargeRafRef.current = null;
+        return;
+      }
+      atkChargeRafRef.current = window.requestAnimationFrame(tick);
+    };
+    atkChargeRafRef.current = window.requestAnimationFrame(tick);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (atkChargeRafRef.current !== null) {
+        window.cancelAnimationFrame(atkChargeRafRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -360,28 +408,59 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               inputRef.current.attackHeld = true;
               inputRef.current.attackQueued = true;
               setAtkHeldUi(true);
+              startAtkChargeRing();
             }}
             onPointerUp={() => {
               inputRef.current.attackHeld = false;
               setAtkHeldUi(false);
+              stopAtkChargeRing();
             }}
             onPointerCancel={() => {
               inputRef.current.attackHeld = false;
               setAtkHeldUi(false);
+              stopAtkChargeRing();
             }}
             aria-label="Attack (Tap Quick Strike, Hold Heavy Guard-Break)"
             className={`crimson-cta relative flex flex-col items-center justify-center rounded-full text-white active:scale-95 ${
               isShortViewport ? 'h-[66px] w-[66px]' : 'h-[74px] w-[74px]'
             } ${
-              atkHeldUi
-                ? 'ring-3 ring-amber-300 ring-offset-1 ring-offset-[#0c090a]'
-                : 'ring-1 ring-amber-300/45'
+              heavyChargedUi
+                ? 'ring-2 ring-amber-200 shadow-[0_0_20px_rgba(251,191,36,0.75)]'
+                : atkHeldUi
+                  ? 'ring-1 ring-amber-300/80'
+                  : 'ring-1 ring-amber-300/45'
             }`}
           >
+            {/* Tactile 0 -> 220ms Hold-to-Heavy Circular Progress Ring (zero per-frame React re-renders) */}
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 76 76"
+              className="pointer-events-none absolute -inset-[3px] h-[calc(100%+6px)] w-[calc(100%+6px)] -rotate-90"
+            >
+              <circle
+                ref={atkRingCircleRef}
+                cx="38"
+                cy="38"
+                r={RING_RADIUS}
+                fill="none"
+                stroke={heavyChargedUi ? '#fef08a' : '#f59e0b'}
+                strokeWidth="4"
+                strokeLinecap="round"
+                strokeDasharray={RING_CIRCUMFERENCE}
+                strokeDashoffset={RING_CIRCUMFERENCE}
+                style={{ opacity: 0 }}
+              />
+            </svg>
             <Swords className={isShortViewport ? 'h-5 w-5' : 'h-6 w-6'} />
-            <span className="text-[11px] font-black uppercase leading-none">Atk</span>
-            <span className="mt-0.5 text-[7px] font-black uppercase tracking-wider text-amber-200/90">
-              Hold=Hvy
+            <span className="text-[11px] font-black uppercase leading-none">
+              {heavyChargedUi ? 'Heavy!' : 'Atk'}
+            </span>
+            <span
+              className={`mt-0.5 text-[7px] font-black uppercase tracking-wider ${
+                heavyChargedUi ? 'text-yellow-200' : 'text-amber-200/90'
+              }`}
+            >
+              {heavyChargedUi ? 'Break!' : 'Hold=Hvy'}
             </span>
           </button>
         </div>
