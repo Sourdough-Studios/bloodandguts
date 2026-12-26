@@ -1039,17 +1039,21 @@ export function SceneViewport({
         return fov2d;
       }
 
-      // Default: '3d' — Elevated 3rd-person follow cam (bottom HUD never covers feet; wider FOV on portrait)
+      // Default: '3d' — Elevated 3rd-person follow cam (bottom HUD / mobile touch controls never cover player!)
       const lookBiasX = nearestEnemy ? (nearestEnemy.x - player.x) * 0.16 : 0;
-      const lookBiasZ = nearestEnemy ? (nearestEnemy.z - player.z) * 0.16 : 0;
-      const zOffset = (isPortrait ? 15.0 : 13.8) * battleZoom;
-      const baseY = (isPortrait ? 10.4 : 9.6) * battleZoom;
+      const lookBiasZ = nearestEnemy ? (nearestEnemy.z - player.z) * (isPortrait ? 0.12 : 0.16) : 0;
+      const zOffset = (isPortrait ? 14.5 : 13.8) * battleZoom;
+      const baseY = (isPortrait ? 11.4 : 9.6) * battleZoom;
       const desiredZ = player.z + zOffset;
       const clampedZ = Math.min(22.0, desiredZ);
       const liftY = desiredZ > 22.0 ? (desiredZ - 22.0) * 0.35 : 0;
       camTargetPos.set(player.x + lookBiasX * 0.35, baseY + liftY, clampedZ);
-      lookTargetPos.set(player.x + lookBiasX, 1.55, player.z + lookBiasZ - 1.4);
-      return isPortrait ? 56 : 46;
+      lookTargetPos.set(
+        player.x + lookBiasX,
+        isPortrait ? 0.85 : 1.55,
+        player.z + lookBiasZ + (isPortrait ? 0.9 : -1.4),
+      );
+      return isPortrait ? 60 : 46;
     };
 
     const updateEdgeIndicators = (match: MatchState) => {

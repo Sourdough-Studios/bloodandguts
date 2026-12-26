@@ -59,6 +59,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   const matchHud = useGameStore((s) => s.matchHud);
   const [isCoarsePointer, setIsCoarsePointer] = useState(false);
   const [isShortViewport, setIsShortViewport] = useState(false);
+  const [isNarrowViewport, setIsNarrowViewport] = useState(false);
   const [guardActiveUi, setGuardActiveUi] = useState(false);
   const [atkHeldUi, setAtkHeldUi] = useState(false);
 
@@ -73,6 +74,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
     const update = () => {
       setIsCoarsePointer(Boolean(mq?.matches));
       setIsShortViewport(window.innerHeight <= 460);
+      setIsNarrowViewport(window.innerWidth < 430);
     };
     update();
     mq?.addEventListener?.('change', update);
@@ -160,12 +162,14 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
     <div
       className="pointer-events-none fixed inset-x-0 bottom-0 z-25 flex items-end justify-between"
       style={{
-        /* Lifted >= 32px above iOS home indicator on portrait/iPad; compact on short iPhone landscape (390px tall) */
+        /* Lifted cleanly above iOS home indicator while hugging bottom corners so center stays 100% open for player samurai */
         paddingBottom: isShortViewport
           ? 'max(0.65rem, var(--sab))'
-          : 'max(2rem, calc(var(--sab) + 1.5rem))',
-        paddingLeft: 'max(0.75rem, var(--sal))',
-        paddingRight: 'max(0.75rem, var(--sar))',
+          : isNarrowViewport
+            ? 'max(1.25rem, calc(var(--sab) + 0.9rem))'
+            : 'max(1.75rem, calc(var(--sab) + 1.25rem))',
+        paddingLeft: 'max(0.65rem, var(--sal))',
+        paddingRight: 'max(0.65rem, var(--sar))',
       }}
     >
       {/* Left-Thumb Virtual Movement Joystick */}
@@ -220,9 +224,9 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
         }}
         className="pointer-events-auto flex flex-col items-end select-none touch-none"
       >
-        {/* Contextual Counter-Potion Strip (spotlights matching potion & dims non-matching during enemy special) */}
+        {/* Contextual Counter-Potion Strip — compact 46px icon+stock pills on narrow phones (<430px) so center stays 100% clear */}
         <div
-          className={`${isShortViewport ? 'mb-1.5' : 'mb-3'} flex items-center gap-1.5`}
+          className={`${isShortViewport || isNarrowViewport ? 'mb-1.5 gap-1' : 'mb-2.5 gap-1.5'} flex items-center`}
           role="group"
           aria-label="Counter Potions"
         >
@@ -249,9 +253,9 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                   inputRef.current.potionQueued = pot.id;
                 }}
                 aria-label={`Drink ${pot.name}`}
-                className={`flex min-h-[44px] min-w-[56px] flex-col items-center justify-center rounded-xl border px-1.5 py-1 text-[10px] font-black leading-tight transition-opacity ${
-                  isDimmedBySpotlight ? 'opacity-35' : 'opacity-100'
-                } ${
+                className={`flex min-h-[44px] flex-col items-center justify-center rounded-xl border text-[10px] font-black leading-tight transition-opacity ${
+                  isNarrowViewport ? 'w-[46px] min-w-[44px] px-1 py-1' : 'min-w-[56px] px-1.5 py-1'
+                } ${isDimmedBySpotlight ? 'opacity-35' : 'opacity-100'} ${
                   isActiveShield
                     ? 'border-2 border-sky-300 bg-[#0e2433] text-sky-200'
                     : isUrgent
@@ -263,10 +267,10 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               >
                 <div className="flex items-center gap-1">
                   {getPotionIcon(pot.id)}
-                  <span>{shortLabel}</span>
+                  {!isNarrowViewport && <span>{shortLabel}</span>}
                 </div>
-                <span className="text-[9px] text-amber-300">
-                  {isActiveShield ? 'ARMED' : player?.infinitePotions ? '∞' : `x${count}`}
+                <span className="mt-0.5 text-[9px] text-amber-300">
+                  {isActiveShield ? 'ON' : player?.infinitePotions ? '∞' : `x${count}`}
                 </span>
               </button>
             );

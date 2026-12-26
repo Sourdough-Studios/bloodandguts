@@ -50,6 +50,7 @@ export const ADDITIVE_PARTICLE_COUNT = 320;
 export const ALPHA_PARTICLE_COUNT = 192;
 export const GROUND_DECAL_COUNT = 16;
 const RIBBON_POOL_SIZE = 6;
+const RIBBON_RAW_SAMPLES = 9;
 const RIBBON_SEGMENTS = 16;
 
 interface LavaSlot {
@@ -342,6 +343,45 @@ function createGroundDecalTexture(kind: GroundDecalKind, size = 128): THREE.Canv
   return tex;
 }
 
+function createBladeRibbonTexture(size = 64): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  // Double-taper feathered alpha: U = head(0)->tail(1), V = hilt(0)->tip(1)
+  const img = ctx.createImageData(size, size);
+  const data = img.data;
+  for (let y = 0; y < size; y++) {
+    const v = y / (size - 1); // 0 = hilt, 1 = razor tip
+    // Soft feathered inner edge near hilt, bright thin razor tip edge, clean anti-aliased top
+    const vAlpha =
+      v < 0.72
+        ? Math.pow(v / 0.72, 1.8) * 0.78
+        : v < 0.92
+          ? 0.78 + ((v - 0.72) / 0.2) * 0.22
+          : Math.max(0, (1 - v) / 0.08);
+    for (let x = 0; x < size; x++) {
+      const u = x / (size - 1); // 0 = leading edge, 1 = trailing tail
+      const leadIn = u < 0.06 ? u / 0.06 : 1.0;
+      const tailOut = Math.pow(1 - u, 1.85);
+      const alpha = Math.max(0, Math.min(1, vAlpha * leadIn * tailOut));
+      const idx = (y * size + x) * 4;
+      data[idx + 0] = 255;
+      data[idx + 1] = 255;
+      data[idx + 2] = 255;
+      data[idx + 3] = Math.round(alpha * 255);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function createCrossStarGeometry(): THREE.BufferGeometry {
   // Razor-sharp 4-point anime impact star (8 triangles, centered at origin)
   const positions = new Float32Array([
@@ -396,6 +436,8 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
   if (crackDecalTex) textures.push(crackDecalTex);
   const fissureDecalTex = createGroundDecalTexture('fissure');
   if (fissureDecalTex) textures.push(fissureDecalTex);
+  const bladeRibbonTex = createBladeRibbonTexture(64);
+  if (bladeRibbonTex) textures.push(bladeRibbonTex);
 
   // Shared reusable geometries
   const spireGeo = trackGeo(new THREE.ConeGeometry(0.54, 3.6, 5));
@@ -561,6 +603,16 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     sharedRibbonIndices[o + 5] = v + 2;
   }
 
+  const sharedRibbonUvs = new Float32Array(RIBBON_SEGMENTS * 2 * 2);
+  for (let s = 0; s < RIBBON_SEGMENTS; s++) {
+    const u = s / (RIBBON_SEGMENTS - 1);
+    const uvBase = s * 4;
+    sharedRibbonUvs[uvBase + 0] = u;
+    sharedRibbonUvs[uvBase + 1] = 0; // hilt
+    sharedRibbonUvs[uvBase + 2] = u;
+    sharedRibbonUvs[uvBase + 3] = 1; // razor tip
+  }
+
   for (let r = 0; r < RIBBON_POOL_SIZE; r++) {
     const positions = new Float32Array(RIBBON_SEGMENTS * 2 * 3);
     const colors = new Float32Array(RIBBON_SEGMENTS * 2 * 3);
@@ -571,13 +623,15 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     colAttr.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('position', posAttr);
     geo.setAttribute('color', colAttr);
+    geo.setAttribute('uv', new THREE.BufferAttribute(sharedRibbonUvs, 2));
     geo.setIndex(new THREE.BufferAttribute(sharedRibbonIndices, 1));
 
     const mat = trackMat(
       new THREE.MeshBasicMaterial({
+        map: bladeRibbonTex,
         vertexColors: true,
         transparent: true,
-        opacity: 0.88,
+        opacity: 0.62,
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
@@ -602,8 +656,8 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
       posAttr,
       colAttr,
       mat,
-      baseHist: new Float32Array(RIBBON_SEGMENTS * 3),
-      tipHist: new Float32Array(RIBBON_SEGMENTS * 3),
+      baseHist: new Float32Array(RIBBON_RAW_SAMPLES * 3),
+      tipHist: new Float32Array(RIBBON_RAW_SAMPLES * 3),
     });
   }
 
@@ -1130,23 +1184,12 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     }
 
     if (active) {
-      slot.fadeTimer = 0.16;
+      slot.fadeTimer = 0.14;
       const tier = tierId ? tierId.toLowerCase() : '';
       scratchColor.setHex(colorHex);
       slot.colorR = scratchColor.r;
       slot.colorG = scratchColor.g;
       slot.colorB = scratchColor.b;
-
-      for (let s = RIBBON_SEGMENTS - 1; s > 0; s--) {
-        const dst = s * 3;
-        const src = (s - 1) * 3;
-        slot.baseHist[dst] = slot.baseHist[src];
-        slot.baseHist[dst + 1] = slot.baseHist[src + 1];
-        slot.baseHist[dst + 2] = slot.baseHist[src + 2];
-        slot.tipHist[dst] = slot.tipHist[src];
-        slot.tipHist[dst + 1] = slot.tipHist[src + 1];
-        slot.tipHist[dst + 2] = slot.tipHist[src + 2];
-      }
 
       const bx = baseWorld.x;
       const by = baseWorld.y ?? 1.0;
@@ -1155,52 +1198,116 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
       const ty = tipWorld.y ?? 1.6;
       const tz = tipWorld.z;
 
+      // Reset ribbon cleanly on dash / teleport / large angle snap (> 2.2u) to prevent jagged polygons!
+      if (slot.sampleCount > 0) {
+        const jx = tx - slot.tipHist[0];
+        const jy = ty - slot.tipHist[1];
+        const jz = tz - slot.tipHist[2];
+        if (jx * jx + jy * jy + jz * jz > 2.2 * 2.2) {
+          slot.sampleCount = 0;
+        }
+      }
+
       if (slot.sampleCount === 0) {
-        for (let s = 0; s < RIBBON_SEGMENTS; s++) {
+        for (let s = 0; s < RIBBON_RAW_SAMPLES; s++) {
           const o = s * 3;
           slot.baseHist[o] = bx; slot.baseHist[o + 1] = by; slot.baseHist[o + 2] = bz;
           slot.tipHist[o] = tx; slot.tipHist[o + 1] = ty; slot.tipHist[o + 2] = tz;
         }
       } else {
+        for (let s = RIBBON_RAW_SAMPLES - 1; s > 0; s--) {
+          const dst = s * 3;
+          const src = (s - 1) * 3;
+          slot.baseHist[dst] = slot.baseHist[src];
+          slot.baseHist[dst + 1] = slot.baseHist[src + 1];
+          slot.baseHist[dst + 2] = slot.baseHist[src + 2];
+          slot.tipHist[dst] = slot.tipHist[src];
+          slot.tipHist[dst + 1] = slot.tipHist[src + 1];
+          slot.tipHist[dst + 2] = slot.tipHist[src + 2];
+        }
         slot.baseHist[0] = bx; slot.baseHist[1] = by; slot.baseHist[2] = bz;
         slot.tipHist[0] = tx; slot.tipHist[1] = ty; slot.tipHist[2] = tz;
       }
-      slot.sampleCount = Math.min(RIBBON_SEGMENTS, slot.sampleCount + 1);
+      slot.sampleCount = Math.min(RIBBON_RAW_SAMPLES, slot.sampleCount + 1);
 
       const isDarkTier = tier === 'shadow_king' || tier === 'obsidian';
       const pArr = slot.posAttr.array as Float32Array;
       const cArr = slot.colAttr.array as Float32Array;
-      for (let s = 0; s < RIBBON_SEGMENTS; s++) {
-        const h = s * 3;
-        const vBase = s * 6;
-        pArr[vBase + 0] = slot.baseHist[h];
-        pArr[vBase + 1] = slot.baseHist[h + 1];
-        pArr[vBase + 2] = slot.baseHist[h + 2];
-        pArr[vBase + 3] = slot.tipHist[h];
-        pArr[vBase + 4] = slot.tipHist[h + 1];
-        pArr[vBase + 5] = slot.tipHist[h + 2];
 
-        const life = Math.pow(1 - s / (RIBBON_SEGMENTS - 1), 1.6);
+      // Smooth quadratic B-spline subdivision across 16 segments + silky width taper toward tail
+      const maxRawIdx = RIBBON_RAW_SAMPLES - 1;
+      for (let s = 0; s < RIBBON_SEGMENTS; s++) {
+        const u = s / (RIBBON_SEGMENTS - 1);
+        const f = u * (maxRawIdx - 1);
+        const idx = Math.min(maxRawIdx - 2, Math.floor(f));
+        const localT = f - idx;
+        const i0 = idx * 3;
+        const i1 = (idx + 1) * 3;
+        const i2 = (idx + 2) * 3;
+
+        // Quadratic midpoint spline: P(t) = (1-t)^2 * M0 + 2(1-t)t * P1 + t^2 * M1
+        const omt = 1 - localT;
+        const w0 = omt * omt;
+        const w1 = 2 * omt * localT;
+        const w2 = localT * localT;
+
+        const bM0x = 0.5 * (slot.baseHist[i0] + slot.baseHist[i1]);
+        const bM0y = 0.5 * (slot.baseHist[i0 + 1] + slot.baseHist[i1 + 1]);
+        const bM0z = 0.5 * (slot.baseHist[i0 + 2] + slot.baseHist[i1 + 2]);
+        const bM1x = 0.5 * (slot.baseHist[i1] + slot.baseHist[i2]);
+        const bM1y = 0.5 * (slot.baseHist[i1 + 1] + slot.baseHist[i2 + 1]);
+        const bM1z = 0.5 * (slot.baseHist[i1 + 2] + slot.baseHist[i2 + 2]);
+
+        const tM0x = 0.5 * (slot.tipHist[i0] + slot.tipHist[i1]);
+        const tM0y = 0.5 * (slot.tipHist[i0 + 1] + slot.tipHist[i1 + 1]);
+        const tM0z = 0.5 * (slot.tipHist[i0 + 2] + slot.tipHist[i1 + 2]);
+        const tM1x = 0.5 * (slot.tipHist[i1] + slot.tipHist[i2]);
+        const tM1y = 0.5 * (slot.tipHist[i1 + 1] + slot.tipHist[i2 + 1]);
+        const tM1z = 0.5 * (slot.tipHist[i1 + 2] + slot.tipHist[i2 + 2]);
+
+        const sbX = s === 0 ? slot.baseHist[0] : w0 * bM0x + w1 * slot.baseHist[i1] + w2 * bM1x;
+        const sbY = s === 0 ? slot.baseHist[1] : w0 * bM0y + w1 * slot.baseHist[i1 + 1] + w2 * bM1y;
+        const sbZ = s === 0 ? slot.baseHist[2] : w0 * bM0z + w1 * slot.baseHist[i1 + 2] + w2 * bM1z;
+
+        const stX = s === 0 ? slot.tipHist[0] : w0 * tM0x + w1 * slot.tipHist[i1] + w2 * tM1x;
+        const stY = s === 0 ? slot.tipHist[1] : w0 * tM0y + w1 * slot.tipHist[i1 + 1] + w2 * tM1y;
+        const stZ = s === 0 ? slot.tipHist[2] : w0 * tM0z + w1 * slot.tipHist[i1 + 2] + w2 * tM1z;
+
+        // Graceful width taper: pull hilt edge toward razor tip along trailing tail
+        const widthPull = Math.pow(u, 1.45) * 0.88;
+        const finalBx = sbX + (stX - sbX) * widthPull;
+        const finalBy = sbY + (stY - sbY) * widthPull;
+        const finalBz = sbZ + (stZ - sbZ) * widthPull;
+
+        const vBase = s * 6;
+        pArr[vBase + 0] = finalBx;
+        pArr[vBase + 1] = finalBy;
+        pArr[vBase + 2] = finalBz;
+        pArr[vBase + 3] = stX;
+        pArr[vBase + 4] = stY;
+        pArr[vBase + 5] = stZ;
+
+        const life = Math.pow(1 - u, 1.9);
         if (isDarkTier) {
-          // Dark-core base + blazing crimson/violet rim at tip
-          cArr[vBase + 0] = slot.colorR * life * 0.28;
-          cArr[vBase + 1] = slot.colorG * life * 0.14;
-          cArr[vBase + 2] = slot.colorB * life * 0.28;
-          cArr[vBase + 3] = (0.25 + slot.colorR * 0.75) * life;
-          cArr[vBase + 4] = (0.1 + slot.colorG * 0.75) * life;
-          cArr[vBase + 5] = (0.25 + slot.colorB * 0.75) * life;
+          cArr[vBase + 0] = slot.colorR * life * 0.2;
+          cArr[vBase + 1] = slot.colorG * life * 0.1;
+          cArr[vBase + 2] = slot.colorB * life * 0.2;
+          cArr[vBase + 3] = (0.2 + slot.colorR * 0.72) * life;
+          cArr[vBase + 4] = (0.08 + slot.colorG * 0.72) * life;
+          cArr[vBase + 5] = (0.2 + slot.colorB * 0.72) * life;
         } else {
-          cArr[vBase + 0] = slot.colorR * life * 0.65;
-          cArr[vBase + 1] = slot.colorG * life * 0.65;
-          cArr[vBase + 2] = slot.colorB * life * 0.65;
-          cArr[vBase + 3] = (0.45 + slot.colorR * 0.55) * life;
-          cArr[vBase + 4] = (0.45 + slot.colorG * 0.55) * life;
-          cArr[vBase + 5] = (0.45 + slot.colorB * 0.55) * life;
+          // Soft feathered tier glow at hilt -> bright razor edge at tip (never blown-out solid white)
+          cArr[vBase + 0] = slot.colorR * life * 0.42;
+          cArr[vBase + 1] = slot.colorG * life * 0.42;
+          cArr[vBase + 2] = slot.colorB * life * 0.42;
+          cArr[vBase + 3] = (0.22 + slot.colorR * 0.74) * life;
+          cArr[vBase + 4] = (0.22 + slot.colorG * 0.74) * life;
+          cArr[vBase + 5] = (0.22 + slot.colorB * 0.74) * life;
         }
       }
       slot.posAttr.needsUpdate = true;
       slot.colAttr.needsUpdate = true;
-      slot.mat.opacity = 0.88;
+      slot.mat.opacity = 0.62;
       slot.mesh.visible = slot.sampleCount >= 2;
 
       // 12-Tier elemental trailing micro-particles (throttled to every 2nd sample for 60 FPS)
@@ -1663,7 +1770,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
           r.mesh.visible = false;
           r.entityId = '';
         } else {
-          r.mat.opacity = (r.fadeTimer / 0.16) * 0.88;
+          r.mat.opacity = (r.fadeTimer / 0.14) * 0.62;
         }
       }
     }
