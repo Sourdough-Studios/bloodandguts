@@ -186,19 +186,19 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
   };
 
   const tabs: { id: ArmoryTab; label: string; count: number; icon: React.ReactNode }[] = [
-    { id: 'armor', label: 'Armor', count: TIER_LIST.length, icon: <Shield className="h-4 w-4" /> },
-    { id: 'weapons', label: 'Weapons', count: WEAPON_LIST.length, icon: <Swords className="h-4 w-4" /> },
+    { id: 'armor', label: 'Armor', count: TIER_LIST.length, icon: <Shield className="h-3.5 w-3.5 shrink-0" /> },
+    { id: 'weapons', label: 'Weapons', count: WEAPON_LIST.length, icon: <Swords className="h-3.5 w-3.5 shrink-0" /> },
     {
       id: 'specials',
       label: 'Specials',
       count: SPECIAL_ABILITY_LIST.length,
-      icon: <Sparkles className="h-4 w-4" />,
+      icon: <Sparkles className="h-3.5 w-3.5 shrink-0" />,
     },
     {
       id: 'potions',
-      label: 'Counter Potions',
+      label: 'Potions',
       count: POTION_LIST.length,
-      icon: <Droplets className="h-4 w-4" />,
+      icon: <Droplets className="h-3.5 w-3.5 shrink-0" />,
     },
   ];
 
@@ -280,7 +280,7 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
         </div>
       </div>
 
-      <div className="woodblock-panel pointer-events-auto flex max-h-[calc(100dvh-1.5rem)] w-full max-w-4xl flex-col overflow-hidden lg:max-w-[580px] xl:max-w-[700px]">
+      <div className="woodblock-panel pointer-events-auto flex max-h-[calc(100dvh-1.5rem)] w-full max-w-4xl flex-col overflow-hidden overflow-x-hidden lg:h-[min(88dvh,740px)] lg:max-w-[580px] xl:max-w-[700px]">
         {/* Header — Single X Close Button Always Pinned Top-Right on Title Row */}
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#d9a438]/30 bg-[#17110e] px-4 py-3">
           <div className="order-1 min-w-0 flex-1">
@@ -312,9 +312,9 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
           </button>
         </div>
 
-        {/* Tabs — Katana-Edge Woodblock Tabs */}
+        {/* Tabs — Katana-Edge Woodblock Tabs (Fixed 2x2 mobile / 4-col sm+, zero horizontal overflow or truncation) */}
         <div
-          className="grid shrink-0 grid-cols-2 gap-1.5 border-b border-[#d9a438]/25 bg-[#120e0c] px-3 py-2 sm:grid-cols-4 xl:flex xl:flex-row"
+          className="grid shrink-0 grid-cols-2 gap-1.5 border-b border-[#d9a438]/25 bg-[#120e0c] px-3 py-2 sm:grid-cols-4"
           role="tablist"
           aria-label="Armory categories"
         >
@@ -330,25 +330,16 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                   setActiveTab(tab.id);
                 }}
                 aria-selected={active}
-                className={`font-woodblock flex min-h-[44px] min-w-0 cursor-pointer items-center justify-center gap-1.5 border px-2 text-xs font-extrabold uppercase tracking-wide transition-colors xl:shrink-0 xl:px-3.5 xl:text-sm xl:tracking-wider ${FOCUS_RING} ${
+                className={`font-stat flex min-h-[44px] min-w-0 cursor-pointer items-center justify-center gap-1 border px-1.5 text-xs font-extrabold uppercase tracking-wide transition-colors xl:gap-1.5 xl:px-2.5 xl:text-sm ${FOCUS_RING} ${
                   active
                     ? 'border-[#e8be5a] bg-[#a81e14] text-[#f8efd9]'
                     : 'border-[#d9a438]/20 bg-[#1a1411] text-[#c4b59c] hover:border-[#d9a438]/55 hover:text-[#f4ead5]'
                 }`}
               >
                 {tab.icon}
-                <span className="truncate">
-                  {tab.id === 'potions' ? (
-                    <>
-                      <span className="xl:hidden">Potions</span>
-                      <span className="hidden xl:inline">{tab.label}</span>
-                    </>
-                  ) : (
-                    tab.label
-                  )}
-                </span>
+                <span className="whitespace-nowrap">{tab.label}</span>
                 <span
-                  className={`font-stat shrink-0 px-1.5 py-0.5 text-[10px] ${
+                  className={`font-stat shrink-0 px-1 py-0.5 text-[10px] ${
                     active ? 'bg-black/35 text-[#f7d894]' : 'bg-black/40 text-[#b4a68e]'
                   }`}
                 >
@@ -379,9 +370,9 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
           </div>
         )}
 
-        {/* Content Scroll Area — Native 1-Finger iOS/iPadOS Touch Scrolling */}
+        {/* Content Scroll Area — Native 1-Finger iOS/iPadOS Touch Scrolling, zero X overflow */}
         <div
-          className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain p-3 sm:p-4"
+          className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain p-3 sm:p-4"
           style={{
             touchAction: 'pan-y',
             WebkitOverflowScrolling: 'touch',

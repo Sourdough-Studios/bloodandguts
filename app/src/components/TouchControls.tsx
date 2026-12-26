@@ -470,7 +470,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               {heavyChargedUi ? 'Heavy!' : 'Atk'}
             </span>
             <span
-              className={`font-stat mt-0.5 text-[7px] font-extrabold uppercase tracking-wider ${
+              className={`font-stat mt-0.5 text-[7px] font-extrabold uppercase leading-none tracking-normal ${
                 heavyChargedUi ? 'text-[#f7de9c]' : 'text-[#f4ead5]/90'
               }`}
             >

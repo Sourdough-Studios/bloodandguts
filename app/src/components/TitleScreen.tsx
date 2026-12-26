@@ -48,6 +48,13 @@ const VIEW_MODES: readonly { id: ViewMode; label: string; hint: string }[] = [
 const FOCUS_RING =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8be5a] focus-visible:ring-offset-1 focus-visible:ring-offset-[#120e0c]';
 
+const MODE_SHORT_REWARDS: Record<CombatMode, string> = {
+  '1v1': '+80 HB · Potion / Gear',
+  ffa: '+180 HB · High Gear',
+  tournament: '+350 HB · Win-Only *',
+  shadow_king: '+500 HB · Boss Loot *',
+};
+
 function getModeIcon(mode: CombatMode) {
   switch (mode) {
     case '1v1':
@@ -325,8 +332,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   </span>
                   <span className="truncate">{m.shortName}</span>
                 </div>
-                <p className="font-stat mt-0.5 line-clamp-1 text-[10px] text-[#b4a68e]">
-                  {m.rewardHint}
+                <p className="font-stat mt-0.5 text-[10px] leading-tight text-[#b4a68e]">
+                  {MODE_SHORT_REWARDS[m.id]}
                 </p>
               </button>
             );
@@ -356,10 +363,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 <Crown className="h-3.5 w-3.5 shrink-0 text-[#e8be5a]" />
                 <span className="truncate">Team with Acer (Creator)</span>
               </div>
-              <div className="font-stat truncate text-[10px] text-[#b4a68e]">
+              <div className="font-stat text-[10px] leading-snug text-[#b4a68e]">
                 {activeProfileId === 'acer_creator'
                   ? 'You are already playing as Acer (Creator)!'
-                  : 'Last one standing or last one standing with Acer wins'}
+                  : 'Last one standing or with Acer wins'}
               </div>
             </div>
             <span
@@ -738,13 +745,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </button>
             </div>
 
-            {/* Scrollable Body — pointer-events-auto + touchAction: pan-y */}
+            {/* Scrollable Body — pointer-events-auto + touchAction: pan-y + generous bottom clearance */}
             <div
-              className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-y-contain p-3"
+              className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overflow-x-hidden overscroll-y-contain p-3 pb-6"
               style={{
                 touchAction: 'pan-y',
                 WebkitOverflowScrolling: 'touch',
-                paddingBottom: 'max(1.5rem, calc(var(--sab) + 1rem))',
+                paddingBottom: 'max(1.75rem, calc(var(--sab) + 1.25rem))',
               }}
             >
               {renderProfileAndModeCards()}

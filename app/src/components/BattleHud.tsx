@@ -946,7 +946,7 @@ export const BattleHud: React.FC<BattleHudProps> = ({
         </div>
       </div>
 
-      {/* Combat Pause & Settings Modal — Woodblock Scroll Menu */}
+      {/* Combat Pause & Settings Modal — 3-Zone Flex Column (Pinned Header + Scrollable Settings + Pinned Actions) */}
       {paused && (
         <div
           className="fixed inset-x-0 top-0 z-50 flex h-[100dvh] max-h-[100dvh] items-center justify-center bg-[#0c0907]/88 p-3 sm:p-4"
@@ -954,34 +954,28 @@ export const BattleHud: React.FC<BattleHudProps> = ({
           aria-modal="true"
           aria-label="Battle Menu and Settings"
         >
-          <div
-            className="woodblock-panel max-h-[calc(100dvh-1.5rem)] w-full max-w-sm overflow-y-auto overscroll-y-contain p-5"
-            style={{
-              touchAction: 'pan-y',
-              WebkitOverflowScrolling: 'touch',
-              paddingBottom: 'max(2rem, calc(var(--sab) + 1.5rem))',
-            }}
-          >
-            <h2 className="font-brush text-center text-2xl uppercase tracking-[0.12em] text-[#e8be5a]">
-              Battle Menu
-            </h2>
-            <p className="font-stat mt-1 text-center text-xs text-[#b4a68e]">
-              Press Escape anytime to resume
-            </p>
+          <div className="woodblock-panel flex max-h-[88dvh] w-full max-w-sm flex-col overflow-hidden">
+            {/* Pinned Header */}
+            <div className="shrink-0 border-b border-[#d9a438]/25 bg-[#17110e] px-4 py-3 text-center">
+              <h2 className="font-brush text-xl uppercase tracking-[0.12em] text-[#e8be5a] sm:text-2xl">
+                Battle Menu
+              </h2>
+              <p className="font-stat mt-0.5 text-[11px] text-[#b4a68e]">
+                {touchActive ? 'Audio, Haptics & Controls' : 'Press Escape anytime to resume'}
+              </p>
+            </div>
 
-            <div className="mt-4 flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={() => togglePause(false)}
-                className={`katana-cta font-brush flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 text-base uppercase tracking-widest text-[#f8efd9] ${FOCUS_RING}`}
-              >
-                <Play className="h-4 w-4" />
-                Resume Battle
-              </button>
-
+            {/* Scrollable Settings Body */}
+            <div
+              className="min-h-0 flex-1 space-y-2 overflow-y-auto overflow-x-hidden overscroll-y-contain p-3.5"
+              style={{
+                touchAction: 'pan-y',
+                WebkitOverflowScrolling: 'touch',
+              }}
+            >
               {/* Audio & Haptics Controls */}
               <div className="border border-[#d9a438]/25 bg-[#1a1410] p-3">
-                <div className="font-woodblock mb-2 text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#e8be5a]">
+                <div className="font-woodblock mb-1.5 text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#e8be5a]">
                   Audio &amp; Haptics
                 </div>
 
@@ -1102,23 +1096,37 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                 <span className="text-[#e8be5a]">{showWireframe ? 'ON' : 'OFF'}</span>
               </button>
 
-              <div className="washi-card font-stat p-3 text-[11px] font-bold text-[#2b2019]">
-                <div className="font-woodblock mb-1 font-extrabold uppercase tracking-wider text-[#9c1d13]">
-                  Quick Controls
+              {!touchActive && (
+                <div className="washi-card font-stat p-3 text-[11px] font-bold text-[#2b2019]">
+                  <div className="font-woodblock mb-1 font-extrabold uppercase tracking-wider text-[#9c1d13]">
+                    Quick Controls
+                  </div>
+                  <p>WASD / Arrows: Move · Click / Space: Quick Strike · Shift: Dash</p>
+                  <p className="mt-0.5">
+                    F / Right-Click: Guard &amp; Perfect Parry · R / Hold Atk: Heavy Guard-Break
+                  </p>
+                  <p className="mt-0.5">
+                    E: Special · 1 Flame Res · 2 Water Bottle · 3 Gold Res · V: Camera
+                  </p>
                 </div>
-                <p>WASD / Arrows: Move · Click / Space: Quick Strike · Shift: Dash</p>
-                <p className="mt-0.5">
-                  F / Right-Click: Guard &amp; Perfect Parry · R / Hold Atk: Heavy Guard-Break
-                </p>
-                <p className="mt-0.5">
-                  E: Special · 1 Flame Res · 2 Water Bottle · 3 Gold Res · V: Camera
-                </p>
-              </div>
+              )}
+            </div>
+
+            {/* Pinned Footer — Resume & Exit ALWAYS Visible on 375x600 & 390x664 */}
+            <div className="flex shrink-0 flex-col gap-2 border-t border-[#d9a438]/25 bg-[#17110e] p-3">
+              <button
+                type="button"
+                onClick={() => togglePause(false)}
+                className={`katana-cta font-brush flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-2 text-sm uppercase tracking-widest text-[#f8efd9] sm:text-base ${FOCUS_RING}`}
+              >
+                <Play className="h-4 w-4" />
+                Resume Battle
+              </button>
 
               <button
                 type="button"
                 onClick={handleExit}
-                className={`font-stat mt-1 flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-2 border border-[#cf2a1e]/60 bg-[#2a100e] text-xs font-extrabold uppercase tracking-wider text-[#f5b4ae] hover:border-[#e0382b] ${FOCUS_RING}`}
+                className={`font-stat flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 border border-[#cf2a1e]/60 bg-[#2a100e] text-xs font-extrabold uppercase tracking-wider text-[#f5b4ae] hover:border-[#e0382b] ${FOCUS_RING}`}
               >
                 <LogOut className="h-4 w-4" />
                 Exit to Title Screen
