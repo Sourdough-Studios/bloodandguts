@@ -62,6 +62,11 @@ export const RANGED_VOLLEY_BREATH_SECONDS = 0.55;
 export const SPIRIT_ORB_PICKUP_RADIUS = 1.65;
 export const SPIRIT_SURGE_DURATION = 5.0;
 export const MULTI_KILL_WINDOW_SECONDS = 6.5;
+export const INPUT_BUFFER_SECONDS = 0.15;
+export const WALL_SLAM_REBOUND = 1.1;
+export const WALL_SLAM_STAGGER_SECONDS = 0.75;
+export const LAST_BREATH_PARRY_BONUS = 0.06;
+export const ZEN_OVERDRIVE_FLOW_THRESHOLD = 5;
 export const ARENA_PILLARS: readonly ArenaPillar[] = [
   { x: -10.5, z: 0, radius: 1.15 },
   { x: 10.5, z: 0, radius: 1.15 },
@@ -268,6 +273,9 @@ function createFighter(params: {
     whiffRecoveryTimer: 0,
     skidTimer: 0,
     spiritSurgeTimer: 0,
+    zenOverdrive: false,
+    lastBreath: false,
+    lastBreathTriggered: false,
     multiKillCount: 0,
     multiKillWindowTimer: 0,
     flowCount: 0,
@@ -628,6 +636,15 @@ export function createMatch(options: CreateMatchOptions): MatchState {
       z: 0,
       spawnTimer: mode === '1v1' ? 9999 : 7.5,
     },
+    inputBuffer: {
+      attack: 0,
+      heavyAttack: 0,
+      dash: 0,
+      guard: 0,
+      useSpecial: 0,
+      drinkPotion: null,
+      drinkPotionTimer: 0,
+    },
     incomingAlert: null,
     outcome: null,
     winnerNames: [],
@@ -638,6 +655,7 @@ export function createMatch(options: CreateMatchOptions): MatchState {
       guardBreaks: 0,
       clashes: 0,
       potionCounters: 0,
+      wallSlams: 0,
       maxFlow: 0,
     },
     tournamentRound: options.tournamentRound,
@@ -653,6 +671,7 @@ export function calculateStyleRank(
     stats.guardBreaks * 2 +
     stats.potionCounters * 3 +
     stats.clashes * 2 +
+    (stats.wallSlams ?? 0) * 2 +
     stats.maxFlow;
   if (score >= 8) {
     return { styleRank: 'S', styleBonusHb: infiniteHydrobucks ? 0 : 75 };
@@ -741,7 +760,7 @@ export function generateVictoryPrize(
 
   const highlights: MatchCombatStats = combatStats
     ? { ...combatStats }
-    : { parries: 0, guardBreaks: 0, clashes: 0, potionCounters: 0, maxFlow: 0 };
+    : { parries: 0, guardBreaks: 0, clashes: 0, potionCounters: 0, wallSlams: 0, maxFlow: 0 };
   const { styleRank, styleBonusHb } = calculateStyleRank(highlights, profile.infiniteHydrobucks);
 
   if (profile.infiniteHydrobucks) {
@@ -815,6 +834,17 @@ function bumpFlow(
       type: 'flow_up',
       fighterId: fighter.id,
       flowCount: fighter.flowCount,
+      x: fighter.x,
+      z: fighter.z,
+    });
+  }
+  // Samurai Zen Overdrive: entering >= 5 Flow grants +15% Dash speed/distance & -0.25s Special telegraph!
+  if (!fighter.zenOverdrive && fighter.flowCount >= ZEN_OVERDRIVE_FLOW_THRESHOLD) {
+    fighter.zenOverdrive = true;
+    events.push({
+      type: 'zen_overdrive',
+      fighterId: fighter.id,
+      displayName: fighter.displayName,
       x: fighter.x,
       z: fighter.z,
     });
@@ -987,6 +1017,20 @@ function applyHitsToFighter(
     : POST_HIT_INVULN_SECONDS;
   target.flowCount = 0;
   target.flowTimer = 0;
+  target.zenOverdrive = false;
+
+  // Last Breath: crossing down to 1 HP grants +10% move speed & +0.06s Parry window forgiveness!
+  if (target.hitsRemaining === 1 && !target.lastBreathTriggered) {
+    target.lastBreathTriggered = true;
+    target.lastBreath = true;
+    events.push({
+      type: 'last_breath',
+      fighterId: target.id,
+      displayName: target.displayName,
+      x: target.x,
+      z: target.z,
+    });
+  }
 
   const srcX = originX ?? attacker?.x ?? target.x;
   const srcZ = originZ ?? attacker?.z ?? target.z;
@@ -1021,12 +1065,88 @@ function applyHitsToFighter(
   else if (attackKind === 'dash_strike') kb = Math.max(1.6, kb * 1.25);
   if (isSpearTipper) kb *= 1.5;
 
+  let didWallSlam = false;
   if (dist > 0.001 && kb > 0 && !axePoiseAbsorbed) {
-    const pushed = clampToArena(target.x + (dx / dist) * kb, target.z + (dz / dist) * kb);
-    target.x = pushed.x;
-    target.z = pushed.z;
-    if (kb >= 1.1) {
-      target.skidTimer = Math.max(target.skidTimer, Math.min(0.45, 0.16 + kb * 0.1));
+    const rawX = target.x + (dx / dist) * kb;
+    const rawZ = target.z + (dz / dist) * kb;
+    const isSlamCapable =
+      isHeavyStrike || attackKind === 'combo_3' || attackKind === 'parry_riposte';
+
+    if (isSlamCapable && target.hitsRemaining > 0) {
+      // Check Pillar-Slam first
+      let slammedPillar: ArenaPillar | null = null;
+      for (const pillar of ARENA_PILLARS) {
+        const pdx = rawX - pillar.x;
+        const pdz = rawZ - pillar.z;
+        const minDist = pillar.radius + 0.65;
+        if (pdx * pdx + pdz * pdz < minDist * minDist) {
+          slammedPillar = pillar;
+          break;
+        }
+      }
+
+      const arenaLimit = ARENA_RADIUS - 1.1;
+      const rawRadial = Math.hypot(rawX, rawZ);
+      const slammedWall = rawRadial > arenaLimit;
+
+      if (slammedPillar || slammedWall) {
+        didWallSlam = true;
+        let slamX = rawX;
+        let slamZ = rawZ;
+        let reboundX = rawX;
+        let reboundZ = rawZ;
+
+        if (slammedPillar) {
+          const pdx = target.x - slammedPillar.x;
+          const pdz = target.z - slammedPillar.z;
+          const pdist = Math.hypot(pdx, pdz) || 1;
+          const nx = pdx / pdist;
+          const nz = pdz / pdist;
+          slamX = slammedPillar.x + nx * (slammedPillar.radius + 0.4);
+          slamZ = slammedPillar.z + nz * (slammedPillar.radius + 0.4);
+          reboundX = slammedPillar.x + nx * (slammedPillar.radius + 0.65 + WALL_SLAM_REBOUND);
+          reboundZ = slammedPillar.z + nz * (slammedPillar.radius + 0.65 + WALL_SLAM_REBOUND);
+        } else {
+          const nx = rawX / (rawRadial || 1);
+          const nz = rawZ / (rawRadial || 1);
+          slamX = nx * arenaLimit;
+          slamZ = nz * arenaLimit;
+          reboundX = nx * Math.max(0, arenaLimit - WALL_SLAM_REBOUND);
+          reboundZ = nz * Math.max(0, arenaLimit - WALL_SLAM_REBOUND);
+        }
+
+        const clampedRebound = clampToArena(reboundX, reboundZ);
+        target.x = clampedRebound.x;
+        target.z = clampedRebound.z;
+        target.skidTimer = Math.max(target.skidTimer, 0.4);
+        setFighterAction(target, 'staggered', WALL_SLAM_STAGGER_SECONDS);
+        bumpFlow(attacker, 1, events, state);
+        if (state) {
+          state.hitstopTimer = Math.max(state.hitstopTimer, 0.075);
+          state.hitstopActive = true;
+          if (attacker?.isPlayer) {
+            state.combatStats.wallSlams += 1;
+          }
+        }
+        events.push({
+          type: 'wall_slam',
+          attackerId,
+          defenderId: target.id,
+          defenderName: target.displayName,
+          x: slamX,
+          z: slamZ,
+          isPillar: Boolean(slammedPillar),
+        });
+      }
+    }
+
+    if (!didWallSlam) {
+      const pushed = clampToArena(rawX, rawZ);
+      target.x = pushed.x;
+      target.z = pushed.z;
+      if (kb >= 1.1) {
+        target.skidTimer = Math.max(target.skidTimer, Math.min(0.45, 0.16 + kb * 0.1));
+      }
     }
   }
 
@@ -1130,6 +1250,7 @@ function applyHitsToFighter(
     });
   } else if (
     !axePoiseAbsorbed &&
+    !didWallSlam &&
     target.action !== 'casting_special' &&
     target.action !== 'drinking_potion' &&
     target.action !== 'guard_broken'
@@ -1824,6 +1945,9 @@ export function triggerSpecialAbility(
   caster.specialCooldown = spec.cooldown * tierScale * (caster.bossPhase === 2 ? 0.78 : 1.0);
   setFighterAction(caster, 'casting_special', 0.55);
 
+  const telegraphDuration = caster.zenOverdrive
+    ? Math.max(0.85, spec.telegraphDuration - 0.25)
+    : spec.telegraphDuration;
   const cast: ActiveSpecialCast = {
     id: nextUid('spec'),
     casterId: caster.id,
@@ -1838,7 +1962,7 @@ export function triggerSpecialAbility(
     targetZ: clamped.z,
     radius: spec.radius,
     elapsed: 0,
-    telegraphDuration: spec.telegraphDuration,
+    telegraphDuration,
     resolved: false,
     resolveVisualTimer: 0,
   };
@@ -2000,7 +2124,8 @@ function updateAiFighter(
 
   const weapon = WEAPONS[ai.weaponId];
   const surgeMult = ai.spiritSurgeTimer > 0 ? 1.2 : 1.0;
-  const speed = (BASE_MOVE_SPEED * 0.84 + TIERS[ai.armorTier].speedBonus) * surgeMult;
+  const lastBreathMult = ai.hitsRemaining === 1 ? 1.1 : 1.0;
+  const speed = (BASE_MOVE_SPEED * 0.84 + TIERS[ai.armorTier].speedBonus) * surgeMult * lastBreathMult;
   // Readable weapon-aware AI spacing archetypes:
   // Dagger circles/flanks close, Spear holds outer tipper sweetspot, Axe advances steadily, Ranged kites cleanly
   const preferredDist =
@@ -2556,7 +2681,19 @@ export function stepMatch(
     return events;
   }
 
-  // Punchy 40-95ms hitstop freeze-frame on heavy/clean hits, parries, and clashes
+  // 150ms Action Input Buffer: capture player presses even during hitstop or final 0.15s of lock/cooldown!
+  const buf = state.inputBuffer;
+  if (input.attack) buf.attack = INPUT_BUFFER_SECONDS;
+  if (input.heavyAttack) buf.heavyAttack = INPUT_BUFFER_SECONDS;
+  if (input.dash) buf.dash = INPUT_BUFFER_SECONDS;
+  if (input.guard) buf.guard = INPUT_BUFFER_SECONDS;
+  if (input.useSpecial) buf.useSpecial = INPUT_BUFFER_SECONDS;
+  if (input.drinkPotion) {
+    buf.drinkPotion = input.drinkPotion;
+    buf.drinkPotionTimer = INPUT_BUFFER_SECONDS;
+  }
+
+  // Punchy 40-95ms hitstop freeze-frame on heavy/clean hits, parries, wall-slams, and clashes
   if (state.hitstopTimer > 0) {
     state.hitstopTimer = Math.max(0, state.hitstopTimer - rawDt);
     state.hitstopActive = state.hitstopTimer > 0;
@@ -2566,6 +2703,19 @@ export function stepMatch(
 
   const dt = rawDt;
   state.elapsedTime += dt;
+
+  // Decay buffered input windows
+  buf.attack = Math.max(0, buf.attack - dt);
+  buf.heavyAttack = Math.max(0, buf.heavyAttack - dt);
+  buf.dash = Math.max(0, buf.dash - dt);
+  buf.guard = Math.max(0, buf.guard - dt);
+  buf.useSpecial = Math.max(0, buf.useSpecial - dt);
+  if (buf.drinkPotionTimer > 0) {
+    buf.drinkPotionTimer = Math.max(0, buf.drinkPotionTimer - dt);
+    if (buf.drinkPotionTimer <= 0) {
+      buf.drinkPotion = null;
+    }
+  }
 
   // Tick fighter cooldowns, timers, Flow combo, Guard Stamina, Combo/Dash-Strike/Riposte windows, and Heavy Windup releases
   for (const f of state.fighters) {
@@ -2611,6 +2761,7 @@ export function stepMatch(
       f.flowTimer = Math.max(0, f.flowTimer - dt);
       if (f.flowTimer <= 0) {
         f.flowCount = 0;
+        f.zenOverdrive = false;
       }
     }
 
@@ -2660,22 +2811,27 @@ export function stepMatch(
     const normX = inputMag > 1 ? input.moveX / inputMag : input.moveX;
     const normZ = inputMag > 1 ? input.moveZ / inputMag : input.moveZ;
 
-    if (input.drinkPotion) {
-      triggerDrinkPotion(player, input.drinkPotion, events);
+    const bufferedPotion = input.drinkPotion ?? (buf.drinkPotionTimer > 0 ? buf.drinkPotion : null);
+    if (bufferedPotion) {
+      triggerDrinkPotion(player, bufferedPotion, events);
+      buf.drinkPotion = null;
+      buf.drinkPotionTimer = 0;
     }
 
     const playerLocked =
       player.action === 'staggered' || player.action === 'guard_broken' || player.heavyPending;
 
-    // Guard & 240ms Perfect Parry window on rising edge of guard input
-    const wantsGuard = Boolean(input.guard) && !playerLocked && player.guardStamina >= 1;
+    // Guard & 240ms Perfect Parry window (+0.06s Last Breath forgiveness at 1 HP!) on rising edge of guard input
+    const wantsGuard = (Boolean(input.guard) || buf.guard > 0) && !playerLocked && player.guardStamina >= 1;
     if (wantsGuard) {
       if (!player.wasGuarding) {
-        player.parryWindowTimer = PARRY_WINDOW_SECONDS;
+        player.parryWindowTimer =
+          PARRY_WINDOW_SECONDS + (player.hitsRemaining === 1 ? LAST_BREATH_PARRY_BONUS : 0);
       }
       player.guardActive = true;
       player.swingActiveTimer = 0;
       player.action = 'guard';
+      buf.guard = 0;
     } else {
       player.guardActive = false;
       if (player.action === 'guard') {
@@ -2684,13 +2840,16 @@ export function stepMatch(
     }
     player.wasGuarding = Boolean(input.guard);
 
-    if (!playerLocked && input.dash && player.dashCooldown <= 0) {
+    const wantsDash = Boolean(input.dash) || buf.dash > 0;
+    if (!playerLocked && wantsDash && player.dashCooldown <= 0) {
+      buf.dash = 0;
       player.guardActive = false;
       const dashDirX = inputMag > 0.05 ? normX / Math.max(0.001, Math.hypot(normX, normZ)) : Math.sin(player.facingAngle);
       const dashDirZ = inputMag > 0.05 ? normZ / Math.max(0.001, Math.hypot(normX, normZ)) : Math.cos(player.facingAngle);
       player.facingAngle = Math.atan2(dashDirX, dashDirZ);
-      player.vx = dashDirX * DASH_SPEED;
-      player.vz = dashDirZ * DASH_SPEED;
+      const zenDashMult = player.zenOverdrive ? 1.15 : 1.0;
+      player.vx = dashDirX * DASH_SPEED * zenDashMult;
+      player.vz = dashDirZ * DASH_SPEED * zenDashMult;
       setFighterAction(player, 'dash', DASH_DURATION);
       player.dashCooldown = DASH_COOLDOWN;
       // Dash cancels ranged volley re-stance breath (and Crossbow Dash-Reload) for stylish kite-and-punish movement!
@@ -2723,7 +2882,12 @@ export function stepMatch(
     } else if (!playerLocked && inputMag > 0.05) {
       const guardSpeedScale = player.guardActive ? 0.35 : 1.0;
       const surgeScale = player.spiritSurgeTimer > 0 ? 1.2 : 1.0;
-      const speed = (BASE_MOVE_SPEED + TIERS[player.armorTier].speedBonus) * guardSpeedScale * surgeScale;
+      const lastBreathScale = player.hitsRemaining === 1 ? 1.1 : 1.0;
+      const speed =
+        (BASE_MOVE_SPEED + TIERS[player.armorTier].speedBonus) *
+        guardSpeedScale *
+        surgeScale *
+        lastBreathScale;
       player.vx = normX * speed;
       player.vz = normZ * speed;
       const nextPos = clampToArena(player.x + player.vx * dt, player.z + player.vz * dt);
@@ -2741,14 +2905,20 @@ export function stepMatch(
       player.facingAngle = input.aimAngle;
     }
 
+    const wantsSpecial = Boolean(input.useSpecial) || buf.useSpecial > 0;
+    const wantsHeavy = Boolean(input.heavyAttack) || buf.heavyAttack > 0;
+    const wantsAttack = Boolean(input.attack) || buf.attack > 0;
+
     if (!playerLocked && !player.guardActive) {
-      if (input.useSpecial) {
+      if (wantsSpecial && (player.specialCooldown <= 0 || input.useSpecial)) {
+        buf.useSpecial = 0;
         const explicitTarget =
           typeof input.aimX === 'number' && typeof input.aimZ === 'number'
             ? { x: input.aimX, z: input.aimZ }
             : null;
         triggerSpecialAbility(player, state.fighters, state.specialCasts, events, explicitTarget);
-      } else if (input.heavyAttack && player.attackCooldown <= 0) {
+      } else if (wantsHeavy && player.attackCooldown <= 0) {
+        buf.heavyAttack = 0;
         if (input.aimAngle == null) {
           const nearest = findNearestEnemy(player, state.fighters);
           if (nearest) {
@@ -2756,7 +2926,8 @@ export function stepMatch(
           }
         }
         startHeavyWindup(player, events);
-      } else if (input.attack && (player.attackCooldown <= 0 || player.riposteTimer > 0 || player.action === 'dash')) {
+      } else if (wantsAttack && (player.attackCooldown <= 0 || player.riposteTimer > 0 || player.action === 'dash')) {
+        buf.attack = 0;
         // Gentle auto-aim toward nearest enemy when player didn't pass an explicit aimAngle
         if (input.aimAngle == null) {
           const nearest = findNearestEnemy(player, state.fighters);

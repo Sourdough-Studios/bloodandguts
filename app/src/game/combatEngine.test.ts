@@ -499,16 +499,16 @@ describe('Combat Engine Simulation', () => {
 
     // Verify Style Rank calculation: S (>=8), A (>=4), B (<4), and 0 HB for Creator
     expect(
-      calculateStyleRank({ parries: 2, guardBreaks: 1, clashes: 0, potionCounters: 0, maxFlow: 2 }, false),
+      calculateStyleRank({ parries: 2, guardBreaks: 1, clashes: 0, potionCounters: 0, wallSlams: 0, maxFlow: 2 }, false),
     ).toEqual({ styleRank: 'S', styleBonusHb: 75 });
     expect(
-      calculateStyleRank({ parries: 1, guardBreaks: 0, clashes: 0, potionCounters: 0, maxFlow: 2 }, false),
+      calculateStyleRank({ parries: 1, guardBreaks: 0, clashes: 0, potionCounters: 0, wallSlams: 0, maxFlow: 2 }, false),
     ).toEqual({ styleRank: 'A', styleBonusHb: 40 });
     expect(
-      calculateStyleRank({ parries: 0, guardBreaks: 0, clashes: 0, potionCounters: 0, maxFlow: 1 }, false),
+      calculateStyleRank({ parries: 0, guardBreaks: 0, clashes: 0, potionCounters: 0, wallSlams: 0, maxFlow: 1 }, false),
     ).toEqual({ styleRank: 'B', styleBonusHb: 15 });
     expect(
-      calculateStyleRank({ parries: 3, guardBreaks: 2, clashes: 1, potionCounters: 1, maxFlow: 5 }, true),
+      calculateStyleRank({ parries: 3, guardBreaks: 2, clashes: 1, potionCounters: 1, wallSlams: 1, maxFlow: 5 }, true),
     ).toEqual({ styleRank: 'S', styleBonusHb: 0 });
   });
 
@@ -1397,5 +1397,114 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     expect(after.hasUnseenArmoryUnlock).toBe(false);
     expect(after.phase).toBe('battle');
     expect(after.matchNonce).toBe(prevNonce + 1);
+  });
+
+  it('implements Lead Gameplay Phase 1: 150ms Input Buffer, Wall-Slam & Pillar-Slam, Zen Overdrive (5+ Flow), and Last Breath (1 HP)', () => {
+    const profiles = createDefaultProfiles();
+    const match = createMatch({ mode: '1v1', profile: profiles.normal, rng: makeSeededRng(123) });
+    match.phase = 'fighting';
+    match.introTimer = 0;
+
+    const player = match.fighters.find((f) => f.isPlayer)!;
+    const enemy = match.fighters.find((f) => !f.isPlayer)!;
+    enemy.maxHits = 10;
+    enemy.hitsRemaining = 10;
+    enemy.attackCooldown = 99;
+    enemy.specialCooldown = 99;
+
+    // 1. 150ms Action Input Buffer: press attack DURING hitstop -> executes automatically on first legal frame!
+    match.hitstopTimer = 0.04;
+    player.attackCooldown = 0;
+    player.x = 0;
+    player.z = 0;
+    enemy.x = 0;
+    enemy.z = -1.8;
+    const duringStop = stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.04, makeSeededRng(123));
+    expect(duringStop).toHaveLength(0);
+    expect(match.inputBuffer.attack).toBeGreaterThan(0.1);
+    const afterStop = stepMatch(match, IDLE_INPUT, 0.016, makeSeededRng(123));
+    expect(afterStop.some((e) => e.type === 'attack' && e.attackerId === player.id)).toBe(true);
+
+    // 2. Wall-Slam Physics: Finisher knocks enemy into arena wall -> rebounds inward, 0.75s staggered, wallSlams++, +1 Flow!
+    match.hitstopTimer = 0;
+    enemy.invulnTimer = 0;
+    enemy.guardActive = false;
+    player.attackCooldown = 0;
+    player.comboStep = 1;
+    player.comboWindowTimer = 0.8;
+    player.x = 0;
+    player.z = -(ARENA_RADIUS - 3.6);
+    enemy.x = 0;
+    enemy.z = -(ARENA_RADIUS - 1.6);
+    const wallEvs = stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(123));
+    expect(wallEvs.some((e) => e.type === 'wall_slam' && e.isPillar === false)).toBe(true);
+    expect(enemy.action).toBe('staggered');
+    expect(enemy.actionTimer).toBeGreaterThanOrEqual(0.7);
+    expect(match.combatStats.wallSlams).toBe(1);
+
+    // Pillar-Slam Physics: knock enemy into (-10.5, 0) cover pillar -> isPillar: true!
+    match.hitstopTimer = 0;
+    enemy.invulnTimer = 0;
+    enemy.guardActive = false;
+    player.attackCooldown = 0;
+    player.comboStep = 1;
+    player.comboWindowTimer = 0.8;
+    player.x = -6.8;
+    player.z = 0;
+    enemy.x = -8.4;
+    enemy.z = 0;
+    const pillarSlamEvs = stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(123));
+    expect(pillarSlamEvs.some((e) => e.type === 'wall_slam' && e.isPillar === true)).toBe(true);
+    expect(match.combatStats.wallSlams).toBe(2);
+
+    // 3. Samurai Zen Overdrive (flowCount >= 5): emits zen_overdrive, +15% dash speed, -0.25s Special telegraph!
+    match.hitstopTimer = 0;
+    player.flowCount = 4;
+    player.zenOverdrive = false;
+    player.attackCooldown = 0;
+    player.x = 0;
+    player.z = 0;
+    enemy.x = 0;
+    enemy.z = -1.8;
+    enemy.invulnTimer = 0;
+    const zenEvs = stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(123));
+    expect(zenEvs.some((e) => e.type === 'zen_overdrive' && e.fighterId === player.id)).toBe(true);
+    expect(player.zenOverdrive).toBe(true);
+
+    match.hitstopTimer = 0;
+    player.specialCooldown = 0;
+    const cast = triggerSpecialAbility(player, match.fighters, match.specialCasts, []);
+    expect(cast?.telegraphDuration).toBeCloseTo(SPECIAL_ABILITIES[player.specialAbility].telegraphDuration - 0.25, 2);
+
+    // 4. Last Breath (hitsRemaining === 1): emits last_breath once + +0.06s Parry window forgiveness (0.30s)!
+    match.hitstopTimer = 0;
+    player.hitsRemaining = 2;
+    player.invulnTimer = 0;
+    player.swingActiveTimer = 0;
+    player.guardActive = false;
+    player.wasGuarding = false;
+    player.lastBreathTriggered = false;
+    player.x = 0;
+    player.z = 0;
+    enemy.x = 0;
+    enemy.z = -1.8;
+    enemy.action = 'idle';
+    enemy.actionTimer = 0;
+    enemy.attackCooldown = 0;
+    enemy.weaponId = 'sword';
+    const lbEvs = stepMatch(match, IDLE_INPUT, 0.016, () => 0.99);
+    expect(player.hitsRemaining).toBe(1);
+    expect(player.lastBreath).toBe(true);
+    expect(lbEvs.some((e) => e.type === 'last_breath' && e.fighterId === player.id)).toBe(true);
+
+    // Verify wider Parry window at 1 HP (0.24 + 0.06 = 0.30s)
+    match.hitstopTimer = 0;
+    player.action = 'idle';
+    player.actionTimer = 0;
+    player.guardStamina = 3;
+    player.wasGuarding = false;
+    enemy.attackCooldown = 99;
+    stepMatch(match, { ...IDLE_INPUT, guard: true }, 0.016, makeSeededRng(123));
+    expect(player.parryWindowTimer).toBeCloseTo(0.3, 2);
   });
 });

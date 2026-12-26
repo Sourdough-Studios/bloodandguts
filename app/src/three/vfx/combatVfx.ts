@@ -42,6 +42,10 @@ export interface CombatVfxManager {
   spawnTierFinisher: (origin: Vec3Like, tierId: string, chainTarget?: Vec3Like) => void;
   /** Master Roadmap Phase 1: Rising golden-vermilion Spirit Surge aura motes around a surged warrior */
   emitSpiritSurgeMotes: (origin: Vec3Like, dt: number) => void;
+  /** Lead Gameplay 10x Phase 1: Stone-shatter dust + shockwave ring burst on Wall-Slam / Pillar-Slam */
+  spawnWallSlamBurst: (x: number, z: number, isPillar?: boolean) => void;
+  /** Lead Gameplay 10x Phase 1: Golden-crimson Zen Overdrive rising aura motes */
+  emitZenOverdriveMotes: (origin: Vec3Like, dt: number) => void;
   spawnDashAfterimage: (origin: Vec3Like, yaw: number, colorHex?: number) => void;
   /** Phase 1 & Interplay VFX */
   spawnPerfectParry: (origin: Vec3Like) => void;
@@ -1561,6 +1565,61 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     );
   }
 
+  function spawnWallSlamBurst(x: number, z: number, isPillar = false): void {
+    const origin: Vec3Like = { x, y: 0, z };
+    const ringScale = isPillar ? 3.8 : 4.4;
+    spawnAnimeCrossFlash({ x, y: 1.15, z }, 0xffe6a3, isPillar ? 1.85 : 2.1);
+    spawnBurstRing(origin, 1.05, 0xffe6a3, 0xffffff, 0.35, ringScale, 0.44);
+    spawnBurstRing(origin, 0.16, 0xff6b22, 0xffe066, 0.4, ringScale * 0.82, 0.38);
+    spawnGroundDecal(origin, 'crack', isPillar ? 1.6 : 1.9);
+
+    // Bright directional stone-crash sparks
+    for (let i = 0; i < 18; i++) {
+      const a = nextRand() * Math.PI * 2;
+      const spd = 4.4 + nextRand() * 6.0;
+      emitAdditive(
+        x, 1.05 + (nextRand() - 0.5) * 0.4, z,
+        Math.cos(a) * spd, 2.2 + nextRand() * 4.6, Math.sin(a) * spd,
+        0.28 + nextRand() * 0.2, 0.82 + nextRand() * 0.52, -18, 0.95,
+        i % 3 === 0 ? 0xffffff : i % 3 === 1 ? 0xffd978 : 0xff7722
+      );
+    }
+
+    // Heavy stone-shatter debris & granite dust cloud
+    for (let i = 0; i < 14; i++) {
+      const a = nextRand() * Math.PI * 2;
+      const spd = 2.4 + nextRand() * 4.5;
+      const col = i % 3 === 0 ? 0x7b7c72 : i % 3 === 1 ? 0x55574f : 0x9e8c6c;
+      emitAlpha(
+        x + (nextRand() - 0.5) * 0.4,
+        0.5 + nextRand() * 0.9,
+        z + (nextRand() - 0.5) * 0.4,
+        Math.cos(a) * spd, 1.8 + nextRand() * 3.6, Math.sin(a) * spd,
+        0.44 + nextRand() * 0.26, 0.85 + nextRand() * 0.65, -14, 0.92, col
+      );
+    }
+  }
+
+  function emitZenOverdriveMotes(origin: Vec3Like, dt: number): void {
+    const safeDt = Math.max(0.001, Math.min(dt, 0.05));
+    if (nextRand() >= 20 * safeDt) return;
+    const a = nextRand() * Math.PI * 2;
+    const r = 0.42 + nextRand() * 0.58;
+    emitAdditive(
+      origin.x + Math.cos(a) * r,
+      (origin.y ?? 0) + 0.18 + nextRand() * 1.35,
+      origin.z + Math.sin(a) * r,
+      -Math.sin(a) * 1.8,
+      2.5 + nextRand() * 2.4,
+      Math.cos(a) * 1.8,
+      0.42 + nextRand() * 0.24,
+      0.66 + nextRand() * 0.36,
+      -0.6,
+      0.97,
+      nextRand() < 0.5 ? 0xffd23f : 0xff2a44
+    );
+  }
+
   function spawnAnimeCrossFlash(origin: Vec3Like, colorHex = 0xffe680, scale = 1.25): void {
     const slot = crossFlashPool.find((s) => !s.active) ?? crossFlashPool[0];
     slot.active = true;
@@ -2927,6 +2986,8 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     spawnPillarImpact,
     spawnTierFinisher,
     emitSpiritSurgeMotes,
+    spawnWallSlamBurst,
+    emitZenOverdriveMotes,
     spawnDashAfterimage,
     spawnPerfectParry,
     spawnGuardBlock,

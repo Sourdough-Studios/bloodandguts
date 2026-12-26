@@ -228,6 +228,9 @@ export interface FighterState {
   whiffRecoveryTimer: number;
   skidTimer: number;
   spiritSurgeTimer: number;
+  zenOverdrive: boolean;
+  lastBreath: boolean;
+  lastBreathTriggered: boolean;
   multiKillCount: number;
   multiKillWindowTimer: number;
   flowCount: number;
@@ -363,11 +366,22 @@ export interface SpiritOrbState {
   spawnTimer: number;
 }
 
+export interface InputBufferState {
+  attack: number;
+  heavyAttack: number;
+  dash: number;
+  guard: number;
+  useSpecial: number;
+  drinkPotion: PotionId | null;
+  drinkPotionTimer: number;
+}
+
 export interface MatchCombatStats {
   parries: number;
   guardBreaks: number;
   clashes: number;
   potionCounters: number;
+  wallSlams: number;
   maxFlow: number;
 }
 
@@ -509,6 +523,29 @@ export type CombatEvent =
       z: number;
     }
   | {
+      type: 'wall_slam';
+      attackerId: string;
+      defenderId: string;
+      defenderName: string;
+      x: number;
+      z: number;
+      isPillar: boolean;
+    }
+  | {
+      type: 'zen_overdrive';
+      fighterId: string;
+      displayName: string;
+      x: number;
+      z: number;
+    }
+  | {
+      type: 'last_breath';
+      fighterId: string;
+      displayName: string;
+      x: number;
+      z: number;
+    }
+  | {
       type: 'attack';
       attackerId: string;
       weaponId: WeaponId;
@@ -636,6 +673,7 @@ export interface MatchState {
   projectiles: ProjectileState[];
   specialCasts: ActiveSpecialCast[];
   spiritOrb: SpiritOrbState;
+  inputBuffer: InputBufferState;
   incomingAlert: IncomingSpecialAlert | null;
   outcome: 'victory' | 'defeat' | null;
   winnerNames: string[];

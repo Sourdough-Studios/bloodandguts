@@ -101,7 +101,13 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
 
     const upper = latest.text.toUpperCase();
     let tone: 'gold' | 'crimson' | null = null;
-    if (upper.includes('PARRY') || latest.kind === 'counter' || upper.includes('RIPOSTE') || upper.includes('SURGE')) {
+    if (
+      upper.includes('PARRY') ||
+      latest.kind === 'counter' ||
+      upper.includes('RIPOSTE') ||
+      upper.includes('SURGE') ||
+      upper.includes('ZEN OVERDRIVE')
+    ) {
       tone = 'gold';
     } else if (
       latest.kind === 'ko' ||
@@ -109,7 +115,10 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
       upper.includes('ENRAGED') ||
       upper.includes('DOUBLE KO') ||
       upper.includes('TRIPLE KO') ||
-      upper.includes('RAMPAGE')
+      upper.includes('RAMPAGE') ||
+      upper.includes('WALL SLAM') ||
+      upper.includes('PILLAR SLAM') ||
+      upper.includes('LAST BREATH')
     ) {
       tone = 'crimson';
     }
@@ -218,6 +227,7 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
     clashes: number;
     potionCounters: number;
     maxFlow: number;
+    wallSlams?: number;
   };
   const extPrize = lastPrize as
     | (typeof lastPrize & {
@@ -244,6 +254,7 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
             highlights.guardBreaks * 2 +
             highlights.potionCounters * 3 +
             highlights.clashes * 2 +
+            (highlights.wallSlams ?? 0) * 2 +
             highlights.maxFlow;
           return score >= 8 ? 'S' : score >= 4 ? 'A' : 'B';
         })()
@@ -577,10 +588,11 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                   )}
                 </div>
 
-                <div className="font-stat mt-2.5 grid grid-cols-5 gap-1 text-center text-[10px]">
+                <div className="font-stat mt-2.5 grid grid-cols-3 gap-1 text-center text-[10px] sm:grid-cols-6">
                   {[
                     { label: 'Parries', val: highlights.parries },
                     { label: 'Breaks', val: highlights.guardBreaks },
+                    { label: 'Wall Slams', val: highlights.wallSlams ?? 0 },
                     { label: 'Clashes', val: highlights.clashes },
                     { label: 'Counters', val: highlights.potionCounters },
                     { label: 'Flow', val: highlights.maxFlow > 0 ? `x${highlights.maxFlow}` : '0' },

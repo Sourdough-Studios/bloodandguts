@@ -317,6 +317,8 @@ export const BattleHud: React.FC<BattleHudProps> = ({
   const isStaggered = (extPlayer.staggerTimer ?? 0) > 0.05;
   const riposteReady = Boolean(extPlayer.riposteReady);
   const spiritSurgeTimer = extPlayer.spiritSurgeTimer ?? 0;
+  const zenOverdrive = Boolean(player.zenOverdrive);
+  const lastBreath = Boolean(player.lastBreath || (player.alive && player.hitsRemaining === 1));
 
   // Deduplicate interplayCallout against BattleOverlays active banner
   const activeStoreBanner = banners.length > 0 ? banners[banners.length - 1] : null;
@@ -403,11 +405,11 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                     </span>
                   </div>
                   <span
-                    className={`font-stat shrink-0 text-[11px] font-black sm:text-xs ${
-                      playerLastHit ? 'text-[#e8be5a]' : 'text-[#89dca8]'
+                    className={`font-stat shrink-0 text-[10px] font-black sm:text-xs ${
+                      lastBreath ? 'text-[#f7de9c]' : 'text-[#89dca8]'
                     }`}
                   >
-                    {playerLastHit ? 'LAST HIT!' : `${player.hitsRemaining}/${player.maxHits} HITS`}
+                    {lastBreath ? 'LAST BREATH' : `${player.hitsRemaining}/${player.maxHits} HITS`}
                   </span>
                 </div>
 
@@ -470,6 +472,14 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                     {riposteReady ? (
                       <span className="font-stat shrink-0 animate-pulse border border-[#7be2fa] bg-[#102d3a] px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#c5f4ff]">
                         RIPOSTE!
+                      </span>
+                    ) : zenOverdrive ? (
+                      <span
+                        className={`${
+                          reducedMotion ? '' : 'animate-pulse '
+                        }font-stat shrink-0 border border-[#f7de88] bg-gradient-to-r from-[#a66d08] via-[#cf2a1e] to-[#a66d08] px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#fff8e7] shadow`}
+                      >
+                        ZEN{flowCombo >= 5 ? ` x${flowCombo}` : ''}
                       </span>
                     ) : flowCombo >= 2 ? (
                       <span className="hanko-stamp shrink-0 -rotate-2 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider">

@@ -177,6 +177,9 @@ describe('soundEngine', () => {
       engine.playMultiKill(3);
       engine.playEquipClang();
       engine.playPillarImpact();
+      engine.playWallSlam();
+      engine.playZenOverdrive();
+      engine.playLastBreath();
       engine.playProjectileDeflect();
       engine.playHit(true);
       engine.playExplosion();
@@ -245,6 +248,9 @@ describe('soundEngine', () => {
     expect(typeof soundEngine.playMultiKill).toBe('function');
     expect(typeof soundEngine.playEquipClang).toBe('function');
     expect(typeof soundEngine.playPillarImpact).toBe('function');
+    expect(typeof soundEngine.playWallSlam).toBe('function');
+    expect(typeof soundEngine.playZenOverdrive).toBe('function');
+    expect(typeof soundEngine.playLastBreath).toBe('function');
     expect(typeof soundEngine.playProjectileDeflect).toBe('function');
     expect(typeof soundEngine.playHit).toBe('function');
     expect(typeof soundEngine.playExplosion).toBe('function');
@@ -463,6 +469,9 @@ describe('soundEngine', () => {
       ['playMultiKill(4)', () => engine.playMultiKill(4)],
       ['playEquipClang', () => engine.playEquipClang()],
       ['playPillarImpact', () => engine.playPillarImpact()],
+      ['playWallSlam', () => engine.playWallSlam()],
+      ['playZenOverdrive', () => engine.playZenOverdrive()],
+      ['playLastBreath', () => engine.playLastBreath()],
       ['playProjectileDeflect', () => engine.playProjectileDeflect()],
       ['playHit(true)', () => engine.playHit(true)],
       ['playExplosion', () => engine.playExplosion()],

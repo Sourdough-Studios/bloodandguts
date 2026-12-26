@@ -40,6 +40,10 @@ export interface SamuraiAnimationInput {
   hitstopActive?: boolean;
   /** Optional directional hit recoil side (-1 left, 0 front, +1 right) */
   hitDir?: number;
+  /** Lead Gameplay 10x: glowing golden-crimson Zen Overdrive aura & blade glow boost (flowCount >= 5) */
+  zenOverdrive?: boolean;
+  /** Lead Gameplay 10x: dramatic crimson Last Breath heartbeat pulse ring (hitsRemaining === 1 && alive) */
+  lastBreath?: boolean;
 }
 
 export interface SamuraiPivots {
@@ -74,6 +78,8 @@ export interface SamuraiRig {
   crownGroup: THREE.Group | null;
   auraRing: THREE.Mesh | null;
   roleRing: THREE.Mesh;
+  zenAuraRing: THREE.Mesh;
+  lastBreathRing: THREE.Mesh;
   stunHaloGroup: THREE.Group;
   contactShadow: THREE.Mesh;
   overheadGroup: THREE.Group;
@@ -85,6 +91,7 @@ export interface SamuraiRig {
   _capeUpperVel: number;
   _capeLowerAngle: number;
   _capeLowerVel: number;
+  _baseBladeEmissive: number;
   setWeapon: (weaponId: string) => void;
   setRoleVisual: (role: SamuraiRole, trimHex?: number) => void;
   setRageMode: (enabled: boolean) => void;
@@ -952,6 +959,50 @@ export function createSamuraiRig(
   roleRing.receiveShadow = false;
   root.add(roleRing);
 
+  // --- ZEN OVERDRIVE GOLDEN-CRIMSON AURA RING (visible ONLY when zenOverdrive === true, 0 PointLights) ---
+  const zenAuraMat = new THREE.MeshBasicMaterial({
+    color: 0xffb830,
+    transparent: true,
+    opacity: 0.78,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  extraMaterials.push(zenAuraMat);
+  const zenAuraRing = new THREE.Mesh(
+    trackGeo(geometries, new THREE.RingGeometry(0.68, 0.96, 28)),
+    zenAuraMat
+  );
+  zenAuraRing.rotation.x = -Math.PI / 2;
+  zenAuraRing.position.y = 0.036;
+  zenAuraRing.visible = false;
+  zenAuraRing.castShadow = false;
+  zenAuraRing.receiveShadow = false;
+  zenAuraRing.name = 'zen_overdrive_ring';
+  root.add(zenAuraRing);
+
+  // --- LAST BREATH DRAMATIC CRIMSON HEARTBEAT PULSE RING (visible ONLY when hitsRemaining === 1 && alive) ---
+  const lastBreathMat = new THREE.MeshBasicMaterial({
+    color: 0xff143b,
+    transparent: true,
+    opacity: 0.75,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  extraMaterials.push(lastBreathMat);
+  const lastBreathRing = new THREE.Mesh(
+    trackGeo(geometries, new THREE.RingGeometry(0.56, 0.84, 28)),
+    lastBreathMat
+  );
+  lastBreathRing.rotation.x = -Math.PI / 2;
+  lastBreathRing.position.y = 0.032;
+  lastBreathRing.visible = false;
+  lastBreathRing.castShadow = false;
+  lastBreathRing.receiveShadow = false;
+  lastBreathRing.name = 'last_breath_ring';
+  root.add(lastBreathRing);
+
   // --- 3D ORBITING GOLDEN STUN/STAGGER HALO (visible ONLY during 'stagger', 1 merged mesh, 0 PointLights) ---
   const stunHaloGroup = new THREE.Group();
   stunHaloGroup.name = 'stun_stagger_halo';
@@ -1028,6 +1079,7 @@ export function createSamuraiRig(
   let isRageMode = false;
   const baseAccentIntensity = materials.accent.emissiveIntensity;
   const basePrimaryIntensity = materials.primary.emissiveIntensity;
+  const baseBladeEmissive = materials.blade.emissiveIntensity;
 
   const rig: SamuraiRig = {
     root,
@@ -1056,6 +1108,8 @@ export function createSamuraiRig(
     crownGroup,
     auraRing,
     roleRing,
+    zenAuraRing,
+    lastBreathRing,
     stunHaloGroup,
     contactShadow,
     overheadGroup,
@@ -1066,6 +1120,7 @@ export function createSamuraiRig(
     _capeUpperVel: 0,
     _capeLowerAngle: 0.08,
     _capeLowerVel: 0,
+    _baseBladeEmissive: baseBladeEmissive,
     setWeapon(nextWeaponId: string) {
       const normalized = normalizeWeaponId(nextWeaponId);
       if (normalized === rig.weaponId) return;
@@ -1174,6 +1229,8 @@ export function updateSamuraiAnimation(
   const specialAbility = isObj ? (stateOrInput.specialAbility ?? '') : '';
   const hitstopActive = isObj ? Boolean(stateOrInput.hitstopActive) : false;
   const hitDir = isObj ? (stateOrInput.hitDir ?? 0) : 0;
+  const zenOverdrive = isObj ? Boolean(stateOrInput.zenOverdrive) : false;
+  const lastBreath = isObj ? Boolean(stateOrInput.lastBreath) : false;
 
   const p = rig.pivots;
   const nextState = resolveAnimState(rawState);
@@ -2065,6 +2122,35 @@ export function updateSamuraiAnimation(
     rig.stunHaloGroup.position.y = 2.25 + Math.sin(t * 9.0) * 0.05;
     rig.stunHaloGroup.rotation.y = t * 5.8;
     rig.stunHaloGroup.rotation.x = Math.sin(t * 7.5) * 0.14;
+  }
+
+  // Glowing golden-crimson Zen Overdrive aura & blade glow boost (flowCount >= 5)
+  const showZen = zenOverdrive && nextState !== 'ko';
+  rig.zenAuraRing.visible = showZen;
+  if (showZen) {
+    const zenPulse = 0.5 + 0.5 * Math.sin(t * 9.5);
+    rig.zenAuraRing.scale.setScalar(1.0 + zenPulse * 0.18);
+    rig.zenAuraRing.rotation.z = t * 2.4;
+    const zenMat = rig.zenAuraRing.material as THREE.MeshBasicMaterial;
+    zenMat.color.setHex(zenPulse > 0.45 ? 0xffc83d : 0xff3b2f);
+    zenMat.opacity = 0.62 + zenPulse * 0.3;
+    rig.materials.blade.emissiveIntensity = Math.max(1.85, rig._baseBladeEmissive * 2.2 + 0.9);
+  } else {
+    rig.materials.blade.emissiveIntensity = rig._baseBladeEmissive;
+  }
+
+  // Dramatic crimson Last Breath double-beat heartbeat pulse ring (hitsRemaining === 1 && alive)
+  const showLastBreath = lastBreath && nextState !== 'ko';
+  rig.lastBreathRing.visible = showLastBreath;
+  if (showLastBreath) {
+    // Double-thump cardiac rhythm (lub-dub at ~1.6 Hz)
+    const phase = (t * 1.6) % 1;
+    const beat1 = Math.exp(-Math.pow((phase - 0.14) / 0.06, 2));
+    const beat2 = Math.exp(-Math.pow((phase - 0.32) / 0.055, 2)) * 0.72;
+    const hb = Math.min(1, beat1 + beat2);
+    rig.lastBreathRing.scale.setScalar(0.95 + hb * 0.42);
+    rig.lastBreathRing.rotation.z = -t * 1.4;
+    (rig.lastBreathRing.material as THREE.MeshBasicMaterial).opacity = 0.34 + hb * 0.58;
   }
 
   // Grounded contact shadow follows knocked-back body & stretches along fallen torso on KO

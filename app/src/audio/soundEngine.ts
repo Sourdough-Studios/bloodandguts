@@ -104,6 +104,12 @@ export interface SoundEngine {
   playEquipClang(): void;
   /** Crisp weathered granite stone-ricochet clack when a projectile hits a cover pillar. */
   playPillarImpact(): void;
+  /** Visceral stone crunch + deep sub impact when knockback slams a fighter into a wall or pillar. */
+  playWallSlam(): void;
+  /** Resonant koto + taiko harmonic swell when entering Samurai Zen Overdrive (Flow >= 5). */
+  playZenOverdrive(): void;
+  /** Tense double-heartbeat + breathy Shakuhachi sting on entering Last Breath (1 HP). */
+  playLastBreath(): void;
   /** Razor katana steel-ricochet ping + chime when Perfect Parry deflects a projectile back. */
   playProjectileDeflect(): void;
   /** Sparkling Hydrobucks coin cascade for shop purchases. */
@@ -223,6 +229,9 @@ const THROTTLE_WINDOWS_SEC: Record<string, number> = {
   multi_kill: 0.15,
   equip_clang: 0.06,
   pillar_impact: 0.04,
+  wall_slam: 0.08,
+  zen_overdrive: 0.25,
+  last_breath: 0.4,
   projectile_deflect: 0.045,
   last_hit: 0.75,
   ko_thud: 0.16,
@@ -2934,6 +2943,152 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     }, 'pillar_impact');
   };
 
+  const playWallSlam = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      const j = pitchJitter(0.05);
+      // Heavy low sub-earth slam
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 126 * j,
+        endFreq: 26 * j,
+        startTime: now,
+        duration: 0.38,
+        peakGain: 0.52,
+        attack: 0.003,
+      });
+      // Visceral granite stone crunch
+      playNoise(audioCtx, bus, {
+        buffer: rumbleNoise ?? whiteNoise,
+        startTime: now,
+        duration: 0.22,
+        peakGain: 0.42,
+        attack: 0.003,
+        filterType: 'bandpass',
+        startFreq: 1480 * j,
+        endFreq: 260 * j,
+        q: 1.2,
+      });
+      // Shattering stone-rubble crackle tail
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now + 0.018,
+        duration: 0.14,
+        peakGain: 0.24,
+        attack: 0.002,
+        filterType: 'bandpass',
+        startFreq: 2500 * j,
+        endFreq: 850 * j,
+        q: 1.8,
+      });
+      // Damped armor-on-stone resonance
+      playTone(audioCtx, bus, {
+        type: 'triangle',
+        startFreq: 380 * j,
+        endFreq: 145 * j,
+        startTime: now,
+        duration: 0.16,
+        peakGain: 0.18,
+        attack: 0.003,
+      });
+    }, 'wall_slam');
+  };
+
+  const playZenOverdrive = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      // Deep grounding taiko ignition pulse
+      playTaikoHit(audioCtx, bus, now, 0.85);
+      // Resonant rising Yo-pentatonic koto arpeggio (D5 - E5 - A5 - B5 - D6)
+      [587.33, 659.25, 880.0, 987.77, 1174.66].forEach((freq, idx) => {
+        const t = now + 0.02 + idx * 0.042;
+        playTone(audioCtx, bus, {
+          type: 'triangle',
+          startFreq: freq,
+          endFreq: freq * 1.006,
+          startTime: t,
+          duration: 0.56 - idx * 0.04,
+          peakGain: 0.14 / (1 + idx * 0.14),
+          attack: 0.004,
+          detune: idx % 2 === 0 ? -4 : 5,
+        });
+      });
+      // Warm harmonic zen swell
+      [293.66, 440.0].forEach((freq, idx) => {
+        playTone(audioCtx, bus, {
+          type: 'sine',
+          startFreq: freq,
+          endFreq: freq * 1.004,
+          startTime: now + 0.04,
+          duration: 0.85,
+          peakGain: idx === 0 ? 0.16 : 0.12,
+          attack: 0.08,
+        });
+      });
+      // Luminous wind shimmer
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now + 0.04,
+        duration: 0.55,
+        peakGain: 0.11,
+        attack: 0.05,
+        filterType: 'highpass',
+        startFreq: 2600,
+        endFreq: 5200,
+      });
+    }, 'zen_overdrive');
+  };
+
+  const playLastBreath = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      // Tense double-heartbeat (lub-dub)
+      [0, 0.17].forEach((offset, idx) => {
+        const t = now + offset;
+        playTone(audioCtx, bus, {
+          type: 'sine',
+          startFreq: idx === 0 ? 76 : 66,
+          endFreq: 34,
+          startTime: t,
+          duration: idx === 0 ? 0.16 : 0.24,
+          peakGain: idx === 0 ? 0.32 : 0.38,
+          attack: 0.006,
+        });
+      });
+      // Haunting breathy Shakuhachi pitch-bend sting (A4 -> D5)
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 440.0,
+        endFreq: 587.33,
+        startTime: now + 0.06,
+        duration: 0.62,
+        peakGain: 0.16,
+        attack: 0.09,
+      });
+      playTone(audioCtx, bus, {
+        type: 'triangle',
+        startFreq: 880.0,
+        endFreq: 1174.66,
+        startTime: now + 0.08,
+        duration: 0.52,
+        peakGain: 0.055,
+        attack: 0.1,
+        filterType: 'lowpass',
+        filterStartFreq: 1800,
+        filterEndFreq: 980,
+      });
+      // Expressive bamboo flute breath air
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now + 0.06,
+        duration: 0.55,
+        peakGain: 0.1,
+        attack: 0.08,
+        filterType: 'bandpass',
+        startFreq: 1100,
+        endFreq: 1650,
+        q: 3.0,
+      });
+    }, 'last_breath');
+  };
+
   const playProjectileDeflect = (): void => {
     withAudio((audioCtx, bus, now) => {
       const j = pitchJitter(0.04);
@@ -3252,6 +3407,9 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     playMultiKill,
     playEquipClang,
     playPillarImpact,
+    playWallSlam,
+    playZenOverdrive,
+    playLastBreath,
     playProjectileDeflect,
     playVictory,
     playDefeat,

@@ -143,8 +143,8 @@ describe('samuraiRig — Articulated Samurai Warrior & Animations', () => {
     expect(rig.contactShadow).toBeInstanceOf(THREE.Mesh);
     expect(rig.contactShadow.castShadow).toBe(false);
     expect(countPointLights(rig.root)).toBe(0);
-    // Per-pivot batching with ZERO black outline hulls keeps samurai rig ultra-lean (<= 45 meshes)
-    expect(countMeshes(rig.root)).toBeLessThanOrEqual(45);
+    // Per-pivot batching with ZERO black outline hulls keeps samurai rig ultra-lean (<= 48 meshes, 0 idle aura draw calls)
+    expect(countMeshes(rig.root)).toBeLessThanOrEqual(48);
     let outlineCount = 0;
     rig.root.traverse((o) => { if (o.name === 'sumi_ink_outline') outlineCount++; });
     expect(outlineCount).toBe(0);
@@ -215,6 +215,15 @@ describe('samuraiRig — Articulated Samurai Warrior & Animations', () => {
     updateSamuraiAnimation(rig, 'stagger', 0.05);
     expect(rig.stunHaloGroup.visible).toBe(true);
     expect(rig.stunHaloGroup.rotation.y).toBeGreaterThan(0);
+
+    // Verify Zen Overdrive golden-crimson aura & Last Breath crimson heartbeat pulse ring
+    updateSamuraiAnimation(rig, { state: 'idle', zenOverdrive: true, lastBreath: true }, 0.05);
+    expect(rig.zenAuraRing.visible).toBe(true);
+    expect(rig.lastBreathRing.visible).toBe(true);
+    expect(rig.materials.blade.emissiveIntensity).toBeGreaterThanOrEqual(1.85);
+    updateSamuraiAnimation(rig, { state: 'ko', zenOverdrive: true, lastBreath: true }, 0.05);
+    expect(rig.zenAuraRing.visible).toBe(false);
+    expect(rig.lastBreathRing.visible).toBe(false);
 
     // Verify visceral 3-stage KO collapse (Launch -> Flat-on-Back Slam -> Weapon Clatter + Permanent Rest)
     // Regression: progress: 0 and hitstopActive: true must NEVER freeze or lock the KO collapse upright!
@@ -328,7 +337,10 @@ describe('combatVfx — Pooled 3D Combat & Special Ability VFX', () => {
     vfx.spawnTierFinisher({ x: 0, z: -1 }, 'golden_crown');
     for (let step = 0; step < 6; step++) {
       vfx.emitSpiritSurgeMotes({ x: 0, z: 0 }, 0.05);
+      vfx.emitZenOverdriveMotes({ x: 1, z: -1 }, 0.05);
     }
+    vfx.spawnWallSlamBurst(10.5, 0, true);
+    vfx.spawnWallSlamBurst(22.9, 0, false);
 
     expect(countPointLights(vfx.group)).toBe(0);
 

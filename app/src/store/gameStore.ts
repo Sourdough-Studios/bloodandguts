@@ -81,6 +81,8 @@ export interface FighterHudSummary {
   comboStep: 0 | 1 | 2;
   riposteReady: boolean;
   spiritSurgeTimer: number;
+  zenOverdrive: boolean;
+  lastBreath: boolean;
   potions: Record<PotionId, number>;
   infinitePotions: boolean;
 }
@@ -257,6 +259,8 @@ export function buildMatchHudSnapshot(match: MatchState): MatchHudSnapshot {
       comboStep: f.comboStep,
       riposteReady: f.riposteTimer > 0,
       spiritSurgeTimer: f.spiritSurgeTimer,
+      zenOverdrive: f.zenOverdrive,
+      lastBreath: f.lastBreath,
       potions: { ...f.potions },
       infinitePotions: f.infinitePotions,
     };
@@ -956,6 +960,33 @@ export const useGameStore = create<GameState>((set, get) => ({
           subtext: '+20% SPEED · FULL GUARD · +40% SPECIAL!',
           accentHex: '#fbbf24',
           expiresAt: now + 1700,
+        });
+      } else if (ev.type === 'wall_slam') {
+        newBanners.push({
+          id: ++bannerSeq,
+          kind: 'counter',
+          text: ev.isPillar ? 'PILLAR SLAM!' : 'WALL SLAM!',
+          subtext: `${ev.defenderName} staggered! +1 FLOW`,
+          accentHex: '#f97316',
+          expiresAt: now + 1350,
+        });
+      } else if (ev.type === 'zen_overdrive') {
+        newBanners.push({
+          id: ++bannerSeq,
+          kind: 'counter',
+          text: 'ZEN OVERDRIVE!',
+          subtext: `${ev.displayName} reached 5× FLOW! +15% DASH · FASTER SPECIAL`,
+          accentHex: '#ffd700',
+          expiresAt: now + 1700,
+        });
+      } else if (ev.type === 'last_breath') {
+        newBanners.push({
+          id: ++bannerSeq,
+          kind: 'ko',
+          text: 'LAST BREATH!',
+          subtext: `${ev.displayName} at 1 HIT — +10% SPEED · WIDER PARRY!`,
+          accentHex: '#dc2626',
+          expiresAt: now + 1600,
         });
       } else if (ev.type === 'multi_kill') {
         const awardHb =

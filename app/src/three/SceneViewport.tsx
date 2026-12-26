@@ -1260,6 +1260,42 @@ export function SceneViewport({
             1.05,
           );
           shakeTrauma = Math.min(1, shakeTrauma + 0.45);
+        } else if (ev.type === 'wall_slam') {
+          soundEngine.playWallSlam();
+          if (ev.attackerId === 'player' || ev.defenderId === 'player') {
+            hapticsEngine.wallSlam();
+            cameraPunch = 0.92;
+            triggerImpactFlash('rgba(249, 115, 22, 0.50)', 0.85);
+          }
+          vfx.spawnWallSlamBurst(ev.x, ev.z, ev.isPillar);
+          arena.addBlastImpulse(ev.x, ev.z, 7.0, 1.6);
+          spawnPopup(
+            ev.x,
+            2.15,
+            ev.z,
+            ev.isPillar ? 'PILLAR SLAM!' : 'WALL SLAM!',
+            '#fde047',
+            '#ea580c',
+            1.28,
+            0.95,
+          );
+          postImpactFlash = Math.max(postImpactFlash, 0.9);
+          shakeTrauma = Math.min(1, shakeTrauma + 0.65);
+        } else if (ev.type === 'zen_overdrive') {
+          soundEngine.playZenOverdrive();
+          if (ev.fighterId === 'player') {
+            hapticsEngine.zenOverdrive();
+            triggerImpactFlash('rgba(251, 191, 36, 0.45)', 0.72);
+          }
+          spawnPopup(ev.x, 2.25, ev.z, 'ZEN OVERDRIVE!', '#fde047', '#dc2626', 1.22, 0.95);
+          shakeTrauma = Math.min(1, shakeTrauma + 0.28);
+        } else if (ev.type === 'last_breath') {
+          soundEngine.playLastBreath();
+          if (ev.fighterId === 'player') {
+            hapticsEngine.lastBreath();
+            triggerImpactFlash('rgba(220, 38, 38, 0.52)', 0.8);
+          }
+          spawnPopup(ev.x, 2.2, ev.z, 'LAST BREATH!', '#fca5a5', '#b91c1c', 1.18, 0.95);
         } else if (ev.type === 'flow_up') {
           if (ev.fighterId === 'player') {
             soundEngine.playFlowUp(ev.flowCount);
@@ -1927,6 +1963,8 @@ export function SceneViewport({
                   comboStep: f.comboStep,
                   hitstopActive: animState === 'ko' ? false : activeMatch.hitstopActive,
                   specialAbility: f.specialAbility,
+                  zenOverdrive: f.zenOverdrive,
+                  lastBreath: f.lastBreath,
                 },
                 dt,
               );
@@ -1956,6 +1994,12 @@ export function SceneViewport({
                 vfxOriginA.y = 0.2;
                 vfxOriginA.z = f.z;
                 vfx.emitSpiritSurgeMotes(vfxOriginA, dt);
+              }
+              if (f.alive && f.zenOverdrive && !store.reducedMotion) {
+                vfxOriginA.x = f.x;
+                vfxOriginA.y = 0.25;
+                vfxOriginA.z = f.z;
+                vfx.emitZenOverdriveMotes(vfxOriginA, dt);
               }
 
               const showOverhead =

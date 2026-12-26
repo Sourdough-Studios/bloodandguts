@@ -24,6 +24,9 @@ export type HapticPatternName =
   | 'projectileDeflect'
   | 'spiritOrbPickup'
   | 'multiKill'
+  | 'wallSlam'
+  | 'zenOverdrive'
+  | 'lastBreath'
   | 'explosion'
   | 'specialTelegraph'
   | 'specialEruption'
@@ -71,6 +74,12 @@ export interface HapticsEngine {
   spiritOrbPickup(): void;
   /** Escalating multi-pulse fanfare for FFA Multi-Kills (2=Double, 3=Triple, 4+=Rampage). */
   multiKill(count?: number): void;
+  /** Heavy granite wall/pillar slam impact + rebound shock. */
+  wallSlam(): void;
+  /** Rising harmonic surge on entering Samurai Zen Overdrive (Flow >= 5). */
+  zenOverdrive(): void;
+  /** Tense comeback double-heartbeat on entering Last Breath (1 HP). */
+  lastBreath(): void;
   /** Rolling explosion shockwave rumble. */
   explosion(): void;
   /** Escalating Special Ability buildup pulse before detonation. */
@@ -181,6 +190,21 @@ const PATTERNS: Record<HapticPatternName, PatternDef> = {
     web: [24, 20, 48],
     cap: { kind: 'notification', type: 'SUCCESS' },
     cooldownMs: 160,
+  },
+  wallSlam: {
+    web: [48, 22, 34, 18, 20],
+    cap: { kind: 'impact', style: 'HEAVY' },
+    cooldownMs: 90,
+  },
+  zenOverdrive: {
+    web: [18, 16, 26, 16, 44],
+    cap: { kind: 'notification', type: 'SUCCESS' },
+    cooldownMs: 200,
+  },
+  lastBreath: {
+    web: [22, 130, 34],
+    cap: { kind: 'notification', type: 'WARNING' },
+    cooldownMs: 350,
   },
   explosion: {
     web: [50, 22, 36, 20, 24],
@@ -369,6 +393,9 @@ export function createHapticsEngine(): HapticsEngine {
       }
       trigger('multiKill');
     },
+    wallSlam: () => trigger('wallSlam'),
+    zenOverdrive: () => trigger('zenOverdrive'),
+    lastBreath: () => trigger('lastBreath'),
     explosion: () => trigger('explosion'),
     specialTelegraph: () => trigger('specialTelegraph'),
     specialEruption: () => trigger('specialEruption'),
