@@ -195,6 +195,7 @@ export function SceneViewport({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const indicatorElsRef = useRef<(HTMLDivElement | null)[]>([]);
   const popupElsRef = useRef<(HTMLDivElement | null)[]>([]);
+  const impactFlashRef = useRef<HTMLDivElement | null>(null);
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
   const onTogglePauseRef = useRef(onTogglePause);
@@ -229,7 +230,20 @@ export function SceneViewport({
 
     const width = Math.max(container.clientWidth, 1);
     const height = Math.max(container.clientHeight, 1);
-    const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 180);
+    const aspect0 = width / height;
+    const camera = new THREE.PerspectiveCamera(45, aspect0, 0.1, 180);
+    // Dedicated True Orthographic Camera for unmistakable 2.5D side-scroller / Smash Bros projection
+    const orthoCam = new THREE.OrthographicCamera(
+      -5 * aspect0,
+      5 * aspect0,
+      5,
+      -5,
+      0.1,
+      180,
+    );
+    let activeCam: THREE.Camera = camera;
+    let orthoHalfH = 4.6;
+    let targetOrthoHalfH = 4.6;
 
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -446,7 +460,7 @@ export function SceneViewport({
 
         const t = slot.age / slot.duration;
         const riseY = reduced ? 0.35 : 0.95 * (1 - (1 - t) * (1 - t));
-        projVec.set(slot.worldX, slot.worldY + riseY, slot.worldZ).project(camera);
+        projVec.set(slot.worldX, slot.worldY + riseY, slot.worldZ).project(activeCam);
         if (projVec.z > 1) {
           el.style.display = 'none';
           continue;
@@ -788,8 +802,14 @@ export function SceneViewport({
     const resizeObserver = new ResizeObserver(() => {
       const w = Math.max(container.clientWidth, 1);
       const h = Math.max(container.clientHeight, 1);
-      camera.aspect = w / h;
+      const asp = w / h;
+      camera.aspect = asp;
       camera.updateProjectionMatrix();
+      orthoCam.left = -orthoHalfH * asp;
+      orthoCam.right = orthoHalfH * asp;
+      orthoCam.top = orthoHalfH;
+      orthoCam.bottom = -orthoHalfH;
+      orthoCam.updateProjectionMatrix();
       renderer.setSize(w, h, false);
     });
     resizeObserver.observe(container);
@@ -831,7 +851,20 @@ export function SceneViewport({
     let victoryCelebrated = false;
     let shakeTrauma = 0;
     let cameraPunch = 0;
+    let impactFlashAlpha = 0;
+    let impactFlashColor = 'rgba(220, 38, 38, 0.48)';
     let lastHitPulseTimer = 0;
+
+    const triggerImpactFlash = (rgba: string, intensity: number) => {
+      if (useGameStore.getState().reducedMotion) return;
+      impactFlashColor = rgba;
+      impactFlashAlpha = Math.max(impactFlashAlpha, Math.min(1, intensity));
+      const el = impactFlashRef.current;
+      if (el) {
+        el.style.boxShadow = `inset 0 0 85px 18px ${impactFlashColor}`;
+        el.style.opacity = impactFlashAlpha.toFixed(2);
+      }
+    };
     let footstepTimer = 0;
     let fuseTickTimer = 0;
     let koThudTimer = -1;
@@ -861,13 +894,24 @@ export function SceneViewport({
           soundEngine.playWeaponAttack(ev.weaponId, ev.comboStep, ev.flowCount);
           if (ev.archetype === 'melee') {
             const attacker = match.fighters.find((f) => f.id === ev.attackerId);
-            const tierHex = attacker
-              ? hexStringToNumber(TIERS[attacker.weaponTier].material.emissiveHex)
-              : 0xffffff;
-            vfxOriginA.x = ev.x + Math.sin(ev.angle) * 1.1;
+            const isFinisher = ev.comboStep >= 2 || ev.attackKind === 'heavy';
+            const tierHex = isFinisher
+              ? 0xff5a2c
+              : attacker
+                ? hexStringToNumber(TIERS[attacker.weaponTier].material.emissiveHex)
+                : 0xffffff;
+            const slashScale =
+              ev.attackKind === 'heavy'
+                ? 1.72
+                : ev.comboStep >= 2
+                  ? 1.62
+                  : ev.comboStep === 1
+                    ? 1.28
+                    : 1.05;
+            vfxOriginA.x = ev.x + Math.sin(ev.angle) * 1.15;
             vfxOriginA.y = 1.25;
-            vfxOriginA.z = ev.z + Math.cos(ev.angle) * 1.1;
-            vfx.spawnMeleeSlash(vfxOriginA, ev.angle, tierHex);
+            vfxOriginA.z = ev.z + Math.cos(ev.angle) * 1.15;
+            vfx.spawnMeleeSlash(vfxOriginA, ev.angle, tierHex, slashScale, ev.comboStep);
           }
         } else if (ev.type === 'dash_strike') {
           soundEngine.playDashStrike();
@@ -877,30 +921,33 @@ export function SceneViewport({
           vfxOriginA.x = ev.x + Math.sin(ev.angle) * 1.3;
           vfxOriginA.y = 1.25;
           vfxOriginA.z = ev.z + Math.cos(ev.angle) * 1.3;
-          vfx.spawnMeleeSlash(vfxOriginA, ev.angle, 0x38bdf8);
+          vfx.spawnMeleeSlash(vfxOriginA, ev.angle, 0x38bdf8, 1.48, 2);
         } else if (ev.type === 'parry_riposte') {
           soundEngine.playParryRiposte();
           if (ev.attackerId === 'player' || ev.targetId === 'player') {
             hapticsEngine.parryRiposte();
             cameraPunch = 1.0;
+            triggerImpactFlash('rgba(250, 204, 21, 0.55)', 0.95);
           }
           vfxOriginA.x = ev.x;
           vfxOriginA.y = 1.3;
           vfxOriginA.z = ev.z;
-          vfx.spawnAnimeCrossFlash(vfxOriginA, 0xffd700, 1.35);
-          spawnPopup(ev.x, 2.05, ev.z, 'RIPOSTE!', '#fef08a', '#eab308', 1.22, 0.9);
-          shakeTrauma = Math.min(1, shakeTrauma + 0.55);
+          vfx.spawnAnimeCrossFlash(vfxOriginA, 0xffd700, 1.55);
+          vfx.spawnBloodSplatter(vfxOriginA, true);
+          spawnPopup(ev.x, 2.05, ev.z, 'RIPOSTE!', '#fef08a', '#eab308', 1.26, 0.9);
+          shakeTrauma = Math.min(1, shakeTrauma + 0.62);
         } else if (ev.type === 'hit') {
           const attacker = match.fighters.find((f) => f.id === ev.attackerId);
           const target = match.fighters.find((f) => f.id === ev.targetId);
+          const isFinisherHit = attacker?.comboStep === 2;
           const heavy =
             ev.weaponId === 'axe' ||
             ev.weaponId === 'grenade_launcher' ||
             ev.weaponId === 'trident' ||
             attacker?.action === 'heavy_attack' ||
             attacker?.action === 'parry_riposte';
-          soundEngine.playHit(heavy, attacker?.comboStep, attacker?.flowCount);
-          soundEngine.playArmorImpact(target?.armorTier, heavy);
+          soundEngine.playHit(heavy || isFinisherHit, attacker?.comboStep, attacker?.flowCount);
+          soundEngine.playArmorImpact(target?.armorTier, heavy || isFinisherHit);
           if (ev.attackerId === 'player' || ev.targetId === 'player') {
             if (ev.attackerId === 'player' && !heavy && attacker) {
               hapticsEngine.comboStrike(attacker.comboStep, ev.weaponId);
@@ -913,20 +960,37 @@ export function SceneViewport({
           vfxOriginA.x = ev.x;
           vfxOriginA.y = 1.3;
           vfxOriginA.z = ev.z;
-          vfx.spawnHitSparks(vfxOriginA, heavy ? 0xff7722 : 0xffe066);
-          if (attacker?.comboStep === 2 && !heavy) {
-            spawnPopup(ev.x, 1.95, ev.z, 'FINISHER!', '#fde047', '#f59e0b', 1.15, 0.85);
+          vfx.spawnHitSparks(vfxOriginA, heavy || isFinisherHit ? 0xff7722 : 0xffe066);
+          vfx.spawnBloodSplatter(vfxOriginA, heavy || isFinisherHit);
+          if (isFinisherHit && !heavy) {
+            vfx.spawnAnimeCrossFlash(vfxOriginA, 0xff4d3b, 1.45);
+            spawnPopup(ev.x, 1.98, ev.z, 'FINISHER!', '#fde047', '#f59e0b', 1.22, 0.88);
+            if (ev.attackerId === 'player') {
+              cameraPunch = Math.max(cameraPunch, 0.62);
+            }
+          } else if (heavy) {
+            vfx.spawnAnimeCrossFlash(vfxOriginA, 0xff6b1a, 1.5);
+            spawnPopup(ev.x, 1.95, ev.z, 'CRUSH!', '#fdba74', '#ea580c', 1.2, 0.82);
+            if (ev.attackerId === 'player') {
+              cameraPunch = Math.max(cameraPunch, 0.82);
+            }
           } else {
             const hitColor = ev.targetId === 'player' ? '#fca5a5' : '#ffffff';
             const hitBorder = ev.targetId === 'player' ? '#ef4444' : 'rgba(255,255,255,0.45)';
-            spawnPopup(ev.x, 1.85, ev.z, '-1 HIT', hitColor, hitBorder, heavy ? 1.12 : 0.96, 0.72);
+            spawnPopup(ev.x, 1.85, ev.z, '-1 HIT', hitColor, hitBorder, 1.0, 0.72);
           }
-          if (heavy) {
+          if (ev.targetId === 'player') {
+            triggerImpactFlash('rgba(220, 38, 38, 0.6)', heavy ? 0.95 : 0.7);
+          }
+          if (heavy || isFinisherHit) {
             vfxOriginA.y = 0.03;
-            vfx.spawnGroundDecal(vfxOriginA, 'crack', 1.35);
-            arena.addBlastImpulse(ev.x, ev.z, 5.5, 1.2);
+            vfx.spawnGroundDecal(vfxOriginA, 'crack', heavy ? 1.45 : 1.15);
+            arena.addBlastImpulse(ev.x, ev.z, 5.8, 1.35);
           }
-          shakeTrauma = Math.min(1, shakeTrauma + (ev.targetId === 'player' ? 0.45 : 0.24));
+          shakeTrauma = Math.min(
+            1,
+            shakeTrauma + (ev.targetId === 'player' ? 0.52 : heavy || isFinisherHit ? 0.42 : 0.28),
+          );
         } else if (ev.type === 'projectile_bounce') {
           if (ev.weaponId === 'grenade' || ev.weaponId === 'grenade_launcher') {
             soundEngine.playGrenadeBounce();
@@ -1000,6 +1064,7 @@ export function SceneViewport({
           if (ev.defenderId === 'player' || ev.attackerId === 'player') {
             hapticsEngine.perfectParry();
             cameraPunch = 1.0;
+            triggerImpactFlash('rgba(56, 189, 248, 0.55)', 0.9);
             onInterplayCalloutRef.current?.({
               id: ++calloutSeq,
               kind: 'parry',
@@ -1017,6 +1082,7 @@ export function SceneViewport({
           if (ev.attackerId === 'player' || ev.defenderId === 'player') {
             hapticsEngine.guardBreak();
             cameraPunch = 0.9;
+            triggerImpactFlash('rgba(249, 115, 22, 0.52)', 0.85);
             onInterplayCalloutRef.current?.({
               id: ++calloutSeq,
               kind: 'guard_break',
@@ -1137,10 +1203,12 @@ export function SceneViewport({
         } else if (ev.type === 'ko') {
           soundEngine.playKO();
           hapticsEngine.ko();
+          triggerImpactFlash('rgba(250, 204, 21, 0.58)', 0.95);
           vfxOriginA.x = ev.x;
           vfxOriginA.y = 0.2;
           vfxOriginA.z = ev.z;
           vfx.spawnKoShockwave(vfxOriginA, 0xef4444);
+          vfx.spawnBloodSplatter({ x: ev.x, y: 1.25, z: ev.z }, true);
           arena.addBlastImpulse(ev.x, ev.z, 9.0, 1.85);
           koThudTimer = 0.48;
           koThudX = ev.x;
@@ -1222,43 +1290,29 @@ export function SceneViewport({
       }
 
       if (viewMode === '2.5d') {
-        // Dramatic low side-on Smash Bros telephoto camera (+X looking -X) with zero bezel clipping
+        // TRUE Orthographic 2.5D side-scroller camera (+X looking strictly horizontally -X, ZERO 3D perspective distortion!)
         const focusA = player;
         const focusB = nearestEnemy ?? player;
         const midX = (focusA.x + focusB.x) * 0.5;
         const sepZ = Math.abs(focusA.z - focusB.z);
-        const spanZ = sepZ + 7.5;
-        const maxCamX = 20.4; // strictly inside Torii gate ring
         const aspect = Math.max(camera.aspect, 0.42);
-        const isNarrowPortrait = aspect < 0.9;
+        const isNarrowPortrait = aspect < 0.85;
 
-        let fov = isNarrowPortrait ? 56 : 30;
-        const vHalfTan = Math.tan(THREE.MathUtils.degToRad(fov * 0.5));
-        const hHalfTan = vHalfTan * aspect;
-        let distX = (spanZ * 0.5) / hHalfTan;
+        // Compute exact orthographic frustum half-height so both fighters stay framed left-vs-right
+        const desiredHalfW = Math.max(isNarrowPortrait ? 4.4 : 6.2, sepZ * 0.5 + 3.4);
+        const neededHalfH = desiredHalfW / aspect;
+        targetOrthoHalfH = Math.max(
+          isNarrowPortrait ? 5.6 : 4.2,
+          Math.min(11.5, neededHalfH * battleZoom),
+        );
 
-        if (midX + distX > maxCamX) {
-          distX = Math.max(12, maxCamX - midX);
-          const neededHHalfTan = (spanZ * 0.5) / distX;
-          const neededVHalfTan = neededHHalfTan / aspect;
-          const maxFov = isNarrowPortrait ? 82 : 64;
-          fov = Math.min(maxFov, Math.max(fov, THREE.MathUtils.radToDeg(Math.atan(neededVHalfTan) * 2)));
-        }
-        distX = Math.max(12.0, Math.min(20.4, distX * battleZoom));
-        const camX = Math.min(maxCamX, midX + distX);
-
-        const effectiveVisibleHalfZ =
-          distX * Math.tan(THREE.MathUtils.degToRad(fov * 0.5)) * aspect;
-        let focusZ = (focusA.z + focusB.z) * 0.5;
-        if (isNarrowPortrait && sepZ * 0.5 + 2.2 > effectiveVisibleHalfZ) {
-          focusZ = focusA.z * 0.65 + focusB.z * 0.35;
-        }
-
-        // Low cinematic side-on elevation (2.4..3.2 on desktop, slightly higher on narrow portrait)
-        const camY = (isNarrowPortrait ? 3.4 : 2.6 + Math.min(0.6, sepZ * 0.025)) * Math.sqrt(battleZoom);
-        camTargetPos.set(camX, camY, focusZ);
-        lookTargetPos.set(midX, 1.25, focusZ);
-        return fov;
+        const focusZ = (focusA.z + focusB.z) * 0.5;
+        // Crisp Smash-Bros / 2.5D side-scroller orthographic elevation: subtle ~7° pitch so meadow ground fills
+        // cleanly to the bottom edge (zero underneath-slab void!) while keeping 100% parallel 2.5D side framing
+        const stageLookY = Math.max(1.85, targetOrthoHalfH * 0.46);
+        camTargetPos.set(midX + 22.0, stageLookY + 2.6, focusZ);
+        lookTargetPos.set(midX, stageLookY, focusZ);
+        return 30;
       }
 
       if (viewMode === '2d') {
@@ -1325,7 +1379,7 @@ export function SceneViewport({
       for (let i = 0; i < match.fighters.length && slot < MAX_EDGE_INDICATORS; i++) {
         const f = match.fighters[i];
         if (!f.alive || f.isPlayer) continue;
-        projVec.set(f.x, 1.4, f.z).project(camera);
+        projVec.set(f.x, 1.4, f.z).project(activeCam);
         const behind = projVec.z > 1;
         let nx = projVec.x;
         let ny = projVec.y;
@@ -1473,9 +1527,9 @@ export function SceneViewport({
 
           const hudQ = hudActionRef.current;
 
-          // Camera-oriented movement mapping
+          // Camera-oriented movement mapping (2.5D uses tight belt-scroller depth scaling)
           if (viewMode === '2.5d') {
-            playerInput.moveX = mz;
+            playerInput.moveX = mz * 0.58;
             playerInput.moveZ = -mx;
           } else {
             playerInput.moveX = mx;
@@ -1486,7 +1540,7 @@ export function SceneViewport({
           const playerFighter = activeMatch.fighters.find((f) => f.isPlayer);
           let computedAimAngle: number | null = null;
           if (pointerAimActive && playerFighter && playerFighter.alive) {
-            raycaster.setFromCamera(pointerNdc, camera);
+            raycaster.setFromCamera(pointerNdc, activeCam);
             if (raycaster.ray.intersectPlane(groundPlane, aimWorld)) {
               const dx = aimWorld.x - playerFighter.x;
               const dz = aimWorld.z - playerFighter.z;
@@ -1513,11 +1567,11 @@ export function SceneViewport({
             aimGroup.visible = false;
           }
 
-          // True Hold-to-Heavy (<220ms tap release = Quick Strike/Combo, >=220ms hold = Heavy Guard-Break, ZERO frame-0 light whiff!)
+          // True Hold-to-Heavy (<180ms snappy tap release = Quick Strike/Combo, >=180ms hold = Heavy Guard-Break)
           const holdingAttack = mouseAttackHeld || keysDown.has('Space') || touch.attackHeld;
           if (holdingAttack) {
             attackHoldDuration += dt;
-            if (attackHoldDuration >= 0.22 && !heavyTriggeredFromHold) {
+            if (attackHoldDuration >= 0.18 && !heavyTriggeredFromHold) {
               queuedHeavy = true;
               heavyTriggeredFromHold = true;
             }
@@ -1639,11 +1693,11 @@ export function SceneViewport({
                 typeof rig.root.userData.baseBladeEmissive === 'number'
                   ? rig.root.userData.baseBladeEmissive
                   : 0.35;
-              if (f.isPlayer && attackHoldDuration > 0.03 && !heavyTriggeredFromHold) {
-                const chargePct = Math.min(1, attackHoldDuration / 0.22);
-                rig.materials.blade.emissiveIntensity = baseBladeEmissive + chargePct * 1.85;
+              if (f.isPlayer && attackHoldDuration > 0.02 && !heavyTriggeredFromHold) {
+                const chargePct = Math.min(1, attackHoldDuration / 0.18);
+                rig.materials.blade.emissiveIntensity = baseBladeEmissive + chargePct * 2.1;
               } else if (f.action === 'heavy_windup') {
-                rig.materials.blade.emissiveIntensity = baseBladeEmissive + 1.9;
+                rig.materials.blade.emissiveIntensity = baseBladeEmissive + 2.2;
               } else {
                 rig.materials.blade.emissiveIntensity = baseBladeEmissive;
               }
@@ -1679,7 +1733,7 @@ export function SceneViewport({
                 f.alive &&
                 !f.isPlayer &&
                 (viewMode === '2d' || activeMatch.mode === 'ffa' || f.isAllyAcer);
-              rig.updateOverheadHp(f.hitsRemaining, f.maxHits, showOverhead, camera.quaternion);
+              rig.updateOverheadHp(f.hitsRemaining, f.maxHits, showOverhead, activeCam.quaternion);
             }
             const ring = indicatorRings.get(f.id);
             if (ring) {
@@ -1876,7 +1930,8 @@ export function SceneViewport({
 
         if (showcaseRig) {
           showcaseRig.root.position.set(0, 0, 0);
-          showcaseRig.root.rotation.y = 0;
+          // In 2.5D mode, face cleanly in heroic side-profile toward the right (-Z) like a 2.5D fighter select!
+          showcaseRig.root.rotation.y = viewMode === '2.5d' ? Math.PI * 0.84 : 0;
 
           if (showcaseAnimKind !== 'idle') {
             showcaseAnimTimer += dt;
@@ -1948,14 +2003,12 @@ export function SceneViewport({
         const lookShiftX = isDesktopArmory ? 1.55 : 0;
 
         if (viewMode === '2.5d') {
-          // Dramatic low side-on Smash Bros profile view
-          const sideDist = (isPortraitShowcase ? 9.6 : 8.6) * showcaseZoom;
-          camTargetPos.set(
-            sideDist + lookShiftX,
-            1.75,
-            Math.sin(showcaseYaw * 0.35) * 1.1,
-          );
-          lookTargetPos.set(lookShiftX, isPortraitShowcase ? 1.05 : 1.3, 0);
+          // TRUE Orthographic 2.5D side-profile showcase (crisp parallel ground extending cleanly to bottom edge!)
+          targetOrthoHalfH = (isPortraitShowcase ? 3.25 : 2.55) * showcaseZoom;
+          const zShift = isDesktopArmory ? -1.25 : 0;
+          const showcaseLookY = isPortraitShowcase ? 1.45 : 1.58;
+          camTargetPos.set(18.0, showcaseLookY + 1.85, zShift);
+          lookTargetPos.set(0, showcaseLookY, zShift);
           targetFov = 30;
         } else if (viewMode === '2d') {
           // TRUE overhead top-down 2D Arcade bird's-eye view (near-90° vertical, FOV 28)
@@ -1988,16 +2041,46 @@ export function SceneViewport({
       } else if (store.reducedMotion) {
         cameraPunch = 0;
       }
-      const punchedFov = Math.max(22, targetFov - cameraPunch * 8.0);
 
+      if (impactFlashAlpha > 0.001) {
+        impactFlashAlpha = Math.max(0, impactFlashAlpha - dt * 3.6);
+        const flashEl = impactFlashRef.current;
+        if (flashEl) {
+          flashEl.style.opacity = impactFlashAlpha > 0.01 ? impactFlashAlpha.toFixed(2) : '0';
+        }
+      }
+
+      const useOrtho25D =
+        viewMode === '2.5d' &&
+        !(
+          phase === 'battle' &&
+          activeMatch &&
+          ((activeMatch.mode === 'shadow_king' &&
+            activeMatch.phase === 'intro' &&
+            activeMatch.introTimer > 0.55) ||
+            (activeMatch.phase === 'ended' && activeMatch.outcome === 'victory'))
+        );
+
+      const punchedFov = Math.max(22, targetFov - cameraPunch * 8.0);
       if (Math.abs(camera.fov - punchedFov) > 0.05) {
         camera.fov += (punchedFov - camera.fov) * camLerp;
         camera.updateProjectionMatrix();
       }
 
+      const punchedOrthoH = Math.max(1.8, targetOrthoHalfH * (1 - cameraPunch * 0.14));
+      orthoHalfH += (punchedOrthoH - orthoHalfH) * camLerp;
+      const aspNow = Math.max(camera.aspect, 0.42);
+      orthoCam.left = -orthoHalfH * aspNow;
+      orthoCam.right = orthoHalfH * aspNow;
+      orthoCam.top = orthoHalfH;
+      orthoCam.bottom = -orthoHalfH;
+      orthoCam.updateProjectionMatrix();
+
+      activeCam = useOrtho25D ? orthoCam : camera;
+
       if (shakeTrauma > 0.001 && !pausedRef.current && !store.paused && !store.reducedMotion) {
         const shake = shakeTrauma * shakeTrauma * 0.42;
-        camera.position.set(
+        activeCam.position.set(
           camPos.x + Math.sin(elapsed * 57) * shake,
           camPos.y + Math.cos(elapsed * 63) * shake * 0.7,
           camPos.z + Math.sin(elapsed * 49) * shake,
@@ -2005,9 +2088,9 @@ export function SceneViewport({
         shakeTrauma = Math.max(0, shakeTrauma - dt * 2.6);
       } else {
         if (store.reducedMotion) shakeTrauma = 0;
-        camera.position.copy(camPos);
+        activeCam.position.copy(camPos);
       }
-      camera.lookAt(lookPos);
+      activeCam.lookAt(lookPos);
 
       if (phase === 'battle' && activeMatch) {
         updateEdgeIndicators(activeMatch);
@@ -2016,7 +2099,7 @@ export function SceneViewport({
         clearAllPopups();
       }
 
-      renderer.render(scene, camera);
+      renderer.render(scene, activeCam);
 
       frameCount++;
       statsTimer += dt;
@@ -2095,6 +2178,13 @@ export function SceneViewport({
       data-testid="scene-viewport"
       className="fixed inset-0 h-full w-full overflow-hidden"
     >
+      {/* Zero-re-render GPU-composited combat impact vignette flash (crimson hit / cyan parry / gold riposte) */}
+      <div
+        ref={impactFlashRef}
+        aria-hidden="true"
+        style={{ opacity: 0, willChange: 'opacity' }}
+        className="pointer-events-none fixed inset-0 z-15"
+      />
       {/* Off-screen enemy / boss / ally edge indicators & 3D-projected floating combat popups (zero React re-renders) */}
       <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden">
         {Array.from({ length: MAX_EDGE_INDICATORS }, (_, idx) => (

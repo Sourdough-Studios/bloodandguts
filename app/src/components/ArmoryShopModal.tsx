@@ -856,8 +856,9 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
 
                       <div className="mt-4">
                         {profile.infinitePotions ? (
-                          <div className="flex min-h-[44px] items-center justify-center rounded-lg border border-amber-400/40 bg-[#221b10] text-xs font-black uppercase text-amber-300">
-                            ∞ Creator Supply
+                          <div className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-emerald-400/35 bg-[#122018] px-2 text-[11px] font-black uppercase tracking-wide text-emerald-300">
+                            <Check className="h-3.5 w-3.5 shrink-0" />
+                            <span>∞ Unlimited · Ready in Battle</span>
                           </div>
                         ) : (
                           <button

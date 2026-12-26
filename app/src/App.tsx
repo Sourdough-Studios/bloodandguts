@@ -97,17 +97,23 @@ export default function App() {
     hapticsEngine.setEnabled(hapticsEnabled && !reducedMotion);
   }, [hapticsEnabled, reducedMotion]);
 
-  // Unlock adaptive music + SFX on first user interaction anywhere
+  // Unlock adaptive music + SFX on user interaction across desktop, iPad, and iPhone Safari
   useEffect(() => {
     const unlockAll = () => {
       soundEngine.unlock();
       musicEngine.unlock();
     };
-    window.addEventListener('pointerdown', unlockAll, { once: true, passive: true });
-    window.addEventListener('keydown', unlockAll, { once: true, passive: true });
+    window.addEventListener('pointerdown', unlockAll, { capture: true, passive: true });
+    window.addEventListener('touchstart', unlockAll, { capture: true, passive: true });
+    window.addEventListener('touchend', unlockAll, { capture: true, passive: true });
+    window.addEventListener('click', unlockAll, { capture: true, passive: true });
+    window.addEventListener('keydown', unlockAll, { capture: true, passive: true });
     return () => {
-      window.removeEventListener('pointerdown', unlockAll);
-      window.removeEventListener('keydown', unlockAll);
+      window.removeEventListener('pointerdown', unlockAll, true);
+      window.removeEventListener('touchstart', unlockAll, true);
+      window.removeEventListener('touchend', unlockAll, true);
+      window.removeEventListener('click', unlockAll, true);
+      window.removeEventListener('keydown', unlockAll, true);
     };
   }, []);
 

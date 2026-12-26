@@ -133,8 +133,36 @@ interface NoiseSpec {
 }
 
 const MIN_EXP = 0.0001;
-const MASTER_VOLUME = 0.78;
+const MASTER_VOLUME = 0.95;
 const KO_BEAT_SECONDS = 0.8;
+
+/** Opts into iOS 17+ Safari 'playback' audio session so Web Audio plays even if the hardware silent switch is on. */
+function configureIosAudioSession(): void {
+  try {
+    const nav = navigator as Navigator & { audioSession?: { type: string } };
+    if (nav?.audioSession && nav.audioSession.type !== 'playback') {
+      nav.audioSession.type = 'playback';
+    }
+  } catch {
+    // Ignore on browsers without navigator.audioSession
+  }
+}
+
+/** Plays a 1-sample silent buffer synchronously inside a gesture handler to unlock iOS/iPadOS WebKit audio hardware. */
+function warmUpIosAudio(audioCtx: AudioContext): void {
+  try {
+    if (typeof audioCtx.createBuffer !== 'function' || typeof audioCtx.createBufferSource !== 'function') {
+      return;
+    }
+    const buf = audioCtx.createBuffer(1, 1, audioCtx.sampleRate || 44100);
+    const src = audioCtx.createBufferSource();
+    src.buffer = buf;
+    src.connect(audioCtx.destination);
+    src.start(0);
+  } catch {
+    // Ignore warm-up errors in mock/headless environments
+  }
+}
 
 const THROTTLE_WINDOWS_SEC: Record<string, number> = {
   weapon_attack: 0.035,
@@ -400,10 +428,11 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
 
   const detachUnlockListeners = (): void => {
     if (!listenersAttached || typeof window === 'undefined') return;
-    window.removeEventListener('pointerdown', handleFirstInteraction);
-    window.removeEventListener('keydown', handleFirstInteraction);
-    window.removeEventListener('touchstart', handleFirstInteraction);
-    window.removeEventListener('click', handleFirstInteraction);
+    window.removeEventListener('pointerdown', handleFirstInteraction, true);
+    window.removeEventListener('keydown', handleFirstInteraction, true);
+    window.removeEventListener('touchstart', handleFirstInteraction, true);
+    window.removeEventListener('touchend', handleFirstInteraction, true);
+    window.removeEventListener('click', handleFirstInteraction, true);
     listenersAttached = false;
   };
 
@@ -418,10 +447,11 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
   const attachUnlockListeners = (): void => {
     if (!autoAttachUnlockListeners || listenersAttached || disposed) return;
     if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
-    window.addEventListener('pointerdown', handleFirstInteraction, { passive: true });
-    window.addEventListener('keydown', handleFirstInteraction, { passive: true });
-    window.addEventListener('touchstart', handleFirstInteraction, { passive: true });
-    window.addEventListener('click', handleFirstInteraction, { passive: true });
+    window.addEventListener('pointerdown', handleFirstInteraction, { capture: true, passive: true });
+    window.addEventListener('keydown', handleFirstInteraction, { capture: true, passive: true });
+    window.addEventListener('touchstart', handleFirstInteraction, { capture: true, passive: true });
+    window.addEventListener('touchend', handleFirstInteraction, { capture: true, passive: true });
+    window.addEventListener('click', handleFirstInteraction, { capture: true, passive: true });
     listenersAttached = true;
   };
 
@@ -492,13 +522,22 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
       }
     }
 
-    if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+    if ((ctx.state as string) !== 'running' && typeof ctx.resume === 'function') {
       try {
         const res = ctx.resume();
-        if (res && typeof res.catch === 'function') {
-          res.catch(() => {
-            /* ignore autoplay rejection in headless/locked environments */
-          });
+        if (res && typeof res.then === 'function') {
+          res
+            .then(() => {
+              if (ctx && masterGain) {
+                setParamValue(masterGain.gain, muted ? 0 : MASTER_VOLUME * volume, ctx.currentTime);
+              }
+              if (ctx && ctx.state === 'running') {
+                detachUnlockListeners();
+              }
+            })
+            .catch(() => {
+              /* ignore autoplay rejection in headless/locked environments */
+            });
         }
       } catch {
         /* ignore */
@@ -541,9 +580,13 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
   const unlock = (): void => {
     if (disposed) return;
     hasUserGesture = true;
+    configureIosAudioSession();
     const ready = ensureContext(true);
-    if (ready && ready.ctx.state === 'running') {
-      detachUnlockListeners();
+    if (ready) {
+      warmUpIosAudio(ready.ctx);
+      if (ready.ctx.state === 'running') {
+        detachUnlockListeners();
+      }
     }
   };
 
@@ -2690,15 +2733,15 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
         startFreq: 980 * j,
         endFreq: 620 * j,
         startTime: now,
-        duration: 0.042,
-        peakGain: 0.16,
+        duration: 0.048,
+        peakGain: 0.26,
         attack: 0.002,
       });
       playNoise(audioCtx, bus, {
         buffer: whiteNoise,
         startTime: now,
-        duration: 0.025,
-        peakGain: 0.1,
+        duration: 0.028,
+        peakGain: 0.16,
         attack: 0.001,
         filterType: 'highpass',
         startFreq: 2400 * j,

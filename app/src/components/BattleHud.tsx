@@ -20,6 +20,7 @@ import {
   Wind,
   Zap,
 } from 'lucide-react';
+import { musicEngine } from '../audio/musicEngine';
 import { soundEngine } from '../audio/soundEngine';
 import {
   COMBAT_MODES,
@@ -569,8 +570,14 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    const nextMuted = !muted;
                     toggleMute();
-                    soundEngine.setMuted(!muted);
+                    if (!nextMuted) {
+                      soundEngine.unlock();
+                      musicEngine.unlock();
+                    }
+                    soundEngine.setMuted(nextMuted);
+                    musicEngine.setMuted(nextMuted);
                   }}
                   aria-label={muted ? 'Unmute audio' : 'Mute audio'}
                   aria-pressed={muted}

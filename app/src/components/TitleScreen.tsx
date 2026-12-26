@@ -17,6 +17,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { musicEngine } from '../audio/musicEngine';
 import { soundEngine } from '../audio/soundEngine';
 import {
   COMBAT_MODES,
@@ -433,23 +434,43 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               })}
             </div>
 
-            {/* Hydrobucks Counter */}
-            <div className="iron-panel flex min-h-[44px] items-center gap-1.5 rounded-xl px-2.5 text-xs font-extrabold text-amber-300 sm:gap-2 sm:px-3 sm:text-sm">
+            {/* Hydrobucks Counter — Interactive Armory Shortcut */}
+            <button
+              type="button"
+              onClick={handleArmory}
+              title={
+                profile.infiniteHydrobucks
+                  ? 'Infinite Hydrobucks (Creator) — Open Armory & Shop'
+                  : 'Open Armory & Shop'
+              }
+              aria-label={
+                profile.infiniteHydrobucks
+                  ? 'Infinite Hydrobucks — Open Shop'
+                  : `${profile.hydrobucks.toLocaleString()} Hydrobucks — Open Shop`
+              }
+              className={`iron-panel flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl px-2.5 text-xs font-extrabold text-amber-300 transition-all hover:border-amber-400/60 hover:bg-[#241b14] active:scale-95 sm:gap-2 sm:px-3 sm:text-sm ${FOCUS_RING}`}
+            >
               <Coins className="h-3.5 w-3.5 shrink-0 text-amber-400 sm:h-4 sm:w-4" />
               <span>
                 {profile.infiniteHydrobucks ? '∞' : profile.hydrobucks.toLocaleString()}
               </span>
-              <span className="hidden text-[11px] font-bold uppercase tracking-wider text-amber-200/75 sm:inline">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-amber-200/80 sm:text-[11px]">
                 HB
               </span>
-            </div>
+            </button>
 
             {/* Mute Toggle */}
             <button
               type="button"
               onClick={() => {
+                const nextMuted = !muted;
                 toggleMute();
-                soundEngine.setMuted(!muted);
+                if (!nextMuted) {
+                  soundEngine.unlock();
+                  musicEngine.unlock();
+                }
+                soundEngine.setMuted(nextMuted);
+                musicEngine.setMuted(nextMuted);
               }}
               aria-label={muted ? 'Unmute audio' : 'Mute audio'}
               aria-pressed={muted}

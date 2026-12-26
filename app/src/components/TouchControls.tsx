@@ -39,7 +39,7 @@ export interface TouchControlsProps {
 
 const JOYSTICK_RADIUS = 50;
 const DEADZONE = 0.12;
-const HOLD_HEAVY_MS = 220;
+const HOLD_HEAVY_MS = 180;
 const RING_RADIUS = 35;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 

@@ -14,8 +14,15 @@ export interface CombatVfxManager {
   spawnGoldShot: (from: Vec3Like, to: Vec3Like) => void;
   spawnAirBurn: (origin: Vec3Like) => void;
   spawnPotionBarrier: (origin: Vec3Like, potionType?: string) => void;
-  spawnMeleeSlash: (origin: Vec3Like, yaw: number, colorHex?: number) => void;
+  spawnMeleeSlash: (
+    origin: Vec3Like,
+    yaw: number,
+    colorHex?: number,
+    scale?: number,
+    comboStep?: number
+  ) => void;
   spawnHitSparks: (origin: Vec3Like, colorHex?: number) => void;
+  spawnBloodSplatter: (origin: Vec3Like, heavy?: boolean) => void;
   spawnExplosion: (origin: Vec3Like, radius?: number) => void;
   spawnKoShockwave: (origin: Vec3Like, colorHex?: number) => void;
   spawnDashAfterimage: (origin: Vec3Like, yaw: number, colorHex?: number) => void;
@@ -132,6 +139,8 @@ interface SlashSlot {
   mesh: THREE.Mesh;
   mat: THREE.MeshBasicMaterial;
   baseYaw: number;
+  baseScale: number;
+  sweepDir: number;
 }
 
 interface ExplosionSlot {
@@ -926,7 +935,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     const mesh = new THREE.Mesh(slashGeo, mat);
     mesh.visible = false;
     group.add(mesh);
-    slashPool.push({ active: false, age: 0, duration: 0.24, mesh, mat, baseYaw: 0 });
+    slashPool.push({ active: false, age: 0, duration: 0.24, mesh, mat, baseYaw: 0, baseScale: 1.0, sweepDir: 1 });
   }
 
   // --- POOL 6: GRENADE EXPLOSIONS ---
@@ -1521,17 +1530,70 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     spawnHitSparks({ x: origin.x, y: (origin.y ?? 0) + 1.2, z: origin.z }, sparkCol);
   }
 
-  function spawnMeleeSlash(origin: Vec3Like, yaw: number, colorHex = 0xe8faff): void {
+  function spawnBloodSplatter(origin: Vec3Like, heavy = false): void {
+    const y0 = origin.y ?? 1.2;
+    const count = heavy ? 22 : 13;
+    // Stylized crimson-scarlet slash droplets (Pool B dark crimson + Pool A hot scarlet streaks)
+    for (let i = 0; i < count; i++) {
+      const a = nextRand() * Math.PI * 2;
+      const spd = (heavy ? 4.4 : 3.0) + nextRand() * (heavy ? 6.2 : 4.2);
+      const col = i % 3 === 0 ? 0x8a0718 : i % 3 === 1 ? 0xdc143c : 0xff2a4b;
+      emitAlpha(
+        origin.x + (nextRand() - 0.5) * 0.25,
+        y0 + (nextRand() - 0.5) * 0.25,
+        origin.z + (nextRand() - 0.5) * 0.25,
+        Math.cos(a) * spd,
+        2.0 + nextRand() * (heavy ? 5.2 : 3.6),
+        Math.sin(a) * spd,
+        0.34 + nextRand() * 0.26,
+        (heavy ? 0.95 : 0.72) + nextRand() * 0.55,
+        -16,
+        0.93,
+        col
+      );
+      if (i % 2 === 0) {
+        emitAdditive(
+          origin.x,
+          y0,
+          origin.z,
+          Math.cos(a) * spd * 1.15,
+          2.2 + nextRand() * 4.5,
+          Math.sin(a) * spd * 1.15,
+          0.22 + nextRand() * 0.16,
+          0.75 + nextRand() * 0.5,
+          -18,
+          0.95,
+          heavy ? 0xff4d3b : 0xff2a4b
+        );
+      }
+    }
+    if (heavy) {
+      spawnBurstRing(origin, 1.15, 0xff2a4b, 0xffd166, 0.35, 3.4, 0.34);
+    }
+  }
+
+  function spawnMeleeSlash(
+    origin: Vec3Like,
+    yaw: number,
+    colorHex = 0xe8faff,
+    scale = 1.0,
+    comboStep = 0
+  ): void {
     const slot = slashPool.find((s) => !s.active) ?? slashPool[0];
     slot.active = true;
     slot.age = 0;
+    slot.duration = comboStep >= 2 || scale >= 1.4 ? 0.3 : 0.24;
     slot.baseYaw = yaw;
+    slot.baseScale = Math.max(0.75, scale);
+    slot.sweepDir = comboStep === 1 ? -1 : 1;
     slot.mesh.visible = true;
     slot.mesh.position.set(origin.x, (origin.y ?? 0) + 1.15, origin.z);
-    slot.mesh.rotation.set(0.18, yaw - 0.85, 0.12);
-    slot.mesh.scale.setScalar(0.85);
+    const tiltX = comboStep === 1 ? -0.34 : comboStep >= 2 ? 0.08 : 0.24;
+    const tiltZ = comboStep === 1 ? -0.28 : comboStep >= 2 ? 0.04 : 0.18;
+    slot.mesh.rotation.set(tiltX, yaw - 0.92 * slot.sweepDir, tiltZ);
+    slot.mesh.scale.setScalar(0.95 * slot.baseScale);
     slot.mat.color.setHex(colorHex);
-    slot.mat.opacity = 0.95;
+    slot.mat.opacity = 0.98;
   }
 
   function spawnExplosion(origin: Vec3Like, radius = 3.6): void {
@@ -1962,9 +2024,9 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
       s.age += safeDt;
       const p = s.age / s.duration;
       if (p >= 1) { s.active = false; s.mesh.visible = false; continue; }
-      s.mesh.rotation.y = s.baseYaw - 0.85 + p * 1.85;
-      s.mesh.scale.setScalar(0.85 + p * 0.7);
-      s.mat.opacity = (1 - p) * 0.95;
+      s.mesh.rotation.y = s.baseYaw + (-0.92 + p * 1.95) * s.sweepDir;
+      s.mesh.scale.setScalar((0.95 + p * 0.78) * s.baseScale);
+      s.mat.opacity = (1 - p) * 0.98;
     }
 
     // Explosions
@@ -2074,6 +2136,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     spawnPotionBarrier,
     spawnMeleeSlash,
     spawnHitSparks,
+    spawnBloodSplatter,
     spawnExplosion,
     spawnKoShockwave,
     spawnDashAfterimage,

@@ -62,9 +62,36 @@ type AudioContextCtor = new () => AudioContext;
 
 const MIN_EXP = 0.0001;
 const MUSIC_HEADROOM = 0.42; // Balanced cleanly underneath combat SFX
+const MUSIC_BUS_GAIN = 2.05; // Lifts synth voice headroom into the master DynamicsCompressorNode for clear mobile/desktop audibility
 const DUCKED_GAIN_MULTIPLIER = 0.35; // Smooth ~35% ducking while Pause menu is open
 const DUCK_TIME_CONSTANT_SEC = 0.06; // 3 * tau ≈ 180ms smooth click-free glide
 const LOOKAHEAD_SEC = 0.18;
+
+function configureIosAudioSession(): void {
+  try {
+    const nav = navigator as Navigator & { audioSession?: { type: string } };
+    if (nav?.audioSession && nav.audioSession.type !== 'playback') {
+      nav.audioSession.type = 'playback';
+    }
+  } catch {
+    // Ignore on browsers without navigator.audioSession
+  }
+}
+
+function warmUpIosAudio(audioCtx: AudioContext): void {
+  try {
+    if (typeof audioCtx.createBuffer !== 'function' || typeof audioCtx.createBufferSource !== 'function') {
+      return;
+    }
+    const buf = audioCtx.createBuffer(1, 1, audioCtx.sampleRate || 44100);
+    const src = audioCtx.createBufferSource();
+    src.buffer = buf;
+    src.connect(audioCtx.destination);
+    src.start(0);
+  } catch {
+    // Ignore warm-up errors in mock/headless environments
+  }
+}
 
 // Japanese pentatonic scales (Hz)
 // In-Sen / Hirajoshi in D: D, Eb, G, A, C
@@ -480,12 +507,12 @@ export function createMusicEngine(options: MusicEngineOptions = {}): MusicEngine
 
     if (state === 'title') {
       const kotoNote = TITLE_KOTO_SEQ[idx];
-      if (kotoNote > 0) playKoto(audioCtx, dest, time, kotoNote, 0.18);
+      if (kotoNote > 0) playKoto(audioCtx, dest, time, kotoNote, 0.24);
       const bassNote = TITLE_BASS_SEQ[idx];
-      if (bassNote > 0) playKoto(audioCtx, dest, time, bassNote, 0.16);
+      if (bassNote > 0) playKoto(audioCtx, dest, time, bassNote, 0.22);
       const fluteNote = TITLE_FLUTE_SEQ[idx];
       if (fluteNote > 0 && Math.floor(step / 16) % 2 === 0) {
-        playShakuhachi(audioCtx, dest, time, fluteNote, 0.11);
+        playShakuhachi(audioCtx, dest, time, fluteNote, 0.16);
       }
       // Delicate whisper-quiet Japanese wind-chime (Furin) shimmer every 4th bar
       if (idx === 12 && Math.floor(step / 16) % 4 === 3) {
@@ -669,7 +696,7 @@ export function createMusicEngine(options: MusicEngineOptions = {}): MusicEngine
         setParamValue(masterGain.gain, targetMasterGain(), ctx.currentTime);
 
         musicBus = ctx.createGain();
-        setParamValue(musicBus.gain, 1.0, ctx.currentTime);
+        setParamValue(musicBus.gain, MUSIC_BUS_GAIN, ctx.currentTime);
 
         if (typeof ctx.createDynamicsCompressor === 'function') {
           compressor = ctx.createDynamicsCompressor();
@@ -724,11 +751,24 @@ export function createMusicEngine(options: MusicEngineOptions = {}): MusicEngine
       }
     }
 
-    if (ctx.state === 'suspended' && !isPageHidden && typeof ctx.resume === 'function') {
+    if ((ctx.state as string) !== 'running' && !isPageHidden && typeof ctx.resume === 'function') {
       try {
         const res = ctx.resume();
-        if (res && typeof res.catch === 'function') {
-          res.catch(() => {});
+        if (res && typeof res.then === 'function') {
+          res
+            .then(() => {
+              if (!ctx || disposed) return;
+              updateMasterGain(0.05);
+              updateWindLevel();
+              if (!muted && !isPageHidden && currentContext.state !== 'silent') {
+                startScheduler();
+                runSchedulerTick();
+              }
+              if (ctx.state === 'running') {
+                detachUnlockListeners();
+              }
+            })
+            .catch(() => {});
         }
       } catch {
         // ignore
@@ -740,10 +780,11 @@ export function createMusicEngine(options: MusicEngineOptions = {}): MusicEngine
 
   const detachUnlockListeners = (): void => {
     if (!listenersAttached || typeof window === 'undefined') return;
-    window.removeEventListener('pointerdown', handleFirstInteraction);
-    window.removeEventListener('keydown', handleFirstInteraction);
-    window.removeEventListener('touchstart', handleFirstInteraction);
-    window.removeEventListener('click', handleFirstInteraction);
+    window.removeEventListener('pointerdown', handleFirstInteraction, true);
+    window.removeEventListener('keydown', handleFirstInteraction, true);
+    window.removeEventListener('touchstart', handleFirstInteraction, true);
+    window.removeEventListener('touchend', handleFirstInteraction, true);
+    window.removeEventListener('click', handleFirstInteraction, true);
     listenersAttached = false;
   };
 
@@ -758,10 +799,11 @@ export function createMusicEngine(options: MusicEngineOptions = {}): MusicEngine
   const attachUnlockListeners = (): void => {
     if (!autoAttachUnlockListeners || listenersAttached || disposed) return;
     if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
-    window.addEventListener('pointerdown', handleFirstInteraction, { passive: true });
-    window.addEventListener('keydown', handleFirstInteraction, { passive: true });
-    window.addEventListener('touchstart', handleFirstInteraction, { passive: true });
-    window.addEventListener('click', handleFirstInteraction, { passive: true });
+    window.addEventListener('pointerdown', handleFirstInteraction, { capture: true, passive: true });
+    window.addEventListener('keydown', handleFirstInteraction, { capture: true, passive: true });
+    window.addEventListener('touchstart', handleFirstInteraction, { capture: true, passive: true });
+    window.addEventListener('touchend', handleFirstInteraction, { capture: true, passive: true });
+    window.addEventListener('click', handleFirstInteraction, { capture: true, passive: true });
     listenersAttached = true;
   };
 
@@ -811,9 +853,11 @@ export function createMusicEngine(options: MusicEngineOptions = {}): MusicEngine
   const unlock = (): void => {
     if (disposed) return;
     hasUserGesture = true;
+    configureIosAudioSession();
     const ready = ensureContext(true);
     if (ready) {
-      updateMasterGain(0.1);
+      warmUpIosAudio(ready);
+      updateMasterGain(0.08);
       updateWindLevel();
       if (!muted && !isPageHidden && currentContext.state !== 'silent') {
         startScheduler();
@@ -843,8 +887,8 @@ export function createMusicEngine(options: MusicEngineOptions = {}): MusicEngine
       // Smooth gain crossfade dip across theme transitions
       const now = ctx.currentTime;
       if (typeof musicBus.gain.setTargetAtTime === 'function') {
-        musicBus.gain.setTargetAtTime(0.15, now, 0.04);
-        musicBus.gain.setTargetAtTime(1.0, now + 0.12, 0.14);
+        musicBus.gain.setTargetAtTime(MUSIC_BUS_GAIN * 0.15, now, 0.04);
+        musicBus.gain.setTargetAtTime(MUSIC_BUS_GAIN, now + 0.12, 0.14);
       }
       stepIndex = 0;
       nextStepTime = now + 0.06;
