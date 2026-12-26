@@ -274,7 +274,7 @@ export const BattleHud: React.FC<BattleHudProps> = ({
   return (
     <>
       <div
-        className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between"
+        className="pointer-events-none fixed inset-x-0 top-0 z-20 flex h-[100dvh] max-h-[100dvh] flex-col justify-between"
         style={{
           paddingTop: 'max(0.5rem, var(--sat))',
           paddingBottom: 'max(0.5rem, var(--sab))',
@@ -771,14 +771,18 @@ export const BattleHud: React.FC<BattleHudProps> = ({
       {/* Combat Pause & Settings Modal (Houses Dev Wireframe Toggle, Accessibility, Touch Toggle, Controls, Exit) */}
       {paused && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#090607]/85 p-3 sm:p-4"
+          className="fixed inset-x-0 top-0 z-50 flex h-[100dvh] max-h-[100dvh] items-center justify-center bg-[#090607]/85 p-3 sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Battle Menu and Settings"
         >
           <div
-            className="iron-panel max-h-[90vh] w-full max-w-sm overflow-y-auto overscroll-y-contain rounded-2xl border border-amber-400/40 p-5"
-            style={{ touchAction: 'pan-y', WebkitOverflowScrolling: 'touch' }}
+            className="iron-panel max-h-[calc(100dvh-1.5rem)] w-full max-w-sm overflow-y-auto overscroll-y-contain rounded-2xl border border-amber-400/40 p-5"
+            style={{
+              touchAction: 'pan-y',
+              WebkitOverflowScrolling: 'touch',
+              paddingBottom: 'max(2rem, calc(var(--sab) + 1.5rem))',
+            }}
           >
             <h2 className="text-center text-xl font-black uppercase tracking-[0.16em] text-amber-300">
               Battle Menu

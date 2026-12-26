@@ -63,6 +63,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
 
   const stickBaseRef = useRef<HTMLDivElement | null>(null);
   const stickKnobRef = useRef<HTMLDivElement | null>(null);
+  const actionsClusterRef = useRef<HTMLDivElement | null>(null);
   const activePointerIdRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -82,6 +83,29 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   }, []);
 
   const visible = forceVisible || showTouchControls || isCoarsePointer;
+
+  // Non-passive touchstart/touchmove prevention on joystick & action cluster so simultaneous
+  // 2-thumb multi-touch on iPad/iPhone Safari NEVER triggers pinch-zoom, double-tap zoom, or selection
+  useEffect(() => {
+    if (!visible) return;
+    const preventSafariMultiTouch = (e: TouchEvent) => {
+      if (e.cancelable) e.preventDefault();
+    };
+    const stickEl = stickBaseRef.current;
+    const actionsEl = actionsClusterRef.current;
+    const opts: AddEventListenerOptions = { passive: false };
+    stickEl?.addEventListener('touchstart', preventSafariMultiTouch, opts);
+    stickEl?.addEventListener('touchmove', preventSafariMultiTouch, opts);
+    actionsEl?.addEventListener('touchstart', preventSafariMultiTouch, opts);
+    actionsEl?.addEventListener('touchmove', preventSafariMultiTouch, opts);
+    return () => {
+      stickEl?.removeEventListener('touchstart', preventSafariMultiTouch);
+      stickEl?.removeEventListener('touchmove', preventSafariMultiTouch);
+      actionsEl?.removeEventListener('touchstart', preventSafariMultiTouch);
+      actionsEl?.removeEventListener('touchmove', preventSafariMultiTouch);
+    };
+  }, [visible, matchHud?.phase]);
+
   if (!visible || !matchHud || matchHud.phase === 'ended') return null;
 
   const player = matchHud.player;
@@ -162,6 +186,12 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
         }}
         role="application"
         aria-label="Virtual movement joystick"
+        style={{
+          touchAction: 'none',
+          userSelect: 'none',
+          WebkitUserSelect: 'none',
+          WebkitTouchCallout: 'none',
+        }}
         className={`pointer-events-auto relative flex touch-none select-none items-center justify-center rounded-full border-2 border-amber-400/50 bg-[#140f12]/82 shadow-xl ${
           isShortViewport ? 'h-[100px] w-[100px]' : 'h-[120px] w-[120px]'
         }`}
@@ -176,7 +206,16 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
       </div>
 
       {/* Right-Side Separate Counter Potion Strip + Ergonomic Samurai Interplay Cluster */}
-      <div className="pointer-events-auto flex flex-col items-end select-none touch-none">
+      <div
+        ref={actionsClusterRef}
+        style={{
+          touchAction: 'none',
+          userSelect: 'none',
+          WebkitUserSelect: 'none',
+          WebkitTouchCallout: 'none',
+        }}
+        className="pointer-events-auto flex flex-col items-end select-none touch-none"
+      >
         {/* Separate Counter Potion Strip */}
         <div
           className={`${isShortViewport ? 'mb-1.5' : 'mb-3'} flex items-center gap-1.5`}

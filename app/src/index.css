@@ -21,13 +21,16 @@ body,
 #root {
   width: 100%;
   height: 100%;
+  height: 100dvh;
   margin: 0;
   padding: 0;
+  overflow: hidden;
   background-color: var(--bg-obsidian);
   color: var(--bone);
   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  overscroll-behavior-x: none;
+  overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
   touch-action: manipulation;
 }
 
@@ -37,6 +40,14 @@ body,
   overscroll-behavior-y: contain;
   touch-action: pan-y;
   -webkit-overflow-scrolling: touch;
+}
+
+/* Hard multi-touch lock during active battle (prevents iPad/iPhone Safari pinch zoom & callout) */
+.battle-touch-lock {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 /* Solid dark iron surfaces — zero backdrop-filter over 60 FPS WebGL canvas */

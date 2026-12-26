@@ -228,7 +228,7 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
       {/* Victory / Defeat / Tournament Bracket Summary Modal */}
       {showEndModal && matchHud && (
         <div
-          className="fixed inset-0 z-40 flex items-center justify-center bg-[#090607]/85 p-3"
+          className="fixed inset-x-0 top-0 z-40 flex h-[100dvh] max-h-[100dvh] items-center justify-center bg-[#090607]/85 p-3"
           style={{
             paddingTop: 'max(0.75rem, var(--sat))',
             paddingBottom: 'max(0.75rem, var(--sab))',
@@ -240,8 +240,12 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
           aria-label={isVictory ? 'Victory Summary' : 'Defeat Summary'}
         >
           <div
-            className="iron-panel flex max-h-[90vh] w-full max-w-xl flex-col overflow-y-auto overscroll-y-contain rounded-2xl border border-amber-400/40 p-5"
-            style={{ touchAction: 'pan-y', WebkitOverflowScrolling: 'touch' }}
+            className="iron-panel flex max-h-[calc(100dvh-1.5rem)] w-full max-w-xl flex-col overflow-y-auto overscroll-y-contain rounded-2xl border border-amber-400/40 p-5"
+            style={{
+              touchAction: 'pan-y',
+              WebkitOverflowScrolling: 'touch',
+              paddingBottom: 'max(2rem, calc(var(--sab) + 1.5rem))',
+            }}
           >
             {/* Outcome Header */}
             <div className="text-center">

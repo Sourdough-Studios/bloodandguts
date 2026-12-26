@@ -15,6 +15,7 @@ import { SceneViewport, type HudActionQueue } from './three/SceneViewport';
 
 export default function App() {
   const phase = useGameStore((s) => s.phase);
+  const paused = useGameStore((s) => s.paused);
   const startBattle = useGameStore((s) => s.startBattle);
   const openArmory = useGameStore((s) => s.openArmory);
   const closeArmory = useGameStore((s) => s.closeArmory);
@@ -37,6 +38,33 @@ export default function App() {
     }, 1150);
     return () => window.clearTimeout(timer);
   }, [interplayCallout]);
+
+  // Prevent iOS/iPadOS Safari browser pinch-zoom & multi-touch battle zoom globally
+  useEffect(() => {
+    const preventGesture = (e: Event) => {
+      e.preventDefault();
+    };
+    const preventBattleMultiTouch = (e: TouchEvent) => {
+      const s = useGameStore.getState();
+      if (s.phase === 'battle' && !s.paused && e.touches.length >= 2) {
+        e.preventDefault();
+      }
+    };
+
+    document.addEventListener('gesturestart', preventGesture, { passive: false });
+    document.addEventListener('gesturechange', preventGesture, { passive: false });
+    document.addEventListener('gestureend', preventGesture, { passive: false });
+    document.addEventListener('touchstart', preventBattleMultiTouch, { passive: false });
+    document.addEventListener('touchmove', preventBattleMultiTouch, { passive: false });
+
+    return () => {
+      document.removeEventListener('gesturestart', preventGesture);
+      document.removeEventListener('gesturechange', preventGesture);
+      document.removeEventListener('gestureend', preventGesture);
+      document.removeEventListener('touchstart', preventBattleMultiTouch);
+      document.removeEventListener('touchmove', preventBattleMultiTouch);
+    };
+  }, []);
 
   const handleEnterBattle = useCallback(() => {
     soundEngine.unlock();
@@ -90,8 +118,14 @@ export default function App() {
     rematch();
   }, [rematch]);
 
+  const isActiveBattle = phase === 'battle' && !paused;
+
   return (
-    <main className="relative h-full w-full overflow-hidden bg-[#0c090a] text-[#f5efe6] select-none">
+    <main
+      className={`relative h-[100dvh] w-full overflow-hidden bg-[#0c090a] text-[#f5efe6] select-none ${
+        isActiveBattle ? 'battle-touch-lock' : ''
+      }`}
+    >
       <SceneViewport
         touchInputRef={touchInputRef}
         hudActionRef={hudActionRef}

@@ -127,14 +127,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
   return (
     <div
-      className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between overflow-y-auto overscroll-y-contain"
+      className="pointer-events-none fixed inset-x-0 top-0 z-20 flex h-[100dvh] max-h-[100dvh] flex-col justify-start overflow-y-auto overscroll-y-contain lg:justify-between"
       style={{
         touchAction: 'pan-y',
         WebkitOverflowScrolling: 'touch',
-        paddingTop: 'max(0.75rem, var(--sat))',
-        paddingBottom: 'max(0.75rem, var(--sab))',
-        paddingLeft: 'max(0.75rem, var(--sal))',
-        paddingRight: 'max(0.75rem, var(--sar))',
+        paddingTop: 'max(0.6rem, var(--sat))',
+        paddingBottom: 'max(2.25rem, calc(var(--sab) + 2rem))',
+        paddingLeft: 'max(0.65rem, var(--sal))',
+        paddingRight: 'max(0.65rem, var(--sar))',
       }}
     >
       {/* Top Bar: Title Emblem + Camera Mode Pill + Audio + Hydrobucks */}
@@ -218,18 +218,18 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </div>
       </header>
 
-      {/* Mobile / Portrait 3D Samurai Showcase Window — keeps the samurai visible & touch-orbitable */}
-      <div className="pointer-events-none min-h-[110px] shrink-0 flex-1 sm:min-h-[72px] md:min-h-[140px] lg:hidden" />
+      {/* Mobile / Portrait 3D Samurai Showcase Window — fixed compact height so whole menu fits & scrolls cleanly on 390x664 / 375x600 Safari */}
+      <div className="pointer-events-none h-[76px] shrink-0 sm:h-[88px] md:h-[132px] lg:hidden" />
 
       {/* Middle Layout: Clean flex/grid flow across all 5 viewports (zero overlap on iPhone/iPad/Desktop) */}
-      <div className="mt-2 flex shrink-0 flex-col justify-end gap-2.5 md:grid md:grid-cols-2 md:items-end lg:my-0 lg:flex lg:flex-1 lg:flex-row lg:items-end lg:justify-between lg:gap-3">
+      <div className="mt-1.5 flex shrink-0 flex-col justify-end gap-2 md:grid md:grid-cols-2 md:items-end lg:my-0 lg:flex lg:flex-1 lg:flex-row lg:items-end lg:justify-between lg:gap-3">
         {/* Left Column: Profile Switcher + Combat Mode Selector */}
         <section
-          className="pointer-events-auto flex w-full shrink-0 flex-col gap-2 lg:max-w-[350px] lg:gap-2.5 xl:max-w-[395px]"
+          className="pointer-events-auto flex w-full shrink-0 flex-col gap-1.5 lg:max-w-[350px] lg:gap-2.5 xl:max-w-[395px]"
           style={{ touchAction: 'pan-y' }}
         >
           {/* Profile Switcher */}
-          <div className="iron-panel rounded-2xl p-2.5 sm:p-3">
+          <div className="iron-panel rounded-2xl p-2 sm:p-3">
             <div className="mb-1.5 flex items-center justify-between sm:mb-2">
               <span className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-amber-300/90">
                 Warrior Profile
@@ -307,7 +307,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           </div>
 
           {/* Combat Mode Selector */}
-          <div className="iron-panel rounded-2xl p-2.5 sm:p-3">
+          <div className="iron-panel rounded-2xl p-2 sm:p-3">
             <div className="mb-1.5 flex items-center justify-between sm:mb-2">
               <span className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-amber-300/90">
                 Combat Mode
@@ -391,10 +391,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
         {/* Right Column: Current Fighter Loadout Summary + Big CTAs */}
         <section
-          className="pointer-events-auto flex w-full shrink-0 flex-col gap-2.5 lg:max-w-[335px] xl:max-w-[375px]"
+          className="pointer-events-auto flex w-full shrink-0 flex-col gap-2 lg:max-w-[335px] xl:max-w-[375px]"
           style={{ touchAction: 'pan-y' }}
         >
-          <div className="iron-panel rounded-2xl p-3.5">
+          <div className="iron-panel rounded-2xl p-2.5 sm:p-3.5">
             <div className="mb-2 flex items-start justify-between gap-2">
               <div className="min-w-0 flex-1">
                 <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-amber-300/90">

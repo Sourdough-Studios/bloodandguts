@@ -490,19 +490,19 @@ export function SceneViewport({
       tracked.y = e.clientY;
 
       if (activeCanvasPointers.size >= 2) {
-        // Two-finger pinch-to-zoom on open WebGL canvas
-        const pts = Array.from(activeCanvasPointers.values());
-        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-        if (lastPinchDist > 10 && dist > 10) {
-          const ratio = lastPinchDist / dist;
-          const phase = useGameStore.getState().phase;
-          if (phase === 'battle') {
-            battleZoom = Math.max(0.7, Math.min(1.45, battleZoom * ratio));
-          } else {
+        // Two-finger pinch-to-zoom ONLY in Title/Armory showcase (NEVER zoom during battle multi-touch!)
+        const phase = useGameStore.getState().phase;
+        if (phase !== 'battle') {
+          const pts = Array.from(activeCanvasPointers.values());
+          const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          if (lastPinchDist > 10 && dist > 10) {
+            const ratio = lastPinchDist / dist;
             showcaseZoom = Math.max(0.62, Math.min(1.55, showcaseZoom * ratio));
           }
+          lastPinchDist = dist;
+        } else {
+          lastPinchDist = 0;
         }
-        lastPinchDist = dist;
         showcaseDragging = false;
       } else if (showcaseDragging && useGameStore.getState().phase !== 'battle') {
         const dx = e.clientX - lastDragX;
@@ -512,22 +512,22 @@ export function SceneViewport({
     };
 
     const onPointerDown = (e: PointerEvent) => {
-      activeCanvasPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (activeCanvasPointers.size >= 2) {
-        const pts = Array.from(activeCanvasPointers.values());
-        lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-        showcaseDragging = false;
-        mouseAttackHeld = false;
-        return;
-      }
-
       const store = useGameStore.getState();
       if (store.phase !== 'battle') {
+        activeCanvasPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (activeCanvasPointers.size >= 2) {
+          const pts = Array.from(activeCanvasPointers.values());
+          lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          showcaseDragging = false;
+          mouseAttackHeld = false;
+          return;
+        }
         showcaseDragging = true;
         lastDragX = e.clientX;
         return;
       }
 
+      // In battle: never treat multi-touch on canvas as pinch-zoom!
       if (e.pointerType === 'mouse' && e.button === 2) {
         if (!pausedRef.current && !store.paused) {
           soundEngine.unlock();
@@ -567,14 +567,11 @@ export function SceneViewport({
     };
 
     const onWheel = (e: WheelEvent) => {
-      // Only zoom when wheel fires directly on the WebGL canvas (never hijacks UI scroll!)
+      // Only zoom when wheel fires directly on the WebGL canvas in Title/Armory showcase
+      if (useGameStore.getState().phase === 'battle') return;
       e.preventDefault();
       const delta = 1 + Math.max(-0.25, Math.min(0.25, e.deltaY * 0.0012));
-      if (useGameStore.getState().phase === 'battle') {
-        battleZoom = Math.max(0.7, Math.min(1.45, battleZoom * delta));
-      } else {
-        showcaseZoom = Math.max(0.62, Math.min(1.55, showcaseZoom * delta));
-      }
+      showcaseZoom = Math.max(0.62, Math.min(1.55, showcaseZoom * delta));
     };
 
     window.addEventListener('keydown', onKeyDown);

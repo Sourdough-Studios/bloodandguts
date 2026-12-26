@@ -156,12 +156,12 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
 
   return (
     <div
-      className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-[#090607]/85 p-2 sm:p-4 lg:justify-end lg:bg-transparent"
+      className="pointer-events-none fixed inset-x-0 top-0 z-40 flex h-[100dvh] max-h-[100dvh] items-center justify-center bg-[#090607]/85 p-2 sm:p-4 lg:justify-end lg:bg-transparent"
       style={{
-        paddingTop: 'max(0.75rem, var(--sat))',
+        paddingTop: 'max(0.6rem, var(--sat))',
         paddingBottom: 'max(0.75rem, var(--sab))',
-        paddingLeft: 'max(0.75rem, var(--sal))',
-        paddingRight: 'max(0.75rem, var(--sar))',
+        paddingLeft: 'max(0.6rem, var(--sal))',
+        paddingRight: 'max(0.6rem, var(--sar))',
       }}
       role="dialog"
       aria-modal="true"
@@ -177,7 +177,7 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
         </div>
       </div>
 
-      <div className="iron-panel pointer-events-auto flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-amber-400/35 lg:max-w-[580px] xl:max-w-[700px]">
+      <div className="iron-panel pointer-events-auto flex max-h-[calc(100dvh-1.5rem)] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-amber-400/35 lg:max-w-[580px] xl:max-w-[700px]">
         {/* Header — Single X Close Button Always Pinned Top-Right on Title Row */}
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#140e11] px-4 py-3">
           <div className="order-1 min-w-0 flex-1">
@@ -279,7 +279,11 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
         {/* Content Scroll Area — Native 1-Finger iOS/iPadOS Touch Scrolling */}
         <div
           className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain p-3 sm:p-4"
-          style={{ touchAction: 'pan-y', WebkitOverflowScrolling: 'touch' }}
+          style={{
+            touchAction: 'pan-y',
+            WebkitOverflowScrolling: 'touch',
+            paddingBottom: 'max(2rem, calc(var(--sab) + 1.5rem))',
+          }}
         >
           {/* ARMOR TAB */}
           {activeTab === 'armor' && (
