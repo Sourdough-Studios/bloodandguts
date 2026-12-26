@@ -72,6 +72,7 @@ export interface SamuraiRig {
   weapon: WeaponModel;
   crownGroup: THREE.Group | null;
   auraRing: THREE.Mesh | null;
+  contactShadow: THREE.Mesh;
   overheadGroup: THREE.Group;
   animTime: number;
   stateTime: number;
@@ -163,6 +164,27 @@ export function sampleWeaponBladeWorld(
   rig.pivots.weaponMount.localToWorld(outTip);
 }
 
+function createContactShadowTexture(size = 64): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const half = size * 0.5;
+  const grad = ctx.createRadialGradient(half, half, 2, half, half, half);
+  grad.addColorStop(0.0, 'rgba(10, 14, 10, 0.82)');
+  grad.addColorStop(0.52, 'rgba(10, 14, 10, 0.42)');
+  grad.addColorStop(1.0, 'rgba(10, 14, 10, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export function createSamuraiRig(
   tierId = 'emerald',
   weaponId = 'sword',
@@ -175,6 +197,7 @@ export function createSamuraiRig(
   const materials = getTierMaterials(resolvedTier);
   const geometries: THREE.BufferGeometry[] = [];
   const extraMaterials: THREE.Material[] = [];
+  const extraTextures: THREE.Texture[] = [];
 
   const primaryDouble = materials.primary.clone();
   primaryDouble.side = THREE.DoubleSide;
@@ -783,6 +806,30 @@ export function createSamuraiRig(
     }
   }
 
+  // Soft radial alpha-blended contact shadow disc (scales dynamically with hipsY during jumps/airborne KO)
+  const contactShadowTex = createContactShadowTexture(64);
+  if (contactShadowTex) extraTextures.push(contactShadowTex);
+  const contactShadowMat = new THREE.MeshBasicMaterial({
+    map: contactShadowTex,
+    color: contactShadowTex ? 0xffffff : 0x0b100b,
+    transparent: true,
+    opacity: 0.54,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+  });
+  extraMaterials.push(contactShadowMat);
+  const contactShadow = new THREE.Mesh(
+    trackGeo(geometries, new THREE.CircleGeometry(0.68, 20)),
+    contactShadowMat
+  );
+  contactShadow.rotation.x = -Math.PI / 2;
+  contactShadow.position.y = 0.015;
+  contactShadow.castShadow = false;
+  contactShadow.receiveShadow = false;
+  contactShadow.name = 'samurai_contact_shadow';
+  root.add(contactShadow);
+
   const roleRingMat = new THREE.MeshBasicMaterial({
     color: 0x38f29b,
     transparent: true,
@@ -866,6 +913,7 @@ export function createSamuraiRig(
     weapon,
     crownGroup,
     auraRing,
+    contactShadow,
     overheadGroup,
     animTime: 0,
     stateTime: 0,
@@ -952,6 +1000,9 @@ export function createSamuraiRig(
       }
       for (const mat of extraMaterials) {
         mat.dispose();
+      }
+      for (const tex of extraTextures) {
+        tex.dispose();
       }
       materials.dispose();
     },
@@ -1713,4 +1764,12 @@ export function updateSamuraiAnimation(
     rig.auraRing.scale.setScalar(pulseScale);
     rig.auraRing.rotation.z = t * 0.6;
   }
+
+  // Grounded contact shadow dynamically shrinks & softens during Axe leaps / Air Burn levitation / airborne KO
+  const lift = Math.max(0, p.hips.position.y - 0.96);
+  const shadowScale = nextState === 'ko' && p.hips.position.y < 0.45
+    ? 1.22
+    : Math.max(0.52, 1.0 - lift * 0.36);
+  rig.contactShadow.scale.setScalar(shadowScale);
+  (rig.contactShadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.2, 0.54 - lift * 0.26);
 }

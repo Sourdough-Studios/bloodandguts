@@ -3,6 +3,7 @@ import * as THREE from 'three';
 export const ARENA_COMBAT_RADIUS = 24;
 export const ARENA_TERRAIN_RADIUS = 90;
 export const GRASS_TUFT_COUNT = 820;
+export const WILDFLOWER_COUNT = 160;
 export const MOTE_COUNT = 120;
 
 export type ArenaAtmosphere = 'day' | 'shadow_king';
@@ -12,9 +13,10 @@ export interface GrasslandsArena {
   combatRadius: number;
   terrainRadius: number;
   grassTufts: THREE.InstancedMesh;
+  wildflowers: THREE.InstancedMesh;
   motes: THREE.InstancedMesh;
   setAtmosphere: (mode: ArenaAtmosphere) => void;
-  /** 4-slot radial blast wave impulse bending nearby grass tufts & whipping sakura petals (0 extra draw calls) */
+  /** 4-slot radial blast wave impulse bending nearby grass tufts, wildflowers & sakura petals (0 extra draw calls) */
   addBlastImpulse: (x: number, z: number, radius?: number, strength?: number) => void;
   update: (elapsedSeconds: number, dt?: number) => void;
   setWireframe: (enabled: boolean) => void;
@@ -319,6 +321,82 @@ function createGrassTuftGeometry(): THREE.BufferGeometry {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function createCloudShadowTexture(size = 256): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.clearRect(0, 0, size, size);
+  const rand = makeRng(99401);
+  const offsets = [-size, 0, size];
+
+  // Seamless toroidal soft cloud shadow dappling
+  for (let i = 0; i < 22; i++) {
+    const cx = rand() * size;
+    const cy = rand() * size;
+    const r = 34 + rand() * 52;
+    for (const ox of offsets) {
+      for (const oy of offsets) {
+        const x = cx + ox;
+        const y = cy + oy;
+        if (x + r < 0 || x - r > size || y + r < 0 || y - r > size) continue;
+        const grad = ctx.createRadialGradient(x, y, r * 0.12, x, y, r);
+        grad.addColorStop(0.0, 'rgba(255, 255, 255, 0.72)');
+        grad.addColorStop(0.55, 'rgba(255, 255, 255, 0.34)');
+        grad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 3);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createWildflowerClusterGeometry(): THREE.BufferGeometry {
+  // Low-poly 3-blossom meadow wildflower cluster (single draw call via InstancedMesh!)
+  const positions: number[] = [];
+  const stems: Array<[number, number, number]> = [
+    [0, 0.24, 0],
+    [0.09, 0.19, 0.06],
+    [-0.08, 0.21, -0.05],
+  ];
+  for (const [bx, bh, bz] of stems) {
+    const r = 0.065;
+    positions.push(
+      bx, bh - 0.015, bz,
+      bx + r, bh + 0.015, bz,
+      bx, bh + 0.015, bz + r,
+
+      bx, bh - 0.015, bz,
+      bx, bh + 0.015, bz + r,
+      bx - r, bh + 0.015, bz,
+
+      bx, bh - 0.015, bz,
+      bx - r, bh + 0.015, bz,
+      bx, bh + 0.015, bz - r,
+
+      bx, bh - 0.015, bz,
+      bx, bh + 0.015, bz - r,
+      bx + r, bh + 0.015, bz
+    );
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.computeVertexNormals();
   return geo;
 }
@@ -679,6 +757,32 @@ export function createGrasslandsArena(): GrasslandsArena {
   centerCircle.position.y = 0.02;
   group.add(centerCircle);
 
+  // Drifting sunlit cloud shadow overlay plane (seamless toroidal UV drift, NormalBlending)
+  const cloudShadowTex = createCloudShadowTexture(256);
+  if (cloudShadowTex) textures.push(cloudShadowTex);
+  const cloudShadowMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: cloudShadowTex,
+      color: 0x1c354a,
+      transparent: true,
+      opacity: 0.13,
+      blending: THREE.NormalBlending,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    })
+  );
+  const cloudShadowPlane = new THREE.Mesh(
+    trackGeo(new THREE.CircleGeometry(ARENA_TERRAIN_RADIUS, 48)),
+    cloudShadowMat
+  );
+  cloudShadowPlane.rotation.x = -Math.PI / 2;
+  cloudShadowPlane.position.y = 0.032;
+  cloudShadowPlane.castShadow = false;
+  cloudShadowPlane.receiveShadow = false;
+  cloudShadowPlane.name = 'drifting_cloud_shadows';
+  group.add(cloudShadowPlane);
+
   // --- 2. INSTANCED SWAYING GRASS TUFTS (castShadow = false for 60 FPS) ---
   const tuftGeo = trackGeo(createGrassTuftGeometry());
   const tuftMat = trackMat(
@@ -738,6 +842,55 @@ export function createGrasslandsArena(): GrasslandsArena {
   }
   grassTufts.instanceMatrix.needsUpdate = true;
   group.add(grassTufts);
+
+  // --- 2B. INSTANCED PERIMETER WILDFLOWERS (~160 clusters strictly outside r = 12, 1 draw call) ---
+  const flowerGeo = trackGeo(createWildflowerClusterGeometry());
+  const flowerMat = trackMat(
+    new THREE.MeshLambertMaterial({
+      color: 0xffffff,
+      side: THREE.DoubleSide,
+    })
+  );
+  const wildflowers = new THREE.InstancedMesh(flowerGeo, flowerMat, WILDFLOWER_COUNT);
+  wildflowers.name = 'grasslands_wildflowers';
+  wildflowers.castShadow = false;
+  wildflowers.receiveShadow = false;
+  wildflowers.frustumCulled = false;
+
+  const flowerX = new Float32Array(WILDFLOWER_COUNT);
+  const flowerZ = new Float32Array(WILDFLOWER_COUNT);
+  const flowerScale = new Float32Array(WILDFLOWER_COUNT);
+  const flowerPhase = new Float32Array(WILDFLOWER_COUNT);
+  const flowerArray = wildflowers.instanceMatrix.array as Float32Array;
+  const flowerPalette = [0xfffdf2, 0xffe066, 0xffc2d6];
+  const flowerColor = new THREE.Color();
+
+  for (let i = 0; i < WILDFLOWER_COUNT; i++) {
+    const angle = rand() * Math.PI * 2;
+    const dist = 12.6 + rand() * 36;
+    const x = Math.cos(angle) * dist;
+    const z = Math.sin(angle) * dist;
+    const scale = 0.8 + rand() * 0.65;
+    const rotY = rand() * Math.PI * 2;
+    const c = Math.cos(rotY) * scale;
+    const s = Math.sin(rotY) * scale;
+
+    flowerX[i] = x;
+    flowerZ[i] = z;
+    flowerScale[i] = scale;
+    flowerPhase[i] = x * 0.16 + z * 0.12 + rand() * 2.0;
+
+    const o = i * 16;
+    flowerArray[o + 0] = c; flowerArray[o + 1] = 0; flowerArray[o + 2] = -s; flowerArray[o + 3] = 0;
+    flowerArray[o + 4] = 0; flowerArray[o + 5] = scale; flowerArray[o + 6] = 0; flowerArray[o + 7] = 0;
+    flowerArray[o + 8] = s; flowerArray[o + 9] = 0; flowerArray[o + 10] = c; flowerArray[o + 11] = 0;
+    flowerArray[o + 12] = x; flowerArray[o + 13] = 0; flowerArray[o + 14] = z; flowerArray[o + 15] = 1;
+
+    wildflowers.setColorAt(i, flowerColor.setHex(flowerPalette[i % flowerPalette.length]));
+  }
+  wildflowers.instanceMatrix.needsUpdate = true;
+  if (wildflowers.instanceColor) wildflowers.instanceColor.needsUpdate = true;
+  group.add(wildflowers);
 
   // --- 3. TEXTURED TORII GATES, STONE LANTERNS & PERIMETER SAKURA / PINE TREES ---
   const crimsonWood = createWoodLacquerTextures('#b81d18', '#6b0c09', 3101);
@@ -1050,6 +1203,44 @@ export function createGrasslandsArena(): GrasslandsArena {
     }
     grassTufts.instanceMatrix.needsUpdate = true;
 
+    // Gentle wind drift on sunlit cloud shadows + warm candle-flicker on stone lanterns (zero PointLights!)
+    if (cloudShadowTex) {
+      cloudShadowTex.offset.x = (elapsedSeconds * 0.012) % 1;
+      cloudShadowTex.offset.y = (elapsedSeconds * 0.007) % 1;
+    }
+    lanternGlowMat.emissiveIntensity =
+      1.78 + Math.sin(elapsedSeconds * 4.3) * 0.2 + Math.sin(elapsedSeconds * 11.7) * 0.08;
+
+    // Wildflower wind sway + radial blast wave bend (zero allocations)
+    for (let i = 0; i < WILDFLOWER_COUNT; i++) {
+      const baseSway = Math.sin(elapsedSeconds * 2.1 + flowerPhase[i]) * 0.14 * flowerScale[i];
+      let shearX = baseSway;
+      let shearZ = baseSway * 0.5;
+      if (hasActiveBlast) {
+        const fx = flowerX[i];
+        const fz = flowerZ[i];
+        for (let b = 0; b < BLAST_SLOTS; b++) {
+          const dur = blastDuration[b];
+          if (dur <= 0) continue;
+          const dx = fx - blastX[b];
+          const dz = fz - blastZ[b];
+          const r = blastRadius[b];
+          const distSq = dx * dx + dz * dz;
+          if (distSq < r * r && distSq > 0.0001) {
+            const dist = Math.sqrt(distSq);
+            const env = 1 - blastAge[b] / dur;
+            const wave = (1 - dist / r) * env * env * blastStrength[b] * 0.6 * flowerScale[i];
+            shearX += (dx / dist) * wave;
+            shearZ += (dz / dist) * wave;
+          }
+        }
+      }
+      const o = i * 16;
+      flowerArray[o + 4] = shearX;
+      flowerArray[o + 6] = shearZ;
+    }
+    wildflowers.instanceMatrix.needsUpdate = true;
+
     for (let i = 0; i < MOTE_COUNT; i++) {
       const ph = motePhase[i];
       const sp = moteSpeed[i];
@@ -1110,6 +1301,8 @@ export function createGrasslandsArena(): GrasslandsArena {
       sunMat.color.setHex(0xff3b4a);
       groundMat.color.setHex(0x8c7884);
       moteMat.color.setHex(0xff5a6e);
+      cloudShadowMat.color.setHex(0x2b0a14);
+      cloudShadowMat.opacity = 0.22;
     } else {
       skyMat.map = daySkyTex;
       skyMat.color.setHex(daySkyTex ? 0xffffff : 0x87ceeb);
@@ -1117,6 +1310,8 @@ export function createGrasslandsArena(): GrasslandsArena {
       sunMat.color.setHex(0xfff5c0);
       groundMat.color.setHex(0xffffff);
       moteMat.color.setHex(0xffb8d0);
+      cloudShadowMat.color.setHex(0x1c354a);
+      cloudShadowMat.opacity = 0.13;
     }
   }
 
@@ -1125,6 +1320,7 @@ export function createGrasslandsArena(): GrasslandsArena {
     combatRadius: ARENA_COMBAT_RADIUS,
     terrainRadius: ARENA_TERRAIN_RADIUS,
     grassTufts,
+    wildflowers,
     motes,
     setAtmosphere,
     addBlastImpulse,

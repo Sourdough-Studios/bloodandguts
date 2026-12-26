@@ -22,6 +22,7 @@ import {
   ARENA_TERRAIN_RADIUS,
   createGrasslandsArena,
   GRASS_TUFT_COUNT,
+  WILDFLOWER_COUNT,
 } from './grasslandsArena';
 import { createCombatVfx } from '../vfx/combatVfx';
 
@@ -131,6 +132,8 @@ describe('samuraiRig — Articulated Samurai Warrior & Animations', () => {
     expect(rig.pivots.capeUpper).toBeInstanceOf(THREE.Group);
     expect(rig.pivots.capeLower).toBeInstanceOf(THREE.Group);
     expect(rig.crownGroup).toBeNull();
+    expect(rig.contactShadow).toBeInstanceOf(THREE.Mesh);
+    expect(rig.contactShadow.castShadow).toBe(false);
     expect(countPointLights(rig.root)).toBe(0);
 
     rig.setWeapon('trident');
@@ -207,6 +210,8 @@ describe('grasslandsArena — Sunlit Flat Grasslands Battlefield', () => {
     expect(arena.grassTufts).toBeInstanceOf(THREE.InstancedMesh);
     expect(arena.grassTufts.count).toBe(GRASS_TUFT_COUNT);
     expect(arena.grassTufts.count).toBeGreaterThanOrEqual(800);
+    expect(arena.wildflowers).toBeInstanceOf(THREE.InstancedMesh);
+    expect(arena.wildflowers.count).toBe(WILDFLOWER_COUNT);
     expect(countPointLights(arena.group)).toBe(0);
 
     // Atmosphere toggle for Shadow King boss mode
