@@ -332,12 +332,12 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
           )}
 
           {activeBanner?.kind === 'ko' && (
-            <div className="ink-banner border-[#cf2a1e] px-6 py-3.5 shadow-2xl sm:px-10">
-              <div className="flex items-center justify-center gap-2.5">
-                <span className="hanko-stamp -rotate-6 px-2 py-0.5 text-xs font-black uppercase">
+            <div className="ink-banner max-w-[94vw] border-[#cf2a1e] px-5 py-3 shadow-2xl sm:px-10 sm:py-3.5">
+              <div className="flex items-center justify-center gap-2">
+                <span className="hanko-stamp shrink-0 -rotate-6 px-2 py-0.5 text-xs font-black uppercase">
                   KO
                 </span>
-                <span className="font-brush text-2xl uppercase tracking-[0.1em] text-[#f4ead5] sm:text-4xl">
+                <span className="font-brush whitespace-nowrap text-xl uppercase tracking-[0.06em] text-[#f4ead5] sm:text-4xl sm:tracking-[0.1em]">
                   {activeBanner.text}
                 </span>
               </div>

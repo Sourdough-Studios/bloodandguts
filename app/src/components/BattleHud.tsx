@@ -415,13 +415,13 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                     : ''
                 }`}
               >
-                <div className="mb-1 flex items-center justify-between gap-1.5">
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <span className="font-woodblock truncate text-xs font-extrabold uppercase leading-tight tracking-wide text-[#f4ead5] sm:text-sm">
+                <div className="mb-1 flex items-center justify-between gap-1 sm:gap-1.5">
+                  <div className="flex min-w-0 items-center gap-1 sm:gap-1.5">
+                    <span className="font-woodblock truncate text-[11px] font-extrabold uppercase leading-tight tracking-normal text-[#f4ead5] sm:text-sm sm:tracking-wide">
                       {player.displayName}
                     </span>
                     <span
-                      className="font-stat shrink-0 border border-black/40 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-[#14100e] sm:text-[10px]"
+                      className="font-stat shrink-0 border border-black/40 px-1 py-0.5 text-[9px] font-extrabold uppercase text-[#14100e] sm:px-1.5 sm:text-[10px]"
                       style={{ backgroundColor: playerPos.badgeColor }}
                     >
                       {playerPos.label}
@@ -432,7 +432,14 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                       lastBreath ? 'text-[#f7de9c]' : 'text-[#89dca8]'
                     }`}
                   >
-                    {lastBreath ? 'LAST BREATH' : `${player.hitsRemaining}/${player.maxHits} HITS`}
+                    {lastBreath ? (
+                      'LAST BREATH'
+                    ) : (
+                      <>
+                        {player.hitsRemaining}/{player.maxHits}
+                        <span className="hidden sm:inline"> HITS</span>
+                      </>
+                    )}
                   </span>
                 </div>
 

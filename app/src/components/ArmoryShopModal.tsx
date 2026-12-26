@@ -422,30 +422,28 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                             background: `linear-gradient(90deg, ${tier.material.primaryHex} 0%, ${tier.material.accentHex} 60%, ${tier.material.emissiveHex} 100%)`,
                           }}
                         />
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <div className="font-stat text-[10px] font-bold uppercase tracking-widest text-[#b4a68e]">
-                              Tier #{tier.rank}
-                            </div>
-                            <h3 className="font-woodblock flex items-center gap-1.5 text-sm font-extrabold text-[#f4ead5]">
-                              {tier.id === 'golden_crown' && (
-                                <Crown className="h-4 w-4 text-[#e8be5a]" />
-                              )}
-                              {tier.name}
-                            </h3>
+                        <div className="flex items-center justify-between gap-1.5">
+                          <div className="font-stat text-[10px] font-bold uppercase tracking-widest text-[#b4a68e]">
+                            Tier #{tier.rank}
                           </div>
 
                           {tier.starter && (
-                            <span className="font-stat border border-[#479c73]/50 bg-[#12261d] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#9de3be]">
+                            <span className="font-stat shrink-0 whitespace-nowrap border border-[#479c73]/50 bg-[#12261d] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#9de3be]">
                               Starter
                             </span>
                           )}
                           {tier.winOnly && (
-                            <span className="hanko-stamp -rotate-2 px-1.5 py-0.5 text-[9px] font-black uppercase">
+                            <span className="hanko-stamp shrink-0 -rotate-2 whitespace-nowrap px-1.5 py-0.5 text-[9px] font-black uppercase">
                               * Win Only
                             </span>
                           )}
                         </div>
+                        <h3 className="font-woodblock mt-0.5 flex items-center gap-1.5 whitespace-nowrap text-sm font-extrabold text-[#f4ead5]">
+                          {tier.id === 'golden_crown' && (
+                            <Crown className="h-3.5 w-3.5 shrink-0 text-[#e8be5a]" />
+                          )}
+                          <span>{tier.name}</span>
+                        </h3>
 
                         <p className="font-stat mt-1.5 text-[11px] text-[#b4a68e]">
                           Speed +{tier.speedBonus.toFixed(2)} · Cooldown{' '}
@@ -567,12 +565,12 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                       }`}
                     >
                       <div>
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div>
-                            <h3 className="font-woodblock text-base font-extrabold uppercase tracking-wide text-[#f4ead5]">
+                        <div className="flex flex-wrap items-start justify-between gap-1.5">
+                          <div className="min-w-0">
+                            <h3 className="font-woodblock whitespace-nowrap text-sm font-extrabold uppercase tracking-wide text-[#f4ead5] sm:text-base">
                               {weapon.displayName}
                             </h3>
-                            <span className="font-stat text-[10px] font-bold uppercase tracking-widest text-[#b4a68e]">
+                            <span className="font-stat block truncate text-[10px] font-bold uppercase tracking-wider text-[#b4a68e]">
                               {weapon.archetype} · Fighter Name: {weapon.displayName}
                             </span>
                           </div>

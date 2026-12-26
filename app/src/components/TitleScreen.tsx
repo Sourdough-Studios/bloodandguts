@@ -518,28 +518,34 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             {/* Right Column: Current Fighter Loadout Summary + Katana CTAs */}
             <section className="pointer-events-auto flex w-full max-w-[340px] shrink-0 flex-col gap-2.5 xl:max-w-[380px]">
               <div className="woodblock-panel p-3.5">
-                <div className="mb-2 flex items-start justify-between gap-2 border-b border-[#d9a438]/25 pb-2">
-                  <div className="min-w-0 flex-1">
-                    <span className="font-stat text-[10px] font-bold uppercase tracking-[0.18em] text-[#d9a438]">
+                <div className="mb-2 border-b border-[#d9a438]/25 pb-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-stat truncate text-[10px] font-bold uppercase tracking-[0.16em] text-[#d9a438]">
                       Your Weapon Is Your Name
                     </span>
-                    <h2 className="font-brush break-words text-2xl uppercase leading-tight tracking-wider text-[#f4ead5]">
-                      {weaponSpec.displayName}
-                    </h2>
-                    <p className="font-stat mt-0.5 text-[11px] text-[#b4a68e]">
-                      Equip a weapon in the Armory to change your fighter name.
-                    </p>
+                    <span
+                      className="hanko-stamp shrink-0 -rotate-2 whitespace-nowrap px-2 py-0.5 text-[10px] font-black uppercase tracking-wider"
+                      style={
+                        profile.position === 'creator'
+                          ? { backgroundColor: '#b8860b', borderColor: '#fef08a', color: '#14100e' }
+                          : undefined
+                      }
+                    >
+                      {positionSpec.label} · {positionSpec.maxHits} Hits
+                    </span>
                   </div>
-                  <span
-                    className="hanko-stamp shrink-0 -rotate-3 px-2 py-1 text-[11px] font-black uppercase tracking-wider"
-                    style={
-                      profile.position === 'creator'
-                        ? { backgroundColor: '#b8860b', borderColor: '#fef08a', color: '#14100e' }
-                        : undefined
-                    }
+                  <h2
+                    className={`font-brush mt-1 whitespace-nowrap uppercase leading-tight text-[#f4ead5] ${
+                      weaponSpec.displayName.length >= 12
+                        ? 'text-base tracking-[0.04em] xl:text-lg'
+                        : 'text-xl tracking-[0.06em] xl:text-2xl'
+                    }`}
                   >
-                    {positionSpec.label} · {positionSpec.maxHits} Hits
-                  </span>
+                    {weaponSpec.displayName}
+                  </h2>
+                  <p className="font-stat mt-0.5 text-[11px] text-[#b4a68e]">
+                    Equip a weapon in the Armory to change your fighter name.
+                  </p>
                 </div>
 
                 {/* Loadout Grid — Aged Washi Parchment Cards with Sumi-Ink Lettering */}
@@ -645,17 +651,23 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               {/* Row 1: Compact Active Loadout & Mode Summary + Change Mode/Profile Button */}
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-brush truncate text-base uppercase tracking-wider text-[#f4ead5] sm:text-lg">
-                      {weaponSpec.displayName}
-                    </span>
+                  <div
+                    className={`font-brush whitespace-nowrap uppercase leading-tight text-[#f4ead5] ${
+                      weaponSpec.displayName.length >= 12
+                        ? 'text-xs tracking-[0.04em] sm:text-base'
+                        : 'text-sm tracking-[0.06em] sm:text-lg'
+                    }`}
+                  >
+                    {weaponSpec.displayName}
+                  </div>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-1">
                     <span
-                      className="font-stat shrink-0 border border-black/40 px-1.5 py-0.5 text-[10px] font-extrabold uppercase text-[#14100e]"
+                      className="font-stat shrink-0 whitespace-nowrap border border-black/40 px-1.5 py-0.5 text-[10px] font-extrabold uppercase text-[#14100e]"
                       style={{ backgroundColor: positionSpec.badgeColor }}
                     >
                       {positionSpec.label} · {positionSpec.maxHits} Hits
                     </span>
-                    <span className="font-stat inline-flex shrink-0 items-center gap-1 border border-[#d9a438]/45 bg-[#261513] px-1.5 py-0.5 text-[10px] font-bold text-[#f4ead5]">
+                    <span className="font-stat inline-flex shrink-0 items-center gap-1 whitespace-nowrap border border-[#d9a438]/45 bg-[#261513] px-1.5 py-0.5 text-[10px] font-bold text-[#f4ead5]">
                       {getModeIcon(selectedMode)}
                       <span>{modeSpec.shortName}</span>
                     </span>
