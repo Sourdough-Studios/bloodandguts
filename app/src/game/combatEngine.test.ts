@@ -1755,4 +1755,95 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     expect(iqBoss.guardChance).toBeGreaterThan(iqMid.guardChance);
     expect(iqBoss.parryRatio).toBeGreaterThan(iqMid.parryRatio);
   });
+
+  it('fires armor-enabled lightning bolts for electric, god, infinite, and golden_crown on heavy/combo_3/parry_riposte with 1.4s cooldown and 0.45s shock stagger', () => {
+    // 1. Verify catalog armorLightning specs
+    expect(TIERS.electric.armorLightning?.piercing).toBe(false);
+    expect(TIERS.god.armorLightning?.piercing).toBe(false);
+    expect(TIERS.infinite.armorLightning?.piercing).toBe(true);
+    expect(TIERS.golden_crown.armorLightning?.piercing).toBe(true);
+    expect(TIERS.emerald.armorLightning).toBeUndefined();
+    expect(TIERS.gold.armorLightning).toBeUndefined();
+    expect(TIERS.flame.armorLightning).toBeUndefined();
+
+    const profiles = createDefaultProfiles();
+    const match = createMatch({ mode: '1v1', profile: profiles.normal, rng: makeSeededRng(505) });
+    match.phase = 'fighting';
+    match.introTimer = 0;
+    const player = match.fighters.find((f) => f.isPlayer)!;
+    const enemy = match.fighters.find((f) => !f.isPlayer)!;
+    enemy.maxHits = 10;
+    enemy.hitsRemaining = 10;
+    enemy.attackCooldown = 99;
+    enemy.specialCooldown = 99;
+
+    // 2. Emerald armor does NOT fire lightning on combo_3
+    player.armorTier = 'emerald';
+    player.weaponId = 'sword';
+    player.comboStep = 1;
+    player.comboWindowTimer = 0.8;
+    player.attackCooldown = 0;
+    player.x = 0;
+    player.z = 0;
+    enemy.x = 0;
+    enemy.z = -9;
+    const emeraldEvs = stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(505));
+    expect(emeraldEvs.some((e) => e.type === 'armor_lightning')).toBe(false);
+    expect(match.projectiles.some((p) => p.isArmorLightning)).toBe(false);
+
+    // 3. Golden Crown fires piercing royal lightning on combo_3 & respects 1.4s cooldown!
+    match.hitstopTimer = 0;
+    player.armorTier = 'golden_crown';
+    player.armorLightningCooldown = 0;
+    player.comboStep = 1;
+    player.comboWindowTimer = 0.8;
+    player.attackCooldown = 0;
+    const crownEvs = stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(505));
+    expect(crownEvs.some((e) => e.type === 'armor_lightning' && e.armorTier === 'golden_crown')).toBe(true);
+    const bolt = match.projectiles.find((p) => p.isArmorLightning)!;
+    expect(bolt).toBeDefined();
+    expect(bolt.piercing).toBe(true);
+    expect(bolt.boltColorHex).toBe('#ffd700');
+    expect(player.armorLightningCooldown).toBeCloseTo(1.4, 2);
+
+    // Cooldown prevents immediate second bolt
+    match.hitstopTimer = 0;
+    player.comboStep = 1;
+    player.comboWindowTimer = 0.8;
+    player.attackCooldown = 0;
+    const cdEvs = stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(505));
+    expect(cdEvs.some((e) => e.type === 'armor_lightning')).toBe(false);
+
+    // 4. Lightning bolt hits enemy & applies 0.45s staggered shock!
+    enemy.invulnTimer = 0;
+    enemy.guardActive = false;
+    enemy.guardStamina = 0;
+    enemy.dashCooldown = 99;
+    enemy.hitsRemaining = 8;
+    for (let i = 0; i < 20; i += 1) {
+      match.hitstopTimer = 0;
+      stepMatch(match, IDLE_INPUT, 0.025, makeSeededRng(505));
+      if (enemy.hitsRemaining < 8) break;
+    }
+    expect(enemy.hitsRemaining).toBe(7);
+    expect(enemy.action).toBe('staggered');
+    expect(enemy.actionTimer).toBeGreaterThan(0.35);
+
+    // 5. Electric & Infinite & God also fire on heavy / parry_riposte
+    for (const tier of ['electric', 'god', 'infinite'] as const) {
+      match.hitstopTimer = 0;
+      match.projectiles = [];
+      player.armorTier = tier;
+      player.armorLightningCooldown = 0;
+      player.attackCooldown = 0;
+      player.riposteTimer = 0.4;
+      player.riposteTargetId = enemy.id;
+      enemy.x = 0;
+      enemy.z = -12;
+      const evs = stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(505));
+      expect(evs.some((e) => e.type === 'armor_lightning' && e.armorTier === tier)).toBe(true);
+      const b = match.projectiles.find((p) => p.isArmorLightning)!;
+      expect(b.piercing).toBe(tier === 'infinite');
+    }
+  });
 });

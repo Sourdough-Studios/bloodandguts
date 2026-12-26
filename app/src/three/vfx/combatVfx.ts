@@ -78,6 +78,10 @@ export interface CombatVfxManager {
   updateBossRings: (rings: ReadonlyArray<BossRingVisual>, elapsed: number) => void;
   /** Lead Gameplay 10x Phase 3: Glowing crimson FFA Sudden-Death Storm Ring boundary (0 idle draw calls) */
   updateStormRing: (active: boolean, radius: number, elapsed: number) => void;
+  /** Armor-Enabled Lightning Shooting: crackling electric cast ring + directional forward arc sparks */
+  spawnArmorLightningCast: (x: number, z: number, angle: number, colorHex?: string | number) => void;
+  /** Armor-Enabled Lightning Shooting: crackling electric impact cross-flash + double shock-rings + zig-zag sparks */
+  spawnArmorLightningImpact: (x: number, z: number, colorHex?: string | number) => void;
   spawnDashAfterimage: (origin: Vec3Like, yaw: number, colorHex?: number) => void;
   /** Phase 1 & Interplay VFX */
   spawnPerfectParry: (origin: Vec3Like) => void;
@@ -494,6 +498,104 @@ function createBladeRibbonTexture(size = 64): THREE.CanvasTexture | null {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+function parseHexColor(colorHex: string | number | undefined, fallback: number): number {
+  if (typeof colorHex === 'number' && Number.isFinite(colorHex)) return colorHex;
+  if (typeof colorHex === 'string') {
+    const cleaned = colorHex.trim().replace(/^#/, '');
+    const parsed = Number.parseInt(cleaned, 16);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  return fallback;
+}
+
+/**
+ * Builds a jagged 3D lightning bolt BufferGeometry oriented along +Z (z = -1.15 .. +1.15).
+ */
+export function buildLightningBoltGeometry(radius = 0.08): THREE.BufferGeometry {
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.0, 0.0, -1.15),
+    new THREE.Vector3(-0.16, 0.1, -0.72),
+    new THREE.Vector3(0.18, -0.09, -0.32),
+    new THREE.Vector3(-0.14, 0.13, 0.08),
+    new THREE.Vector3(0.19, -0.07, 0.52),
+    new THREE.Vector3(-0.08, 0.06, 0.86),
+    new THREE.Vector3(0.0, 0.0, 1.15),
+  ]);
+  return new THREE.TubeGeometry(curve, 18, radius, 5, false);
+}
+
+/**
+ * Creates a jagged, glowing 3D lightning bolt projectile mesh (outer aura + white-hot core + forks + tip,
+ * oriented along +Z, zero PointLights, clean dispose()).
+ */
+export function createLightningBoltGroup(
+  colorHex: string | number = 0x38bdf8,
+  coreHex: string | number = 0xffffff
+): { group: THREE.Group; dispose: () => void } {
+  const boltColor = parseHexColor(colorHex, 0x38bdf8);
+  const innerColor = parseHexColor(coreHex, 0xffffff);
+
+  const root = new THREE.Group();
+  root.name = 'armor_lightning_bolt';
+
+  const outerGeo = buildLightningBoltGeometry(0.085);
+  const coreGeo = buildLightningBoltGeometry(0.036);
+
+  const forkACurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.18, -0.09, -0.32),
+    new THREE.Vector3(0.36, 0.12, -0.04),
+    new THREE.Vector3(0.28, 0.22, 0.22),
+  ]);
+  const forkAGeo = new THREE.TubeGeometry(forkACurve, 8, 0.032, 4, false);
+
+  const forkBCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.14, 0.13, 0.08),
+    new THREE.Vector3(-0.34, -0.08, 0.36),
+    new THREE.Vector3(-0.24, -0.18, 0.62),
+  ]);
+  const forkBGeo = new THREE.TubeGeometry(forkBCurve, 8, 0.03, 4, false);
+
+  const tipGeo = new THREE.OctahedronGeometry(0.14, 0);
+  tipGeo.scale(0.85, 0.85, 1.85);
+
+  const outerMat = new THREE.MeshBasicMaterial({
+    color: boltColor,
+    transparent: true,
+    opacity: 0.88,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const coreMat = new THREE.MeshBasicMaterial({
+    color: innerColor,
+    transparent: true,
+    opacity: 0.98,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+
+  const outerMesh = new THREE.Mesh(outerGeo, outerMat);
+  const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+  const forkAMesh = new THREE.Mesh(forkAGeo, outerMat);
+  const forkBMesh = new THREE.Mesh(forkBGeo, outerMat);
+  const tipMesh = new THREE.Mesh(tipGeo, coreMat);
+  tipMesh.position.z = 1.08;
+
+  root.add(outerMesh, coreMesh, forkAMesh, forkBMesh, tipMesh);
+
+  return {
+    group: root,
+    dispose() {
+      outerGeo.dispose();
+      coreGeo.dispose();
+      forkAGeo.dispose();
+      forkBGeo.dispose();
+      tipGeo.dispose();
+      outerMat.dispose();
+      coreMat.dispose();
+    },
+  };
 }
 
 function createCrossStarGeometry(): THREE.BufferGeometry {
@@ -1532,6 +1634,74 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
         -0.5,
         0.97,
         nextRand() < 0.6 ? 0xff143b : 0xff8833
+      );
+    }
+  }
+
+  function spawnArmorLightningCast(
+    x: number,
+    z: number,
+    angle: number,
+    colorHex?: string | number
+  ): void {
+    const hex = parseHexColor(colorHex, 0x38bdf8);
+    const fx = Math.sin(angle);
+    const fz = Math.cos(angle);
+    const origin: Vec3Like = { x, y: 0, z };
+
+    spawnAnimeCrossFlash({ x: x + fx * 0.65, y: 1.25, z: z + fz * 0.65 }, hex, 1.55);
+    spawnBurstRing(origin, 1.22, hex, 0xffffff, 0.25, 2.5, 0.28);
+
+    // 16 crackling forward-arcing electric sparks along launch angle
+    for (let i = 0; i < 16; i++) {
+      const spread = (nextRand() - 0.5) * 1.15;
+      const a = angle + spread;
+      const spd = 6.5 + nextRand() * 7.5;
+      emitAdditive(
+        x + fx * 0.55 + (nextRand() - 0.5) * 0.3,
+        1.15 + (nextRand() - 0.5) * 0.35,
+        z + fz * 0.55 + (nextRand() - 0.5) * 0.3,
+        Math.sin(a) * spd,
+        (nextRand() - 0.35) * 4.2,
+        Math.cos(a) * spd,
+        0.16 + nextRand() * 0.12,
+        0.78 + nextRand() * 0.45,
+        0,
+        0.88,
+        i % 2 === 0 ? 0xffffff : hex
+      );
+    }
+  }
+
+  function spawnArmorLightningImpact(
+    x: number,
+    z: number,
+    colorHex?: string | number
+  ): void {
+    const hex = parseHexColor(colorHex, 0x38bdf8);
+    const origin: Vec3Like = { x, y: 0, z };
+
+    spawnAnimeCrossFlash({ x, y: 1.2, z }, hex, 1.85);
+    spawnBurstRing(origin, 1.18, hex, 0xffffff, 0.35, 3.6, 0.36);
+    spawnBurstRing(origin, 0.18, 0xffffff, hex, 0.22, 2.3, 0.24);
+    spawnGroundDecal(origin, 'scorch', 1.2);
+
+    // 22 crackling radial zig-zag electric impact sparks
+    for (let i = 0; i < 22; i++) {
+      const a = (i / 22) * Math.PI * 2 + (nextRand() - 0.5) * 0.25;
+      const spd = 5.5 + nextRand() * 7.5;
+      emitAdditive(
+        x + (nextRand() - 0.5) * 0.25,
+        1.15 + (nextRand() - 0.5) * 0.35,
+        z + (nextRand() - 0.5) * 0.25,
+        Math.cos(a) * spd,
+        1.2 + (nextRand() - 0.35) * 5.2,
+        Math.sin(a) * spd,
+        0.18 + nextRand() * 0.14,
+        0.85 + nextRand() * 0.5,
+        -2,
+        0.86,
+        i % 3 === 0 ? 0xffffff : hex
       );
     }
   }
@@ -3395,6 +3565,8 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     spawnGoldBeamCorridor,
     updateBossRings,
     updateStormRing,
+    spawnArmorLightningCast,
+    spawnArmorLightningImpact,
     spawnDashAfterimage,
     spawnPerfectParry,
     spawnGuardBlock,

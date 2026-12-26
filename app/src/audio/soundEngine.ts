@@ -118,6 +118,8 @@ export interface SoundEngine {
   playLastBreath(): void;
   /** Razor katana steel-ricochet ping + chime when Perfect Parry deflects a projectile back. */
   playProjectileDeflect(): void;
+  /** High-voltage arc crackle + crisp thunder snap + harmonic zing for Armor Lightning bolts. */
+  playArmorLightning(): void;
   /** Sparkling Hydrobucks coin cascade for shop purchases. */
   playPurchase(): void;
   /** Releases event listeners and closes the AudioContext cleanly. */
@@ -242,6 +244,7 @@ const THROTTLE_WINDOWS_SEC: Record<string, number> = {
   zen_overdrive: 0.25,
   last_breath: 0.4,
   projectile_deflect: 0.045,
+  armor_lightning: 0.075,
   last_hit: 0.75,
   ko_thud: 0.16,
   ui_click: 0.065,
@@ -3294,6 +3297,67 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     }, 'projectile_deflect');
   };
 
+  const playArmorLightning = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      const j = pitchJitter(0.06);
+      // High-voltage plasma arc crackle bursts
+      [0, 0.032].forEach((offset, idx) => {
+        playNoise(audioCtx, bus, {
+          buffer: whiteNoise,
+          startTime: now + offset,
+          duration: 0.055,
+          peakGain: idx === 0 ? 0.34 : 0.22,
+          attack: 0.001,
+          filterType: 'bandpass',
+          startFreq: (3400 + idx * 900) * j,
+          endFreq: (6200 - idx * 1400) * j,
+          q: 2.8,
+        });
+      });
+      // Crisp thunder snap + sub punch
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 168 * j,
+        endFreq: 38 * j,
+        startTime: now,
+        duration: 0.22,
+        peakGain: 0.42,
+        attack: 0.002,
+      });
+      playNoise(audioCtx, bus, {
+        buffer: rumbleNoise ?? whiteNoise,
+        startTime: now,
+        duration: 0.16,
+        peakGain: 0.28,
+        attack: 0.002,
+        filterType: 'bandpass',
+        startFreq: 1250 * j,
+        endFreq: 260 * j,
+        q: 1.2,
+      });
+      // Piercing harmonic electric bolt zing
+      playTone(audioCtx, bus, {
+        type: 'triangle',
+        startFreq: 1850 * j,
+        endFreq: 3920 * j,
+        startTime: now + 0.005,
+        duration: 0.18,
+        peakGain: 0.15,
+        attack: 0.002,
+        detune: detuneJitter(14),
+      });
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 2775 * j,
+        endFreq: 5100 * j,
+        startTime: now + 0.012,
+        duration: 0.2,
+        peakGain: 0.09,
+        attack: 0.003,
+      });
+    }, 'armor_lightning');
+  };
+
   const playVictory = (): void => {
     withAudio((audioCtx, bus, now) => {
       // Respect the 0.8s KO hit-stop/slow-mo impact beat before launching the Victory fanfare
@@ -3571,6 +3635,7 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     playZenOverdrive,
     playLastBreath,
     playProjectileDeflect,
+    playArmorLightning,
     playVictory,
     playDefeat,
     playUiClick,

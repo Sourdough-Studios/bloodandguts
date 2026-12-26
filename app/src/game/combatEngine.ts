@@ -388,6 +388,7 @@ function createFighter(params: {
     attackCooldown: 0,
     dashCooldown: 0,
     specialCooldown: params.isPlayer ? 0 : 4.2,
+    armorLightningCooldown: 0,
     hitFlashTimer: 0,
     invulnTimer: 0,
     guardStamina: MAX_GUARD_STAMINA,
@@ -2056,6 +2057,50 @@ function executeAttack(
       });
     }
   }
+
+  // Armor-Enabled Lightning Shooting (electric, god, infinite, golden_crown) on heavy, combo_3, or parry_riposte!
+  const lightningSpec = TIERS[attacker.armorTier].armorLightning;
+  if (
+    lightningSpec &&
+    attacker.armorLightningCooldown <= 0 &&
+    (attackKind === 'heavy' || attackKind === 'combo_3' || attackKind === 'parry_riposte')
+  ) {
+    const boltAngle = attacker.facingAngle;
+    const dirX = Math.sin(boltAngle);
+    const dirZ = Math.cos(boltAngle);
+    attacker.armorLightningCooldown = 1.4;
+    projectiles.push({
+      id: nextUid('bolt'),
+      ownerId: attacker.id,
+      teamId: attacker.teamId,
+      weaponId: attacker.weaponId,
+      weaponTier: attacker.armorTier,
+      x: attacker.x + dirX * 1.15,
+      y: 1.38,
+      z: attacker.z + dirZ * 1.15,
+      vx: dirX * 34,
+      vy: 0,
+      vz: dirZ * 34,
+      age: 0,
+      maxAge: 0.56,
+      aoeRadius: 0,
+      isExplosive: false,
+      hitsDamage: 1,
+      piercing: lightningSpec.piercing,
+      isArmorLightning: true,
+      boltColorHex: lightningSpec.boltHex,
+      hitTargetIds: lightningSpec.piercing ? [] : undefined,
+    });
+    events.push({
+      type: 'armor_lightning',
+      attackerId: attacker.id,
+      armorTier: attacker.armorTier,
+      x: attacker.x,
+      z: attacker.z,
+      angle: boltAngle,
+      colorHex: lightningSpec.boltHex,
+    });
+  }
 }
 
 export function triggerSpecialAbility(
@@ -2763,6 +2808,7 @@ function stepProjectiles(state: MatchState, dt: number, events: CombatEvent[]): 
         }
         continue;
       } else if (directHitTarget) {
+        const hpBefore = directHitTarget.hitsRemaining;
         applyHitsToFighter(
           directHitTarget,
           proj.hitsDamage,
@@ -2776,6 +2822,10 @@ function stepProjectiles(state: MatchState, dt: number, events: CombatEvent[]): 
           false,
           Boolean(proj.isPowerShot),
         );
+        // Armor Lightning Bolt shock: applies 0.45s staggered shock on surviving unguarded hits!
+        if (proj.isArmorLightning && directHitTarget.alive && directHitTarget.hitsRemaining < hpBefore) {
+          setFighterAction(directHitTarget, 'staggered', 0.45);
+        }
         if (proj.piercing) {
           proj.hitTargetIds?.push(directHitTarget.id);
           if (!expired && !outOfBounds) {
@@ -3245,6 +3295,7 @@ export function stepMatch(
     if (!f.alive) continue;
     f.attackCooldown = Math.max(0, f.attackCooldown - dt);
     f.dashCooldown = Math.max(0, f.dashCooldown - dt);
+    f.armorLightningCooldown = Math.max(0, f.armorLightningCooldown - dt);
     if (typeof f.bossRingCooldown === 'number') {
       f.bossRingCooldown = Math.max(0, f.bossRingCooldown - dt);
     }

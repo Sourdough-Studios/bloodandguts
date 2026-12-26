@@ -104,6 +104,12 @@ export const TIERS: Record<TierId, TierSpec> = {
       roughness: 0.22,
       auraHex: '#7dd3fc',
     },
+    armorLightning: {
+      label: 'Shoots Electric Lightning',
+      boltHex: '#38bdf8',
+      coreHex: '#e0f2fe',
+      piercing: false,
+    },
   },
   amber: {
     id: 'amber',
@@ -189,6 +195,12 @@ export const TIERS: Record<TierId, TierSpec> = {
       roughness: 0.16,
       auraHex: '#fde047',
     },
+    armorLightning: {
+      label: 'Shoots Radiant Lightning',
+      boltHex: '#fde047',
+      coreHex: '#ffffff',
+      piercing: false,
+    },
   },
   infinite: {
     id: 'infinite',
@@ -205,6 +217,12 @@ export const TIERS: Record<TierId, TierSpec> = {
       metalness: 0.88,
       roughness: 0.14,
       auraHex: '#67e8f9',
+    },
+    armorLightning: {
+      label: 'Shoots Piercing Cosmic Lightning',
+      boltHex: '#67e8f9',
+      coreHex: '#c4b5fd',
+      piercing: true,
     },
   },
   shadow_king: {
@@ -240,6 +258,12 @@ export const TIERS: Record<TierId, TierSpec> = {
       metalness: 0.96,
       roughness: 0.1,
       auraHex: '#fef08a',
+    },
+    armorLightning: {
+      label: 'Shoots Piercing Royal Lightning',
+      boltHex: '#ffd700',
+      coreHex: '#fffbeb',
+      piercing: true,
     },
   },
 };

@@ -22,6 +22,7 @@ export type HapticPatternName =
   | 'weaponClash'
   | 'clashGrind'
   | 'projectileDeflect'
+  | 'armorLightning'
   | 'spiritOrbPickup'
   | 'multiKill'
   | 'wallSlam'
@@ -71,6 +72,8 @@ export interface HapticsEngine {
   clashGrind(): void;
   /** Razor-sharp ricochet snap when Perfect Parry deflects a projectile back. */
   projectileDeflect(): void;
+  /** Snappy electric double-pulse when firing an Armor Lightning bolt. */
+  armorLightning(): void;
   /** Uplifting ascending surge when grabbing the center Spirit Orb. */
   spiritOrbPickup(): void;
   /** Escalating multi-pulse fanfare for FFA Multi-Kills (2=Double, 3=Triple, 4+=Rampage). */
@@ -183,6 +186,11 @@ const PATTERNS: Record<HapticPatternName, PatternDef> = {
     web: [14, 18, 34],
     cap: { kind: 'impact', style: 'HEAVY' },
     cooldownMs: 65,
+  },
+  armorLightning: {
+    web: [14, 16, 32, 12, 18],
+    cap: { kind: 'impact', style: 'HEAVY' },
+    cooldownMs: 80,
   },
   spiritOrbPickup: {
     web: [16, 16, 24, 14, 38],
@@ -378,6 +386,7 @@ export function createHapticsEngine(): HapticsEngine {
     weaponClash: () => trigger('weaponClash'),
     clashGrind: () => trigger('clashGrind'),
     projectileDeflect: () => trigger('projectileDeflect'),
+    armorLightning: () => trigger('armorLightning'),
     spiritOrbPickup: () => trigger('spiritOrbPickup'),
     multiKill: (count = 2) => {
       if (!enabled) return;

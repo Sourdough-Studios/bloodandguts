@@ -12,6 +12,7 @@ import {
   Sparkles,
   Swords,
   X,
+  Zap,
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import {
@@ -449,6 +450,25 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                           Speed +{tier.speedBonus.toFixed(2)} · Cooldown{' '}
                           {Math.round(tier.cooldownScale * 100)}%
                         </p>
+
+                        {tier.armorLightning && (
+                          <div
+                            title={`${tier.armorLightning.label} (Heavy, 3rd Hit, or Parry Riposte)`}
+                            className="font-stat mt-1.5 inline-flex max-w-full items-center gap-1 whitespace-nowrap border px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.04em]"
+                            style={{
+                              borderColor: `${tier.armorLightning.boltHex}88`,
+                              backgroundColor: `${tier.armorLightning.boltHex}1a`,
+                              color: tier.armorLightning.boltHex,
+                            }}
+                          >
+                            <Zap className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            <span>
+                              {tier.armorLightning.piercing
+                                ? 'Piercing Lightning'
+                                : 'Shoots Lightning'}
+                            </span>
+                          </div>
+                        )}
                       </div>
 
                       <div className="mt-3 flex flex-col gap-1.5">

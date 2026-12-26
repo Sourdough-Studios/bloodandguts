@@ -35,6 +35,7 @@ import { createProjectileMesh, type ProjectileModel } from './models/weapons3D';
 import { WoodblockInkPostShader } from './shaders/aaaShaders';
 import {
   createCombatVfx,
+  createLightningBoltGroup,
   type BossRingVisual,
   type HazardZoneVisual,
 } from './vfx/combatVfx';
@@ -1432,6 +1433,13 @@ export function SceneViewport({
               1.0,
             );
           }
+        } else if (ev.type === 'armor_lightning') {
+          soundEngine.playArmorLightning();
+          if (ev.attackerId === 'player') {
+            hapticsEngine.armorLightning();
+          }
+          vfx.spawnArmorLightningCast(ev.x, ev.z, ev.angle, ev.colorHex);
+          shakeTrauma = Math.min(1, shakeTrauma + 0.22);
         } else if (ev.type === 'potion_drink') {
           soundEngine.playPotionDrink();
           vfxOriginA.x = ev.x;
@@ -2103,18 +2111,37 @@ export function SceneViewport({
             activeProjIds.add(p.id);
             let mesh = projectileMeshes.get(p.id);
             if (!mesh) {
-              mesh = createProjectileMesh(p.weaponId, p.weaponTier);
+              if (p.isArmorLightning) {
+                const bolt = createLightningBoltGroup(p.boltColorHex ?? '#ffd700');
+                bolt.group.userData.isArmorLightning = true;
+                bolt.group.userData.boltColorHex = p.boltColorHex ?? '#ffd700';
+                mesh = {
+                  group: bolt.group,
+                  weaponId: p.weaponId,
+                  tierId: p.weaponTier,
+                  spinAxis: 'none',
+                  spinSpeed: 0,
+                  dispose: bolt.dispose,
+                };
+              } else {
+                mesh = createProjectileMesh(p.weaponId, p.weaponTier);
+              }
               battleGroup.add(mesh.group);
               projectileMeshes.set(p.id, mesh);
             }
             mesh.group.position.set(p.x, p.y, p.z);
-            if (emitEmberNow && (p.weaponId === 'grenade' || p.weaponId === 'grenade_launcher')) {
+            if (
+              emitEmberNow &&
+              (p.isArmorLightning || p.weaponId === 'grenade' || p.weaponId === 'grenade_launcher')
+            ) {
               vfxOriginA.x = p.x;
               vfxOriginA.y = p.y;
               vfxOriginA.z = p.z;
               vfx.emitEmberTrail(
                 vfxOriginA,
-                hexStringToNumber(TIERS[p.weaponTier].material.emissiveHex),
+                p.isArmorLightning && p.boltColorHex
+                  ? hexStringToNumber(p.boltColorHex)
+                  : hexStringToNumber(TIERS[p.weaponTier].material.emissiveHex),
               );
             }
             if ((p.fuseTimer ?? 0) > 0) {
@@ -2147,6 +2174,13 @@ export function SceneViewport({
           }
           for (const [id, mesh] of projectileMeshes.entries()) {
             if (!activeProjIds.has(id)) {
+              if (mesh.group.userData.isArmorLightning) {
+                vfx.spawnArmorLightningImpact(
+                  mesh.group.position.x,
+                  mesh.group.position.z,
+                  (mesh.group.userData.boltColorHex as string | undefined) ?? '#ffd700',
+                );
+              }
               battleGroup.remove(mesh.group);
               mesh.dispose();
               projectileMeshes.delete(id);

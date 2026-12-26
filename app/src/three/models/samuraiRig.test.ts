@@ -24,7 +24,7 @@ import {
   GRASS_TUFT_COUNT,
   WILDFLOWER_COUNT,
 } from './grasslandsArena';
-import { createCombatVfx } from '../vfx/combatVfx';
+import { createCombatVfx, createLightningBoltGroup } from '../vfx/combatVfx';
 
 function countPointLights(obj: THREE.Object3D): number {
   let count = 0;
@@ -364,6 +364,14 @@ describe('combatVfx — Pooled 3D Combat & Special Ability VFX', () => {
     vfx.updateStormRing(true, 16.5, 1.2);
     vfx.updateStormRing(true, 14.0, 1.4);
     vfx.updateStormRing(false, 24, 1.5);
+
+    // Armor-Enabled Lightning Shooting: cast, impact & 3D jagged lightning bolt mesh
+    vfx.spawnArmorLightningCast(0, 0, Math.PI / 4, '#ffd700');
+    vfx.spawnArmorLightningImpact(3, 3, '#38bdf8');
+    const bolt = createLightningBoltGroup('#67e8f9', '#c4b5fd');
+    expect(bolt.group.children.length).toBeGreaterThanOrEqual(4);
+    expect(countPointLights(bolt.group)).toBe(0);
+    expect(() => bolt.dispose()).not.toThrow();
 
     expect(countPointLights(vfx.group)).toBe(0);
 

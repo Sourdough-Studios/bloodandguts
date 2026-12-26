@@ -55,6 +55,13 @@ export interface TierMaterialDescriptor {
   auraHex?: string;
 }
 
+export interface ArmorLightningSpec {
+  label: string;
+  boltHex: string;
+  coreHex: string;
+  piercing: boolean;
+}
+
 export interface TierSpec {
   id: TierId;
   rank: number;
@@ -65,6 +72,7 @@ export interface TierSpec {
   cooldownScale: number;
   speedBonus: number;
   material: TierMaterialDescriptor;
+  armorLightning?: ArmorLightningSpec;
 }
 
 export interface WeaponSpec {
@@ -216,6 +224,7 @@ export interface FighterState {
   attackCooldown: number;
   dashCooldown: number;
   specialCooldown: number;
+  armorLightningCooldown: number;
   hitFlashTimer: number;
   invulnTimer: number;
   guardStamina: number;
@@ -269,6 +278,8 @@ export interface ProjectileState {
   fuseTimer?: number;
   piercing?: boolean;
   isPowerShot?: boolean;
+  isArmorLightning?: boolean;
+  boltColorHex?: string;
   hitTargetIds?: string[];
 }
 
@@ -609,6 +620,15 @@ export type CombatEvent =
       type: 'bounty_complete';
       title: string;
       rewardHb: number;
+    }
+  | {
+      type: 'armor_lightning';
+      attackerId: string;
+      armorTier: TierId;
+      x: number;
+      z: number;
+      angle: number;
+      colorHex: string;
     }
   | {
       type: 'attack';
