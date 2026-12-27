@@ -124,16 +124,16 @@ describe('Blood and Guts Catalog & Rules', () => {
     expect(POTIONS.water_bottle.countersAbility).toBe('air_burn');
   });
 
-  it('enforces exact hit-based HP for all 4 Positions of Power (5 / 10 / 15 / 20)', () => {
+  it('enforces exact hit-based HP for all 4 Positions of Power (5 / 10 / 15 / 30)', () => {
     expect(POSITIONS_OF_POWER.normal.maxHits).toBe(5);
     expect(POSITIONS_OF_POWER.admin.maxHits).toBe(10);
     expect(POSITIONS_OF_POWER.god.maxHits).toBe(15);
-    expect(POSITIONS_OF_POWER.creator.maxHits).toBe(20);
+    expect(POSITIONS_OF_POWER.creator.maxHits).toBe(30);
 
     expect(getMaxHitsForPosition('normal')).toBe(5);
     expect(getMaxHitsForPosition('admin')).toBe(10);
     expect(getMaxHitsForPosition('god')).toBe(15);
-    expect(getMaxHitsForPosition('creator')).toBe(20);
+    expect(getMaxHitsForPosition('creator')).toBe(30);
   });
 
   it('configures Normal, Peter (Admin), and Acer (Creator) profiles accurately', () => {
@@ -150,7 +150,8 @@ describe('Blood and Guts Catalog & Rules', () => {
     expect(profiles.peter_admin.equippedWeaponTier).toBe('infinite');
 
     expect(profiles.acer_creator.position).toBe('creator');
-    expect(getMaxHitsForPosition(profiles.acer_creator.position)).toBe(20);
+    expect(getMaxHitsForPosition(profiles.acer_creator.position)).toBe(30);
+    expect(profiles.acer_creator.subtitle).toBe('Creator · 30 Hits · ∞ Hydrobucks');
     expect(profiles.acer_creator.equippedWeapon).toBe('shurikens');
     expect(profiles.acer_creator.equippedArmor).toBe('golden_crown');
     expect(profiles.acer_creator.equippedSpecial).toBe('gold_shot');

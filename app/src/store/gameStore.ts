@@ -249,6 +249,11 @@ export function hydrateProfile(
     }
   }
 
+  // Always keep acer_creator subtitle in sync with current Creator maxHits (30 Hits)
+  if (defaults.id === 'acer_creator') {
+    merged.subtitle = defaults.subtitle;
+  }
+
   return merged;
 }
 

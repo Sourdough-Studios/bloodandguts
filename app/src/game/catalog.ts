@@ -585,9 +585,9 @@ export const POSITIONS_OF_POWER: Record<PowerPosition, PositionSpec> = {
   creator: {
     id: 'creator',
     label: 'Creator',
-    maxHits: 20,
+    maxHits: 30,
     badgeColor: '#ffd700',
-    description: 'Acer Stanley — Creator of Blood and Guts — 20 hits to KO.',
+    description: 'Acer Stanley — Creator of Blood and Guts — 30 hits to KO.',
   },
 };
 
@@ -750,7 +750,7 @@ export function createDefaultProfiles(): Record<ProfileId, ProfileState> {
     acer_creator: {
       id: 'acer_creator',
       label: 'Acer (Creator)',
-      subtitle: 'Creator · 20 Hits · ∞ Hydrobucks',
+      subtitle: 'Creator · 30 Hits · ∞ Hydrobucks',
       position: 'creator',
       hydrobucks: 999999,
       infiniteHydrobucks: true,
