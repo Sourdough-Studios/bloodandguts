@@ -23,7 +23,7 @@ export interface BossRingVisual {
 }
 
 export type GroundDecalKind = 'scorch' | 'crack' | 'fissure';
-export type KoStormMood = 'day' | 'sunset' | 'twilight' | 'shadow_king';
+export type KoStormMood = 'day' | 'sunset' | 'twilight' | 'shadow_king' | 'dungeon';
 
 export interface CombatVfxManager {
   group: THREE.Group;
@@ -88,6 +88,8 @@ export interface CombatVfxManager {
   spawnBossJumpLaunch: (x: number, z: number) => void;
   /** Boss IV Shadow Inferno: explosive fiery crater shockwave + debris + molten fissure on jump slam */
   spawnBossJumpSlam: (x: number, z: number, radius?: number) => void;
+  /** Dungeon Crawl: Stone North Archway / Portal Gate (dim crimson when locked, emerald-gold beacon when open) */
+  updateDungeonGate: (active: boolean, open: boolean, x: number, z: number, elapsed: number) => void;
   spawnDashAfterimage: (origin: Vec3Like, yaw: number, colorHex?: number) => void;
   /** Phase 1 & Interplay VFX */
   spawnPerfectParry: (origin: Vec3Like) => void;
@@ -1757,6 +1759,151 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
 
   group.add(stormRingGroup);
 
+  // --- POOL 15: DUNGEON CRAWL NORTH ARCHWAY / PORTAL GATE (0 idle draw calls outside dungeon, 0 PointLights) ---
+  const dungeonGateGroup = new THREE.Group();
+  dungeonGateGroup.name = 'dungeon_north_portal_gate';
+  dungeonGateGroup.visible = false;
+
+  const gateStoneMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x4c525e,
+      roughness: 0.88,
+      metalness: 0.14,
+    })
+  );
+  const gateColGeo = trackGeo(new THREE.BoxGeometry(0.95, 5.4, 0.95));
+  const gateLeftCol = new THREE.Mesh(gateColGeo, gateStoneMat);
+  gateLeftCol.position.set(-2.55, 2.7, 0);
+  gateLeftCol.castShadow = true;
+  gateLeftCol.receiveShadow = true;
+  const gateRightCol = new THREE.Mesh(gateColGeo, gateStoneMat);
+  gateRightCol.position.set(2.55, 2.7, 0);
+  gateRightCol.castShadow = true;
+  gateRightCol.receiveShadow = true;
+
+  const gateLintel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(6.8, 0.85, 1.1)), gateStoneMat);
+  gateLintel.position.set(0, 5.55, 0);
+  gateLintel.castShadow = true;
+  gateLintel.receiveShadow = true;
+
+  const gateCapstone = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(7.6, 0.42, 1.35)), gateStoneMat);
+  gateCapstone.position.set(0, 6.1, 0);
+  gateCapstone.castShadow = true;
+  gateCapstone.receiveShadow = true;
+
+  const gatePortalMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: radialGlowTex,
+      color: 0xb8182e,
+      transparent: true,
+      opacity: 0.34,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  const gatePortalPlane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(4.2, 5.0)), gatePortalMat);
+  gatePortalPlane.position.set(0, 2.6, 0);
+
+  const gateBeaconRingMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xb8182e,
+      transparent: true,
+      opacity: 0.45,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  const gateBeaconRing = new THREE.Mesh(ringGeo, gateBeaconRingMat);
+  gateBeaconRing.rotation.x = -Math.PI / 2;
+  gateBeaconRing.position.set(0, 0.06, 0.65);
+
+  const gateBeamMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0x34f59a,
+      transparent: true,
+      opacity: 0.42,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  const gateBeam = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(1.3, 2.1, 8.5, 16, 1, true)),
+    gateBeamMat
+  );
+  gateBeam.position.set(0, 4.25, 0.4);
+  gateBeam.visible = false;
+
+  dungeonGateGroup.add(
+    gateLeftCol,
+    gateRightCol,
+    gateLintel,
+    gateCapstone,
+    gatePortalPlane,
+    gateBeaconRing,
+    gateBeam
+  );
+  group.add(dungeonGateGroup);
+
+  let lastGateElapsed = 0;
+
+  function updateDungeonGate(
+    active: boolean,
+    open: boolean,
+    x: number,
+    z: number,
+    elapsed: number
+  ): void {
+    dungeonGateGroup.visible = active;
+    if (!active) return;
+
+    const dtGate = Math.max(0.001, Math.min(0.05, Math.abs(elapsed - lastGateElapsed) || 0.016));
+    lastGateElapsed = elapsed;
+
+    dungeonGateGroup.position.set(x, 0, z);
+    const pulse = 0.5 + 0.5 * Math.sin(elapsed * (open ? 6.2 : 2.6));
+
+    if (open) {
+      gatePortalMat.color.setHex(pulse > 0.45 ? 0x34f59a : 0xffd700);
+      gatePortalMat.opacity = 0.7 + pulse * 0.24;
+      gateBeaconRingMat.color.setHex(pulse > 0.5 ? 0x5effb8 : 0xffe066);
+      gateBeaconRingMat.opacity = 0.72 + pulse * 0.24;
+      gateBeaconRing.scale.setScalar(2.65 + pulse * 0.42);
+      gateBeaconRing.rotation.z = elapsed * 1.4;
+      gateBeam.visible = true;
+      gateBeam.rotation.y = elapsed * 1.1;
+      gateBeamMat.opacity = 0.32 + pulse * 0.2;
+
+      // Rising emerald-gold beacon motes inviting the warrior into the next dungeon chamber
+      if (nextRand() < 20 * dtGate) {
+        const ox = (nextRand() - 0.5) * 3.8;
+        const oz = (nextRand() - 0.5) * 1.4;
+        emitAdditive(
+          x + ox,
+          0.25 + nextRand() * 1.4,
+          z + 0.4 + oz,
+          (nextRand() - 0.5) * 0.8,
+          2.6 + nextRand() * 2.8,
+          (nextRand() - 0.5) * 0.8,
+          0.58 + nextRand() * 0.32,
+          0.72 + nextRand() * 0.42,
+          -0.4,
+          0.97,
+          nextRand() < 0.6 ? 0x34f59a : 0xffd700
+        );
+      }
+    } else {
+      gatePortalMat.color.setHex(0xb8182e);
+      gatePortalMat.opacity = 0.24 + pulse * 0.14;
+      gateBeaconRingMat.color.setHex(0xb8182e);
+      gateBeaconRingMat.opacity = 0.34 + pulse * 0.16;
+      gateBeaconRing.scale.setScalar(2.2 + pulse * 0.12);
+      gateBeam.visible = false;
+    }
+  }
+
   let lastStormElapsed = 0;
 
   function updateStormRing(active: boolean, radius: number, elapsed: number): void {
@@ -2902,6 +3049,15 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
       addC0 = 0xb8e8ff;
       addC1 = 0xffffff;
       addCount = 20;
+    } else if (mood === 'dungeon') {
+      ringA = 0xff9b38;
+      ringB = 0x34f59a;
+      alphaC0 = 0x383d4a;
+      alphaC1 = 0x5c6270;
+      alphaC2 = 0x242833;
+      addC0 = 0xff9b38;
+      addC1 = 0xffe066;
+      addCount = 22;
     } else if (mood === 'shadow_king') {
       ringA = 0xff1e3c;
       ringB = 0xffc83d;
@@ -3826,6 +3982,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     for (const h of hazardPool) { h.root.visible = false; }
     for (const b of bossRingPool) { b.root.visible = false; }
     stormRingGroup.visible = false;
+    dungeonGateGroup.visible = false;
     spiritOrbGroup.visible = false;
   }
 
@@ -3868,6 +4025,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     spawnFireballCast,
     spawnBossJumpLaunch,
     spawnBossJumpSlam,
+    updateDungeonGate,
     spawnDashAfterimage,
     spawnPerfectParry,
     spawnGuardBlock,

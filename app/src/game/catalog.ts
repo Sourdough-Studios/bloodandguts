@@ -641,6 +641,13 @@ export const COMBAT_MODES: Record<CombatMode, CombatModeSpec> = {
     description: 'Boss IV — ultra-fast 30-hit Shadow Swordmaster unleashing blazing Fireballs!',
     rewardHint: '+15,000 Hydrobucks + Boss IV Spoils 🔥',
   },
+  dungeon: {
+    id: 'dungeon',
+    name: 'Dungeon Crawl',
+    shortName: 'Dungeon',
+    description: 'Move forward room-by-room fighting tougher AI — heal between chambers to survive!',
+    rewardHint: '+60 HB/Floor · Heal Each Room',
+  },
 };
 
 export const COMBAT_MODE_LIST: readonly CombatModeSpec[] = [
@@ -651,6 +658,7 @@ export const COMBAT_MODE_LIST: readonly CombatModeSpec[] = [
   COMBAT_MODES.shadow_warlord,
   COMBAT_MODES.shadow_storm,
   COMBAT_MODES.shadow_inferno,
+  COMBAT_MODES.dungeon,
 ];
 
 export function createDefaultProfiles(): Record<ProfileId, ProfileState> {
@@ -684,6 +692,7 @@ export function createDefaultProfiles(): Record<ProfileId, ProfileState> {
       tournamentWins: 0,
       winStreak: 0,
       bestWinStreak: 0,
+      bestDungeonFloor: 0,
     },
     peter_admin: {
       id: 'peter_admin',
@@ -736,6 +745,7 @@ export function createDefaultProfiles(): Record<ProfileId, ProfileState> {
       tournamentWins: 0,
       winStreak: 0,
       bestWinStreak: 0,
+      bestDungeonFloor: 0,
     },
     acer_creator: {
       id: 'acer_creator',
@@ -766,6 +776,7 @@ export function createDefaultProfiles(): Record<ProfileId, ProfileState> {
       tournamentWins: 0,
       winStreak: 0,
       bestWinStreak: 0,
+      bestDungeonFloor: 0,
     },
   };
 }

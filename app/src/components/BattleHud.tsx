@@ -189,13 +189,15 @@ const EnemyCard: React.FC<{
           <span className="font-woodblock truncate uppercase leading-tight">
             {isBoss
               ? `${
-                  enemy.id === 'boss_shadow_inferno'
-                    ? 'SHADOW INFERNO'
-                    : enemy.id === 'boss_shadow_storm'
-                      ? 'SHADOW STORM'
-                      : enemy.id === 'boss_shadow_warlord'
-                        ? 'SHADOW WARLORD'
-                        : 'SHADOW KING'
+                  enemy.id.includes('dungeon')
+                    ? 'DUNGEON OVERLORD'
+                    : enemy.id === 'boss_shadow_inferno'
+                      ? 'SHADOW INFERNO'
+                      : enemy.id === 'boss_shadow_storm'
+                        ? 'SHADOW STORM'
+                        : enemy.id === 'boss_shadow_warlord'
+                          ? 'SHADOW WARLORD'
+                          : 'SHADOW KING'
                 } (${enemy.displayName})`
               : enemy.displayName}
           </span>
@@ -597,19 +599,33 @@ export const BattleHud: React.FC<BattleHudProps> = ({
             >
               <span
                 className={`font-woodblock font-extrabold uppercase tracking-wider ${
-                  matchHud.practiceMode ? 'text-[#7be2fa]' : 'text-[#e8be5a]'
+                  matchHud.practiceMode
+                    ? 'text-[#7be2fa]'
+                    : matchHud.mode === 'dungeon'
+                      ? 'text-[#6ee7b7]'
+                      : 'text-[#e8be5a]'
                 }`}
               >
                 {matchHud.practiceMode
                   ? 'Sparring Dojo'
-                  : matchHud.mode === 'tournament' && tournament
-                    ? `${tournament.roundName} · R${tournament.round}/3`
-                    : modeSpec.shortName}
+                  : matchHud.mode === 'dungeon'
+                    ? `Dungeon · Floor ${matchHud.dungeonFloor ?? 1}`
+                    : matchHud.mode === 'tournament' && tournament
+                      ? `${tournament.roundName} · R${tournament.round}/3`
+                      : modeSpec.shortName}
               </span>
               <span className="h-3 w-px bg-[#d9a438]/30" />
               {matchHud.practiceMode ? (
                 <span className="font-stat font-extrabold uppercase tracking-wider text-[#a8e2f7]">
                   Practice · ∞ Potions
+                </span>
+              ) : matchHud.mode === 'dungeon' && matchHud.dungeonGateOpen ? (
+                <span
+                  className={`${
+                    reducedMotion ? '' : 'animate-pulse '
+                  }font-stat inline-flex items-center gap-1 whitespace-nowrap border border-[#34d399] bg-[#0b2e22] px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#a7f3d0]`}
+                >
+                  GATE OPEN ▲
                 </span>
               ) : lastHitTension ? (
                 <span
@@ -742,6 +758,18 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                   showLastHit={aliveEnemiesCount === 1}
                 />
               ))}
+            </div>
+          )}
+
+          {/* Dungeon Gate Open Forward-Advance Prompt */}
+          {matchHud.mode === 'dungeon' && matchHud.dungeonGateOpen && matchHud.phase === 'fighting' && (
+            <div
+              role="status"
+              className={`${
+                reducedMotion ? '' : 'animate-pulse '
+              }woodblock-panel font-stat mx-auto flex max-w-[92vw] items-center justify-center gap-1.5 border-[#34d399] bg-[#0a261d]/95 px-3 py-1 text-center text-[10px] font-black uppercase tracking-wider text-[#a7f3d0] sm:text-xs`}
+            >
+              <span>GATE OPEN — MOVE NORTH ▲ (+2 HP HEAL)</span>
             </div>
           )}
 

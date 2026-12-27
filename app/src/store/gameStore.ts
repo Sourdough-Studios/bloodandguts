@@ -148,6 +148,11 @@ export interface MatchHudSnapshot {
   wonWithAcer: boolean;
   combatStats: MatchCombatStats;
   tournamentRound?: 1 | 2 | 3;
+  dungeonFloor?: number;
+  dungeonGateOpen?: boolean;
+  dungeonGateX?: number;
+  dungeonGateZ?: number;
+  dungeonClearedFloors?: number;
 }
 
 interface PersistedSave {
@@ -205,6 +210,10 @@ export function hydrateProfile(
         : typeof saved?.shadowKingDefeats === 'number' && Number.isFinite(saved.shadowKingDefeats)
           ? Math.max(0, Math.floor(saved.shadowKingDefeats))
           : 0,
+    bestDungeonFloor:
+      typeof saved?.bestDungeonFloor === 'number' && Number.isFinite(saved.bestDungeonFloor)
+        ? Math.max(0, Math.floor(saved.bestDungeonFloor))
+        : 0,
   };
   merged.shadowKingDefeats = Math.max(merged.shadowKingDefeats ?? 0, merged.shadowKingWins);
 
@@ -377,6 +386,11 @@ export function buildMatchHudSnapshot(match: MatchState): MatchHudSnapshot {
     wonWithAcer: match.wonWithAcer,
     combatStats: { ...match.combatStats },
     tournamentRound: match.tournamentRound,
+    dungeonFloor: match.dungeonFloor,
+    dungeonGateOpen: match.dungeonGateOpen,
+    dungeonGateX: match.dungeonGateX,
+    dungeonGateZ: match.dungeonGateZ,
+    dungeonClearedFloors: match.dungeonClearedFloors,
   };
 }
 
@@ -1177,6 +1191,36 @@ export const useGameStore = create<GameState>((set, get) => ({
           accentHex: '#dc2626',
           expiresAt: now + 2200,
         });
+      } else if (ev.type === 'dungeon_gate_open') {
+        newBanners.push({
+          id: ++bannerSeq,
+          kind: 'info',
+          text: 'NORTH GATE OPEN!',
+          subtext: `Floor ${ev.floor} cleared — march North to advance!`,
+          accentHex: '#10b981',
+          expiresAt: now + 2400,
+        });
+      } else if (ev.type === 'dungeon_advance') {
+        const healText = ev.healAmount > 0 ? `+${ev.healAmount} HP Healed` : 'Full HP';
+        newBanners.push({
+          id: ++bannerSeq,
+          kind: 'start',
+          text: `DUNGEON FLOOR ${ev.floor}`,
+          subtext: `${healText} · +1 Potion · +${ev.bonusHb} HB banked`,
+          accentHex: '#f59e0b',
+          expiresAt: now + 2200,
+        });
+        const playerFighter = match.fighters.find((f) => f.isPlayer);
+        const nextBestFloor = Math.max(profile.bestDungeonFloor ?? 0, ev.floor);
+        profile = {
+          ...profile,
+          bestDungeonFloor: nextBestFloor,
+          potions:
+            playerFighter && !profile.infinitePotions
+              ? { ...playerFighter.potions }
+              : profile.potions,
+        };
+        profileChanged = true;
       } else if (ev.type === 'ko') {
         newBanners.push({
           id: ++bannerSeq,
@@ -1302,7 +1346,35 @@ export const useGameStore = create<GameState>((set, get) => ({
             tournament = advanceTournamentBracket(tournament, true);
           }
         } else {
-          if ((profile.winStreak ?? 0) !== 0) {
+          if (match.mode === 'dungeon') {
+            const clearedFloors = match.dungeonClearedFloors ?? 0;
+            const reachedFloor = match.dungeonFloor ?? 1;
+            const dungeonHb = profile.infiniteHydrobucks ? 0 : 60 * clearedFloors;
+            const nextBestFloor = Math.max(profile.bestDungeonFloor ?? 0, reachedFloor);
+            if (clearedFloors > 0) {
+              const dungeonPrize: PrizeDrop = {
+                hydrobucks: dungeonHb,
+                unlockedArmors: [],
+                unlockedWeapons: [],
+                unlockedWeaponTiers: [],
+                potions: {},
+                headline: `Dungeon Floor ${reachedFloor} Reached (${clearedFloors} Cleared)!`,
+                isCreatorProfile: profile.infiniteHydrobucks,
+                highlights: { ...match.combatStats },
+              };
+              match.prize = dungeonPrize;
+              lastPrize = dungeonPrize;
+            }
+            profile = {
+              ...profile,
+              winStreak: 0,
+              hydrobucks: profile.infiniteHydrobucks
+                ? profile.hydrobucks
+                : profile.hydrobucks + dungeonHb,
+              bestDungeonFloor: nextBestFloor,
+            };
+            profileChanged = true;
+          } else if ((profile.winStreak ?? 0) !== 0) {
             profile = { ...profile, winStreak: 0 };
             profileChanged = true;
           }

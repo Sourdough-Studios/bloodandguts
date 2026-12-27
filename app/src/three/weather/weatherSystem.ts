@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { ArenaAtmosphere } from '../models/grasslandsArena';
 
-export type WeatherMood = ArenaAtmosphere;
+export type WeatherMood = ArenaAtmosphere | 'dungeon';
 
 export interface LightingPreset {
   skyHex: number;
@@ -99,6 +99,24 @@ export const LIGHTING_PRESETS: Record<WeatherMood, LightingPreset> = {
     toneMappingExposure: 1.1,
     shadowBias: -0.0005,
     lightningColorHex: 0xff2a1f,
+  },
+  dungeon: {
+    skyHex: 0x10131c,
+    fogHex: 0x181c28,
+    fogDensity: 0.0135,
+    sunHex: 0xffb86b,
+    sunIntensity: 2.65,
+    sunPos: [14, 24, 18],
+    hemiSkyHex: 0x4b5a78,
+    hemiGroundHex: 0x16141a,
+    hemiIntensity: 0.88,
+    rimHex: 0x6ba8d4,
+    rimIntensity: 1.55,
+    rimPos: [-18, 14, -26],
+    environmentIntensity: 0.54,
+    toneMappingExposure: 1.08,
+    shadowBias: -0.00048,
+    lightningColorHex: 0x5eead4,
   },
 };
 
@@ -701,6 +719,7 @@ export function createWeatherSystem(scene: THREE.Scene): WeatherSystem {
   const SAKURA_PALETTE = [0xffb7c5, 0xffd6e0, 0xfff0f5, 0xf29cb0] as const;
   const MAPLE_PALETTE = [0xd9341a, 0xff6b26, 0xf2a93b, 0xb81d18] as const;
   const ASH_PALETTE = [0x1c1418, 0x302226, 0x45282a, 0x120c0e] as const;
+  const DUNGEON_DUST_PALETTE = [0x4b5563, 0x64748b, 0x334155, 0x78716c] as const;
 
   const DAY_RAY_PALETTE = [0xffe8b0, 0xfff3cc, 0xf5d68e] as const;
   const SUNSET_RAY_PALETTE = [0xff9640, 0xff6229, 0xffc266] as const;
@@ -708,6 +727,23 @@ export function createWeatherSystem(scene: THREE.Scene): WeatherSystem {
   const SUNSET_MIST_PALETTE = [0xe89a64, 0xd4764c, 0xf0b57d] as const;
   const TWILIGHT_MIST_PALETTE = [0x7c97c9, 0x5c76ad, 0x9ab4de] as const;
   const SHADOW_MIST_PALETTE = [0x591b24, 0x3b1218, 0x732028] as const;
+  const DUNGEON_MIST_PALETTE = [0x3a455c, 0x2a3142, 0x4a556e] as const;
+
+  const ECLIPSE_EMBER_PALETTE = [0xff2e1a, 0xff6b1a, 0xffb833, 0xff4526] as const;
+  const TORCH_EMBER_PALETTE = [0xff9e2c, 0xffc857, 0xff6b2b, 0xf59e0b] as const;
+
+  function applyEmberPalette(palette: readonly number[]): void {
+    for (let i = 0; i < EMBER_COUNT; i++) {
+      scratchColor.setHex(palette[i % palette.length]);
+      embBaseR[i] = scratchColor.r;
+      embBaseG[i] = scratchColor.g;
+      embBaseB[i] = scratchColor.b;
+      embersMesh.setColorAt(i, scratchColor);
+    }
+    if (embersMesh.instanceColor) {
+      embersMesh.instanceColor.needsUpdate = true;
+    }
+  }
 
   function setMood(mood: WeatherMood): void {
     currentMood = mood;
@@ -743,6 +779,17 @@ export function createWeatherSystem(scene: THREE.Scene): WeatherSystem {
       embersMesh.visible = false;
       applyMistPalette(TWILIGHT_MIST_PALETTE, 0.32);
       lightningTimer = 6.0 + rand() * 4.5;
+    } else if (mood === 'dungeon') {
+      godRaysMesh.visible = false;
+      mistRibbonsMesh.visible = true;
+      rainStreaksMesh.visible = false;
+      splashRipplesMesh.visible = false;
+      windParticlesMesh.visible = true;
+      embersMesh.visible = true;
+      leafMat.opacity = 0.58;
+      applyMistPalette(DUNGEON_MIST_PALETTE, 0.38);
+      applyWindParticlePalette(DUNGEON_DUST_PALETTE);
+      applyEmberPalette(TORCH_EMBER_PALETTE);
     } else {
       // shadow_king
       godRaysMesh.visible = false;
@@ -754,6 +801,7 @@ export function createWeatherSystem(scene: THREE.Scene): WeatherSystem {
       leafMat.opacity = 0.84;
       applyMistPalette(SHADOW_MIST_PALETTE, 0.36);
       applyWindParticlePalette(ASH_PALETTE);
+      applyEmberPalette(ECLIPSE_EMBER_PALETTE);
       lightningTimer = 7.5 + rand() * 5.0;
     }
   }
@@ -947,17 +995,19 @@ export function createWeatherSystem(scene: THREE.Scene): WeatherSystem {
       splashRipplesMesh.instanceColor!.needsUpdate = true;
     }
 
-    // ── 5. Sweeping Wind-Gust Sakura Petals / Autumn Maple Leaves / Volcanic Ash ──
+    // ── 5. Sweeping Wind-Gust Sakura Petals / Autumn Maple Leaves / Volcanic Ash / Dungeon Dust ──
     if (windParticlesMesh.visible) {
       const isAsh = currentMood === 'shadow_king';
+      const isDungeon = currentMood === 'dungeon';
       // Periodic wind-gust swell so petals & leaves surge organically across the arena
-      const gust =
-        0.7 +
-        0.48 * Math.sin(elapsed * 0.52) +
-        0.32 * Math.sin(elapsed * 1.28 + 0.7);
-      const driftDirX = isAsh ? -1.4 : 2.35;
-      const driftDirZ = isAsh ? 0.95 : 1.1;
-      const fallRate = isAsh ? 0.65 : 0.92;
+      const gust = isDungeon
+        ? 0.32 + 0.16 * Math.sin(elapsed * 0.45)
+        : 0.7 +
+          0.48 * Math.sin(elapsed * 0.52) +
+          0.32 * Math.sin(elapsed * 1.28 + 0.7);
+      const driftDirX = isDungeon ? 0.45 : isAsh ? -1.4 : 2.35;
+      const driftDirZ = isDungeon ? -0.55 : isAsh ? 0.95 : 1.1;
+      const fallRate = isDungeon ? 0.35 : isAsh ? 0.65 : 0.92;
 
       for (let i = 0; i < WIND_PARTICLE_COUNT; i++) {
         const sp = wpSpeed[i];

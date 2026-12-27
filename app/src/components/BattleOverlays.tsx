@@ -108,7 +108,9 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
       upper.includes('RIPOSTE') ||
       upper.includes('SURGE') ||
       upper.includes('ZEN OVERDRIVE') ||
-      upper.includes('BOUNTY')
+      upper.includes('BOUNTY') ||
+      upper.includes('GATE OPEN') ||
+      upper.includes('FLOOR')
     ) {
       tone = 'gold';
     } else if (
@@ -217,6 +219,9 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
     }
     if (matchHud.mode === 'shadow_inferno') {
       return `${pLabel}  VS  SHADOW INFERNO`;
+    }
+    if (matchHud.mode === 'dungeon') {
+      return `DUNGEON FLOOR ${matchHud.dungeonFloor ?? 1} · ADVANCE NORTH ▲`;
     }
     const foe = matchHud.enemies[0];
     if (!foe) return null;
@@ -512,8 +517,22 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                           ? 'Shadow King Vanquished!'
                           : isVictory
                             ? 'Victory!'
-                            : 'Defeat'}
+                            : matchHud.mode === 'dungeon'
+                              ? `Dungeon Run: Floor ${matchHud.dungeonFloor ?? 1}`
+                              : 'Defeat'}
               </h2>
+
+              {matchHud.mode === 'dungeon' && (
+                <div className="font-stat mt-2 flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-extrabold uppercase">
+                  <span className="border border-[#34d399]/60 bg-[#0d2b22] px-2.5 py-0.5 text-[#a7f3d0]">
+                    Floor {matchHud.dungeonFloor ?? 1} Reached
+                  </span>
+                  <span className="border border-[#d9a438]/50 bg-[#241a11] px-2.5 py-0.5 text-[#e8be5a]">
+                    Cleared: {matchHud.dungeonClearedFloors ?? 0} · Best: F
+                    {profile.bestDungeonFloor ?? matchHud.dungeonFloor ?? 1}
+                  </span>
+                </div>
+              )}
 
               {matchHud.wonWithAcer && (
                 <div className="font-stat mt-1.5 inline-flex items-center gap-1.5 border border-[#e8be5a]/55 bg-[#291f10] px-3 py-0.5 text-xs font-extrabold text-[#f7de9c]">
@@ -547,8 +566,8 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
               )}
             </div>
 
-            {/* Prize Drops */}
-            {isVictory && lastPrize && (
+            {/* Prize Drops (also shown on Dungeon Run End when floors were cleared) */}
+            {(isVictory || matchHud.mode === 'dungeon') && lastPrize && (
               <div className="mt-4 border border-[#d9a438]/35 bg-[#1b1510] p-3.5">
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <span className="font-woodblock flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#e8be5a]">

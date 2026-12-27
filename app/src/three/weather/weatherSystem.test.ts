@@ -6,7 +6,7 @@ import {
   type WeatherMood,
 } from './weatherSystem';
 
-const ALL_MOODS: WeatherMood[] = ['day', 'sunset', 'twilight', 'shadow_king'];
+const ALL_MOODS: WeatherMood[] = ['day', 'sunset', 'twilight', 'shadow_king', 'dungeon'];
 
 describe('Procedural Dynamic Weather & Lighting System', () => {
   it('exports complete curated AAA LIGHTING_PRESETS for all 4 moods', () => {
@@ -75,6 +75,12 @@ describe('Procedural Dynamic Weather & Lighting System', () => {
         expect(findLayer('weather_rain_streaks')?.visible).toBe(true);
         expect(findLayer('weather_splash_ripples')?.visible).toBe(true);
         expect(findLayer('weather_eclipse_embers')?.visible).toBe(false);
+      } else if (mood === 'dungeon') {
+        expect(findLayer('weather_god_rays')?.visible).toBe(false);
+        expect(findLayer('weather_mist_ribbons')?.visible).toBe(true);
+        expect(findLayer('weather_wind_particles')?.visible).toBe(true);
+        expect(findLayer('weather_eclipse_embers')?.visible).toBe(true);
+        expect(findLayer('weather_rain_streaks')?.visible).toBe(false);
       } else {
         expect(findLayer('weather_god_rays')?.visible).toBe(false);
         expect(findLayer('weather_mist_ribbons')?.visible).toBe(true);

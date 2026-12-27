@@ -2196,4 +2196,106 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     expect(phase2Slammed).toBe(true);
     expect(match.projectiles.filter((p) => p.isFireball)).toHaveLength(4);
   });
+
+  it('runs Dungeon Crawl with 4 corridor pillars, Floor 1->2 North Gate progression (+2 HP heal + potion), Floor 5 Overlord, and Spirit Orb +1 HP heal', () => {
+    const profile = createDefaultProfiles().normal;
+    const match = createMatch({
+      mode: 'dungeon',
+      profile,
+      allyAcer: false,
+      rng: makeSeededRng(777),
+    });
+
+    // 1. Floor 1 spawns 1 welcoming Emerald rival (5 HP) and 4 corridor pillars leading to (0, -19.5)
+    expect(match.dungeonFloor).toBe(1);
+    expect(match.dungeonGateOpen).toBe(false);
+    expect(match.dungeonGateX).toBe(0);
+    expect(match.dungeonGateZ).toBe(-19.5);
+    expect(match.pillars).toHaveLength(4);
+    const f1Enemies = match.fighters.filter((f) => !f.isPlayer);
+    expect(f1Enemies).toHaveLength(1);
+    expect(f1Enemies[0].armorTier).toBe('emerald');
+    expect(f1Enemies[0].maxHits).toBe(5);
+
+    const player = match.fighters.find((f) => f.isPlayer)!;
+    expect(player.z).toBe(11.5);
+    expect(player.facingAngle).toBeCloseTo(Math.PI, 4);
+
+    // Advance out of intro
+    match.phase = 'fighting';
+    match.introTimer = 0;
+
+    // 2. Spirit Orb pickup in Dungeon Crawl heals +1 Hit (clamped to maxHits)
+    player.hitsRemaining = 2;
+    player.x = 0;
+    player.z = 0;
+    match.spiritOrb = { active: true, x: 0, z: 0, spawnTimer: 0 };
+    const orbEvs = stepMatch(match, IDLE_INPUT, 0.02, makeSeededRng(777));
+    expect(orbEvs.some((e) => e.type === 'spirit_orb_pickup' && e.fighterId === player.id)).toBe(true);
+    expect(player.hitsRemaining).toBe(3);
+
+    // 3. Clearing all Floor 1 enemies opens the North Gate instead of ending the match
+    f1Enemies[0].alive = false;
+    f1Enemies[0].hitsRemaining = 0;
+    const gateEvs = stepMatch(match, IDLE_INPUT, 0.02, makeSeededRng(777));
+    expect(match.phase).toBe('fighting');
+    expect(match.dungeonGateOpen).toBe(true);
+    expect(gateEvs.some((e) => e.type === 'dungeon_gate_open' && e.floor === 1 && e.z === -19.5)).toBe(true);
+
+    // 4. Walking into the open North Gate (0, -19.5) advances to Floor 2, heals +2 HP (3->5), refills stamina & grants +1 potion
+    player.x = 0;
+    player.z = -18.0; // within 3.2u of (0, -19.5)
+    player.guardStamina = 0;
+    player.specialCooldown = 5;
+    const totalPotionsBefore =
+      player.potions.flame_resistance_potion +
+      player.potions.water_bottle +
+      player.potions.gold_resistance_potion;
+
+    const advEvs = stepMatch(match, IDLE_INPUT, 0.02, makeSeededRng(777));
+    const advEv = advEvs.find((e) => e.type === 'dungeon_advance');
+    expect(advEv).toBeDefined();
+    if (advEv && advEv.type === 'dungeon_advance') {
+      expect(advEv.floor).toBe(2);
+      expect(advEv.healAmount).toBe(2);
+      expect(advEv.bonusHb).toBe(60);
+    }
+    expect(match.dungeonFloor).toBe(2);
+    expect(match.dungeonClearedFloors).toBe(1);
+    expect(match.dungeonGateOpen).toBe(false);
+    expect(player.z).toBe(11.5);
+    expect(player.hitsRemaining).toBe(5); // 3 + 2 healed!
+    expect(player.guardStamina).toBe(player.maxGuardStamina);
+    expect(player.specialCooldown).toBe(0);
+    const totalPotionsAfter =
+      player.potions.flame_resistance_potion +
+      player.potions.water_bottle +
+      player.potions.gold_resistance_potion;
+    expect(totalPotionsAfter).toBe(totalPotionsBefore + 1);
+
+    // Floor 2 spawns 2 Gold/Flame rivals (5 HP each)
+    const f2Enemies = match.fighters.filter((f) => !f.isPlayer && f.alive);
+    expect(f2Enemies).toHaveLength(2);
+    expect(f2Enemies.map((e) => e.armorTier)).toEqual(['gold', 'flame']);
+
+    // 5. Fast-forward to Floor 5: verifies Dungeon Overlord Boss (Shadow King armor, 10 HP) + 1 Gold Vanguard
+    match.dungeonFloor = 4;
+    match.dungeonGateOpen = true;
+    for (const e of match.fighters) {
+      if (!e.isPlayer) {
+        e.alive = false;
+        e.hitsRemaining = 0;
+      }
+    }
+    player.x = 0;
+    player.z = -19.0;
+    stepMatch(match, IDLE_INPUT, 0.02, makeSeededRng(777));
+    expect(match.dungeonFloor).toBe(5);
+    const f5Enemies = match.fighters.filter((f) => !f.isPlayer && f.alive);
+    expect(f5Enemies).toHaveLength(2);
+    const overlord = f5Enemies.find((e) => e.isBoss);
+    expect(overlord).toBeDefined();
+    expect(overlord?.armorTier).toBe('shadow_king');
+    expect(overlord?.maxHits).toBe(10);
+  });
 });

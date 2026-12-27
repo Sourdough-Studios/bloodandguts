@@ -282,14 +282,15 @@ describe('grasslandsArena — Sunlit Flat Grasslands Battlefield', () => {
     expect(arena.wildflowers).toBeInstanceOf(THREE.InstancedMesh);
     expect(arena.wildflowers.count).toBe(WILDFLOWER_COUNT);
     expect(countPointLights(arena.group)).toBe(0);
-    // Static arena batching (including 2 mid-arena shrine cover pillars) keeps meshes ultra-lean (<= 32 meshes!)
-    expect(countMeshes(arena.group)).toBeLessThanOrEqual(32);
+    // Static arena batching (including 4 dynamic corridor/shrine cover pillars) keeps meshes ultra-lean (<= 34 meshes!)
+    expect(countMeshes(arena.group)).toBeLessThanOrEqual(34);
 
-    // All 4 dynamic mode atmospheres + mode-distinct shrine cover pillar layouts (stone 2 / FFA 3 / obsidian 2)
+    // All 5 dynamic mode atmospheres + mode-distinct shrine/corridor cover pillar layouts (2 / 3 / 4 pillars)
     expect(() => arena.setAtmosphere('day')).not.toThrow();
     expect(() => arena.setAtmosphere('sunset')).not.toThrow();
     expect(() => arena.setAtmosphere('twilight')).not.toThrow();
     expect(() => arena.setAtmosphere('shadow_king')).not.toThrow();
+    expect(() => arena.setAtmosphere('dungeon')).not.toThrow();
     expect(() =>
       arena.setPillarLayout(
         [
@@ -415,6 +416,11 @@ describe('combatVfx — Pooled 3D Combat & Special Ability VFX', () => {
     // Boss IV Shadow Inferno: Parabolic Jump Launch & Slam VFX
     vfx.spawnBossJumpLaunch(0, 0);
     vfx.spawnBossJumpSlam(4, -2, 3.8);
+
+    // Dungeon Crawl: North Archway / Portal Gate (locked crimson -> open emerald-gold beacon)
+    vfx.updateDungeonGate(true, false, 0, -19.5, 1.0);
+    vfx.updateDungeonGate(true, true, 0, -19.5, 1.2);
+    vfx.updateDungeonGate(false, false, 0, -19.5, 1.3);
 
     expect(countPointLights(vfx.group)).toBe(0);
 

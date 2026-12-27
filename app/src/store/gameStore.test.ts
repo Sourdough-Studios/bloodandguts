@@ -99,4 +99,36 @@ describe('Creator Access Code Gate', () => {
     expect(migrated.hydrobucks).toBe(5000);
     expect(migrated.potions.flame_resistance_potion).toBe(10);
   });
+
+  it('awards 60 HB per cleared Dungeon Crawl floor and updates bestDungeonFloor on defeat', () => {
+    const store = useGameStore.getState();
+    store.resetProfiles();
+    store.switchProfile('normal');
+    store.startBattle('dungeon');
+
+    const startHb = useGameStore.getState().profiles.normal.hydrobucks;
+    const match = useGameStore.getState().activeMatch!;
+    expect(match.mode).toBe('dungeon');
+    expect(useGameStore.getState().matchHud?.dungeonFloor).toBe(1);
+
+    // Simulate clearing 3 floors (reaching Floor 4) and then losing on Floor 4
+    match.dungeonClearedFloors = 3;
+    match.dungeonFloor = 4;
+    useGameStore.getState().handleCombatEvents(
+      [
+        {
+          type: 'match_end',
+          outcome: 'defeat',
+          winnerNames: ['Sword'],
+          withAcer: false,
+        },
+      ],
+      match,
+    );
+
+    const updated = useGameStore.getState().profiles.normal;
+    expect(updated.hydrobucks).toBe(startHb + 180); // 60 * 3 cleared floors
+    expect(updated.bestDungeonFloor).toBe(4);
+    expect(useGameStore.getState().lastPrize?.hydrobucks).toBe(180);
+  });
 });

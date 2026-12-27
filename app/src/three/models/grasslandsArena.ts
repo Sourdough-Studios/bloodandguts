@@ -8,7 +8,7 @@ export const GRASS_TUFT_COUNT = 820;
 export const WILDFLOWER_COUNT = 160;
 export const MOTE_COUNT = 120;
 
-export type ArenaAtmosphere = 'day' | 'sunset' | 'twilight' | 'shadow_king';
+export type ArenaAtmosphere = 'day' | 'sunset' | 'twilight' | 'shadow_king' | 'dungeon';
 
 export interface ArenaPillarSlot {
   x: number;
@@ -228,7 +228,15 @@ function createSkyDomeTexture(
   if (!ctx) return null;
 
   const grad = ctx.createLinearGradient(0, 0, 0, height);
-  if (mode === 'shadow_king') {
+  if (mode === 'dungeon') {
+    // Moody vaulted subterranean samurai dungeon shadow dome with warm amber torchlight horizon
+    grad.addColorStop(0.0, '#07080d');
+    grad.addColorStop(0.3, '#12151f');
+    grad.addColorStop(0.5, '#22242e');
+    grad.addColorStop(0.6, '#36271e');
+    grad.addColorStop(0.76, '#1a1921');
+    grad.addColorStop(1.0, '#0b0c12');
+  } else if (mode === 'shadow_king') {
     // Kurosawa Ink & Blood Eclipse sky
     grad.addColorStop(0.0, '#0d0910');
     grad.addColorStop(0.28, '#260d18');
@@ -1290,7 +1298,7 @@ export function createGrasslandsArena(): GrasslandsArena {
   const staticPropsRoot = new THREE.Group();
   const tempPropGeos: THREE.BufferGeometry[] = [];
 
-  // 3 Pre-Allocated Dynamic Mode-Distinct Shrine Cover Pillars (1 merged mesh each, 0 PointLights, 0 black hulls!)
+  // 4 Pre-Allocated Dynamic Mode-Distinct Shrine/Corridor Cover Pillars (1 merged mesh each, 0 PointLights, 0 black hulls!)
   const dynamicPillarGeo = trackGeo(createShrineCoverPillarGeometry());
   const dynamicPillarMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -1306,7 +1314,7 @@ export function createGrasslandsArena(): GrasslandsArena {
     })
   );
   const dynamicPillars: THREE.Mesh[] = [];
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 4; i++) {
     const pMesh = new THREE.Mesh(dynamicPillarGeo, dynamicPillarMat);
     pMesh.name = `dynamic_shrine_pillar_${i}`;
     pMesh.castShadow = true;
@@ -1483,6 +1491,8 @@ export function createGrasslandsArena(): GrasslandsArena {
   if (twilightSkyTex) textures.push(twilightSkyTex);
   const duskSkyTex = createSkyDomeTexture('shadow_king');
   if (duskSkyTex) textures.push(duskSkyTex);
+  const dungeonSkyTex = createSkyDomeTexture('dungeon');
+  if (dungeonSkyTex) textures.push(dungeonSkyTex);
 
   const skyMat = trackMat(
     new THREE.MeshBasicMaterial({
@@ -1611,7 +1621,7 @@ export function createGrasslandsArena(): GrasslandsArena {
     // Ghost of Tsushima / BotW GPU rolling wind waves + GPU radial blast deflection (0 CPU matrix uploads!)
     updateTsushimaGrassUniforms(tuftMat, {
       time: elapsedSeconds,
-      mood: currentMood,
+      mood: currentMood === 'dungeon' ? 'twilight' : currentMood,
       blasts: gpuBlasts,
     });
 
@@ -1695,13 +1705,33 @@ export function createGrasslandsArena(): GrasslandsArena {
     currentMood = mode;
     updateTsushimaGrassUniforms(tuftMat, {
       time: lastElapsed,
-      mood: currentMood,
+      mood: currentMood === 'dungeon' ? 'twilight' : currentMood,
       blasts: gpuBlasts,
     });
-    if (mode === 'shadow_king') {
+    if (mode === 'dungeon') {
+      skyMat.map = dungeonSkyTex;
+      skyMat.color.setHex(dungeonSkyTex ? 0xffffff : 0x181b24);
+      skyMat.needsUpdate = true;
+      sunDisc.visible = false;
+      groundMat.color.setHex(0x6d7380);
+      moteMat.color.setHex(0xff9b38);
+      cloudShadowMat.color.setHex(0x0c0e16);
+      cloudShadowMat.opacity = 0.28;
+      lanternBaseIntensity = 3.2;
+      setPillarLayout(
+        [
+          { x: -9.5, z: -6.5, radius: 1.15 },
+          { x: 9.5, z: -6.5, radius: 1.15 },
+          { x: -9.5, z: 6.5, radius: 1.15 },
+          { x: 9.5, z: 6.5, radius: 1.15 },
+        ],
+        'obsidian'
+      );
+    } else if (mode === 'shadow_king') {
       skyMat.map = duskSkyTex;
       skyMat.color.setHex(duskSkyTex ? 0xffffff : 0x5c1828);
       skyMat.needsUpdate = true;
+      sunDisc.visible = true;
       sunMat.map = woodblockEclipseTex;
       sunMat.color.setHex(0xffffff);
       sunMat.needsUpdate = true;
@@ -1723,6 +1753,7 @@ export function createGrasslandsArena(): GrasslandsArena {
       skyMat.map = sunsetSkyTex;
       skyMat.color.setHex(sunsetSkyTex ? 0xffffff : 0xd9582e);
       skyMat.needsUpdate = true;
+      sunDisc.visible = true;
       sunMat.map = woodblockSunTex;
       sunMat.color.setHex(0xffd0a0);
       sunMat.needsUpdate = true;
@@ -1745,6 +1776,7 @@ export function createGrasslandsArena(): GrasslandsArena {
       skyMat.map = twilightSkyTex;
       skyMat.color.setHex(twilightSkyTex ? 0xffffff : 0x263268);
       skyMat.needsUpdate = true;
+      sunDisc.visible = true;
       sunMat.map = woodblockMoonTex;
       sunMat.color.setHex(0xffffff);
       sunMat.needsUpdate = true;
@@ -1766,6 +1798,7 @@ export function createGrasslandsArena(): GrasslandsArena {
       skyMat.map = daySkyTex;
       skyMat.color.setHex(daySkyTex ? 0xffffff : 0x5a8ba3);
       skyMat.needsUpdate = true;
+      sunDisc.visible = true;
       sunMat.map = woodblockSunTex;
       sunMat.color.setHex(0xffffff);
       sunMat.needsUpdate = true;

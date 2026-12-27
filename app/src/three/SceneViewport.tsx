@@ -117,6 +117,7 @@ const WARM_TINT_PALETTES: Record<ArenaAtmosphere, THREE.Color> = {
   sunset: new THREE.Color(0xffd2a6),
   twilight: new THREE.Color(0xc8d8ff),
   shadow_king: new THREE.Color(0xffb0a8),
+  dungeon: new THREE.Color(0xd8e4f5),
 };
 
 const BLOOM_BY_MOOD: Record<ArenaAtmosphere, number> = {
@@ -124,6 +125,7 @@ const BLOOM_BY_MOOD: Record<ArenaAtmosphere, number> = {
   sunset: 0.28,
   twilight: 0.26,
   shadow_king: 0.32,
+  dungeon: 0.28,
 };
 
 // Curated Ukiyo-e Woodblock × Lighting Director Presets (pre-allocated — zero per-frame allocations)
@@ -132,6 +134,7 @@ const MOOD_PALETTES: Record<ArenaAtmosphere, MoodLightingPalette> = {
   sunset: buildMoodPalette('sunset'),
   twilight: buildMoodPalette('twilight'),
   shadow_king: buildMoodPalette('shadow_king'),
+  dungeon: buildMoodPalette('dungeon'),
 };
 
 function isBossMode(mode: string): boolean {
@@ -146,6 +149,7 @@ function isBossMode(mode: string): boolean {
 function modeToAtmosphere(mode: string): ArenaAtmosphere {
   if (mode === 'ffa') return 'sunset';
   if (mode === 'tournament') return 'twilight';
+  if (mode === 'dungeon') return 'dungeon';
   if (isBossMode(mode)) return 'shadow_king';
   return 'day';
 }
@@ -1482,6 +1486,30 @@ export function SceneViewport({
           spawnPopup(ev.x, 2.25, ev.z, 'INFERNO SLAM!', '#fde047', '#dc2626', 1.28, 0.92);
           postImpactFlash = Math.max(postImpactFlash, 0.85);
           shakeTrauma = Math.min(1, shakeTrauma + 0.72);
+        } else if (ev.type === 'dungeon_gate_open') {
+          soundEngine.playDungeonGateOpen();
+          hapticsEngine.spiritOrbPickup();
+          triggerImpactFlash('rgba(16, 185, 129, 0.42)', 0.65);
+          spawnPopup(ev.x, 2.35, ev.z, 'NORTH GATE OPEN!', '#6ee7b7', '#059669', 1.25, 1.1);
+          shakeTrauma = Math.min(1, shakeTrauma + 0.28);
+        } else if (ev.type === 'dungeon_advance') {
+          soundEngine.playDungeonAdvance();
+          hapticsEngine.zenOverdrive();
+          triggerImpactFlash('rgba(16, 185, 129, 0.52)', 0.8);
+          rebuildBattleRigs(match, lastWireframe);
+          const p = match.fighters.find((f) => f.isPlayer);
+          if (p) {
+            spawnPopup(
+              p.x,
+              2.25,
+              p.z,
+              ev.healAmount > 0 ? `FLOOR ${ev.floor} · +${ev.healAmount} HP!` : `FLOOR ${ev.floor}!`,
+              '#6ee7b7',
+              '#059669',
+              1.28,
+              1.05,
+            );
+          }
         } else if (ev.type === 'potion_drink') {
           soundEngine.playPotionDrink();
           vfxOriginA.x = ev.x;
@@ -1833,7 +1861,7 @@ export function SceneViewport({
           victoryOrbitAngle = 0.35;
           arena.setPillarLayout(
             activeMatch.pillars,
-            isBossMode(activeMatch.mode) ? 'obsidian' : 'stone',
+            isBossMode(activeMatch.mode) || activeMatch.mode === 'dungeon' ? 'obsidian' : 'stone',
           );
           rebuildBattleRigs(activeMatch, showWireframe);
         }
@@ -2361,6 +2389,13 @@ export function SceneViewport({
             activeMatch.stormRadius,
             activeMatch.elapsedTime,
           );
+          vfx.updateDungeonGate(
+            activeMatch.mode === 'dungeon',
+            Boolean(activeMatch.dungeonGateOpen),
+            activeMatch.dungeonGateX ?? 0,
+            activeMatch.dungeonGateZ ?? -19.5,
+            activeMatch.elapsedTime,
+          );
 
           vfx.update(dt);
         }
@@ -2567,6 +2602,7 @@ export function SceneViewport({
         vfx.updateHazardZones(EMPTY_HAZARDS, elapsed);
         vfx.updateBossRings(EMPTY_BOSS_RINGS, elapsed);
         vfx.updateStormRing(false, 24, elapsed);
+        vfx.updateDungeonGate(false, false, 0, -19.5, elapsed);
         vfx.update(dt);
       }
 

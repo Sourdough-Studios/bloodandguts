@@ -82,6 +82,10 @@ export const BOSS_RING_SPEED = 11.5;
 export const BOSS_JUMP_DURATION = 0.66;
 export const BOSS_JUMP_APEX = 5.6;
 export const BOSS_JUMP_SLAM_RADIUS = 4.4;
+export const DUNGEON_GATE_X = 0;
+export const DUNGEON_GATE_Z = -19.5;
+export const DUNGEON_GATE_TRIGGER_RADIUS = 3.2;
+export const DUNGEON_HB_PER_FLOOR = 60;
 export const FFA_STORM_START_SECONDS = 45;
 export const FFA_STORM_SHRINK_DURATION = 35;
 export const FFA_STORM_MIN_RADIUS = 8.5;
@@ -133,8 +137,16 @@ const SHADOW_KING_PILLARS: readonly ArenaPillar[] = [
   { x: 11.5, z: -2, radius: 1.15 },
 ] as const;
 
+const DUNGEON_PILLARS: readonly ArenaPillar[] = [
+  { x: -9.5, z: -6.5, radius: 1.15 },
+  { x: 9.5, z: -6.5, radius: 1.15 },
+  { x: -9.5, z: 6.5, radius: 1.15 },
+  { x: 9.5, z: 6.5, radius: 1.15 },
+] as const;
+
 export function getArenaPillarsForMode(mode: CombatMode): readonly ArenaPillar[] {
   if (mode === 'ffa') return FFA_PILLARS;
+  if (mode === 'dungeon') return DUNGEON_PILLARS;
   if (
     mode === 'shadow_king' ||
     mode === 'shadow_warlord' ||
@@ -607,6 +619,213 @@ export function advanceTournamentBracket(
   };
 }
 
+function spawnDungeonFloorEnemies(
+  floor: number,
+  playerWeapon: WeaponId,
+  allyAcer: boolean,
+  rng: () => number,
+): FighterState[] {
+  const enemies: FighterState[] = [];
+  const rivalStarters = STARTER_WEAPONS.filter((w) => w !== playerWeapon);
+  const starterPool = rivalStarters.length > 0 ? rivalStarters : STARTER_WEAPONS;
+  const pickWeapon = (idx: number, useAdvanced: boolean): WeaponId => {
+    const pool = useAdvanced ? AI_WEAPONS : starterPool;
+    return pool[(Math.floor(rng() * pool.length) + idx) % pool.length];
+  };
+
+  if (floor === 1) {
+    // Floor 1: 1 welcoming Emerald rival (5 HP, low IQ, 0 potions)
+    enemies.push(
+      createFighter({
+        id: 'dungeon_f1_enemy_1',
+        isPlayer: false,
+        teamId: 'dungeon_enemies',
+        weaponId: pickWeapon(0, false),
+        weaponTier: 'emerald',
+        armorTier: 'emerald',
+        specialAbility: pickRandom(SPECIAL_ABILITY_ORDER, rng),
+        positionRank: 'normal',
+        x: 0,
+        z: -9.5,
+        facingAngle: 0,
+        potions: {
+          flame_resistance_potion: 0,
+          water_bottle: 0,
+          gold_resistance_potion: 0,
+        },
+      }),
+    );
+  } else if (floor === 2) {
+    // Floor 2: 2 Gold/Flame rivals (5 HP each)
+    const tiers: readonly TierId[] = ['gold', 'flame'];
+    const xs = [-4.2, 4.2];
+    for (let i = 0; i < 2; i += 1) {
+      enemies.push(
+        createFighter({
+          id: `dungeon_f2_enemy_${i + 1}`,
+          isPlayer: false,
+          teamId: 'dungeon_enemies',
+          weaponId: pickWeapon(i, false),
+          weaponTier: tiers[i],
+          armorTier: tiers[i],
+          specialAbility: SPECIAL_ABILITY_ORDER[i % SPECIAL_ABILITY_ORDER.length],
+          positionRank: 'normal',
+          x: xs[i],
+          z: -9.5,
+          facingAngle: 0,
+          potions: {
+            flame_resistance_potion: 1,
+            water_bottle: 1,
+            gold_resistance_potion: 1,
+          },
+        }),
+      );
+    }
+  } else if (floor === 3) {
+    // Floor 3: 2 Electric/Obsidian rivals (5 HP each)
+    const tiers: readonly TierId[] = ['electric', 'obsidian'];
+    const xs = [-4.5, 4.5];
+    for (let i = 0; i < 2; i += 1) {
+      enemies.push(
+        createFighter({
+          id: `dungeon_f3_enemy_${i + 1}`,
+          isPlayer: false,
+          teamId: 'dungeon_enemies',
+          weaponId: pickWeapon(i, true),
+          weaponTier: tiers[i],
+          armorTier: tiers[i],
+          specialAbility: SPECIAL_ABILITY_ORDER[(i + 1) % SPECIAL_ABILITY_ORDER.length],
+          positionRank: 'normal',
+          x: xs[i],
+          z: -10,
+          facingAngle: 0,
+          potions: {
+            flame_resistance_potion: 1,
+            water_bottle: 1,
+            gold_resistance_potion: 1,
+          },
+        }),
+      );
+    }
+  } else if (floor === 4) {
+    // Floor 4: 2 God/Infinite rivals (5 HP each)
+    const tiers: readonly TierId[] = ['god', 'infinite'];
+    const xs = [-4.5, 4.5];
+    for (let i = 0; i < 2; i += 1) {
+      enemies.push(
+        createFighter({
+          id: `dungeon_f4_enemy_${i + 1}`,
+          isPlayer: false,
+          teamId: 'dungeon_enemies',
+          weaponId: pickWeapon(i, true),
+          weaponTier: tiers[i],
+          armorTier: tiers[i],
+          specialAbility: SPECIAL_ABILITY_ORDER[(i + 2) % SPECIAL_ABILITY_ORDER.length],
+          positionRank: 'normal',
+          x: xs[i],
+          z: -10,
+          facingAngle: 0,
+          potions: {
+            flame_resistance_potion: 2,
+            water_bottle: 2,
+            gold_resistance_potion: 2,
+          },
+        }),
+      );
+    }
+  } else if (floor % 5 === 0) {
+    // Floor 5, 10, 15...: Dungeon Overlord Boss (Shadow King armor, Sword, 10 HP on F5, scaling +4 per 5 floors) + Vanguard
+    const bossHits = 10 + Math.floor((floor - 5) / 5) * 4;
+    const boss = createFighter({
+      id: `dungeon_overlord_f${floor}`,
+      isPlayer: false,
+      isBoss: true,
+      teamId: 'dungeon_enemies',
+      displayName: 'Sword',
+      weaponId: 'sword',
+      weaponTier: 'shadow_king',
+      armorTier: 'shadow_king',
+      specialAbility: 'lava_rise',
+      positionRank: 'admin',
+      x: 0,
+      z: -11.5,
+      facingAngle: 0,
+      potions: {
+        flame_resistance_potion: 2,
+        water_bottle: 2,
+        gold_resistance_potion: 2,
+      },
+    });
+    boss.maxHits = bossHits;
+    boss.hitsRemaining = bossHits;
+    enemies.push(boss);
+
+    const vanguardTier: TierId = floor === 5 ? 'gold' : floor === 10 ? 'obsidian' : 'god';
+    enemies.push(
+      createFighter({
+        id: `dungeon_f${floor}_vanguard_1`,
+        isPlayer: false,
+        teamId: 'dungeon_enemies',
+        weaponId: pickWeapon(1, floor > 5),
+        weaponTier: vanguardTier,
+        armorTier: vanguardTier,
+        specialAbility: 'air_burn',
+        positionRank: 'normal',
+        x: 5.2,
+        z: -8.5,
+        facingAngle: 0,
+        potions: {
+          flame_resistance_potion: 1,
+          water_bottle: 1,
+          gold_resistance_potion: 1,
+        },
+      }),
+    );
+  } else {
+    // Floor 6+ endless scaling: 2–3 high-tier rivals
+    const count = floor >= 8 ? 3 : 2;
+    const highTiers: readonly TierId[] = ['adventurene', 'creative', 'god', 'infinite', 'shadow_king'];
+    const xs = count === 3 ? [-5.8, 0, 5.8] : [-4.5, 4.5];
+    const extraHits = Math.min(3, Math.floor((floor - 5) / 5));
+    for (let i = 0; i < count; i += 1) {
+      const tier = highTiers[(floor + i) % highTiers.length];
+      const mob = createFighter({
+        id: `dungeon_f${floor}_enemy_${i + 1}`,
+        isPlayer: false,
+        teamId: 'dungeon_enemies',
+        weaponId: pickWeapon(i, true),
+        weaponTier: tier,
+        armorTier: tier,
+        specialAbility: SPECIAL_ABILITY_ORDER[(floor + i) % SPECIAL_ABILITY_ORDER.length],
+        positionRank: 'normal',
+        x: xs[i],
+        z: -10 - (i === 1 && count === 3 ? 1.5 : 0),
+        facingAngle: 0,
+        potions: {
+          flame_resistance_potion: 2,
+          water_bottle: 2,
+          gold_resistance_potion: 2,
+        },
+      });
+      if (extraHits > 0) {
+        mob.maxHits += extraHits;
+        mob.hitsRemaining += extraHits;
+      }
+      enemies.push(mob);
+    }
+  }
+
+  if (allyAcer) {
+    for (const e of enemies) {
+      const bonus = e.isBoss ? 4 : 2;
+      e.maxHits += bonus;
+      e.hitsRemaining += bonus;
+    }
+  }
+
+  return enemies;
+}
+
 export function createMatch(options: CreateMatchOptions): MatchState {
   const rng = options.rng ?? Math.random;
   const practiceMode = Boolean(options.practiceMode);
@@ -618,7 +837,7 @@ export function createMatch(options: CreateMatchOptions): MatchState {
 
   // Spawn Player at south side facing north (0 rad = +Z or -Z; let's use atan2(dx, dz) so facing north -Z is Math.PI)
   const playerStartX = allyAcer ? -2.4 : 0;
-  const playerStartZ = 10;
+  const playerStartZ = mode === 'dungeon' ? 11.5 : 10;
   fighters.push(
     createFighter({
       id: 'player',
@@ -864,10 +1083,12 @@ export function createMatch(options: CreateMatchOptions): MatchState {
     infernoBoss.jumpCooldown = 2.0;
     infernoBoss.jumpY = 0;
     fighters.push(infernoBoss);
+  } else if (mode === 'dungeon') {
+    fighters.push(...spawnDungeonFloorEnemies(1, profile.equippedWeapon, allyAcer, rng));
   }
 
   // Co-op balance: when Acer (20 HP Creator) fights alongside the player, reinforce rivals so the player contributes meaningfully.
-  if (allyAcer) {
+  if (allyAcer && mode !== 'dungeon') {
     for (const f of fighters) {
       if (f.teamId !== PLAYER_TEAM_ID) {
         const bonusHits =
@@ -930,6 +1151,11 @@ export function createMatch(options: CreateMatchOptions): MatchState {
       maxFlow: 0,
     },
     tournamentRound: options.tournamentRound,
+    dungeonFloor: mode === 'dungeon' ? 1 : undefined,
+    dungeonGateOpen: mode === 'dungeon' ? false : undefined,
+    dungeonGateX: mode === 'dungeon' ? DUNGEON_GATE_X : undefined,
+    dungeonGateZ: mode === 'dungeon' ? DUNGEON_GATE_Z : undefined,
+    dungeonClearedFloors: mode === 'dungeon' ? 0 : undefined,
   };
 }
 
@@ -3673,6 +3899,18 @@ function checkMatchEnd(state: MatchState): void {
   const alivePlayerTeam = state.fighters.filter((f) => f.alive && f.teamId === PLAYER_TEAM_ID);
   const aliveEnemies = state.fighters.filter((f) => f.alive && f.teamId !== PLAYER_TEAM_ID);
 
+  if (state.mode === 'dungeon') {
+    // In Dungeon Crawl, clearing a chamber opens the North Gate instead of ending the match!
+    if (alivePlayerTeam.length === 0) {
+      state.phase = 'ko_finish';
+      state.pendingOutcome = 'defeat';
+      state.koSlowMoTimer = KO_SLOWMO_DURATION;
+      state.winnerNames = aliveEnemies.map((f) => f.displayName);
+      state.wonWithAcer = false;
+    }
+    return;
+  }
+
   if (aliveEnemies.length === 0 && alivePlayerTeam.length > 0) {
     state.phase = 'ko_finish';
     state.pendingOutcome = 'victory';
@@ -4164,6 +4402,10 @@ export function stepMatch(
           f.guardStamina = f.maxGuardStamina;
           const specCd = SPECIAL_ABILITIES[f.specialAbility].cooldown;
           f.specialCooldown = Math.max(0, f.specialCooldown - specCd * 0.4);
+          // In Dungeon Crawl, Spirit Orbs also heal +1 Hit (clamped to maxHits) for survivability!
+          if (state.mode === 'dungeon' && f.hitsRemaining < f.maxHits) {
+            f.hitsRemaining = Math.min(f.maxHits, f.hitsRemaining + 1);
+          }
           bumpFlow(f, 1, events, state);
           events.push({
             type: 'spirit_orb_pickup',
@@ -4179,6 +4421,94 @@ export function stepMatch(
   }
 
   checkMatchEnd(state);
+
+  // Dungeon Crawl: clearing all chamber enemies opens the North Gate; walking/dashing into (0, -19.5) advances to floor + 1!
+  if (state.mode === 'dungeon' && state.phase === 'fighting') {
+    const playerFighter = state.fighters.find((f) => f.isPlayer && f.alive);
+    const aliveEnemies = state.fighters.filter((f) => f.alive && f.teamId !== PLAYER_TEAM_ID);
+    const gateX = state.dungeonGateX ?? DUNGEON_GATE_X;
+    const gateZ = state.dungeonGateZ ?? DUNGEON_GATE_Z;
+
+    if (playerFighter && aliveEnemies.length === 0) {
+      if (!state.dungeonGateOpen) {
+        state.dungeonGateOpen = true;
+        events.push({
+          type: 'dungeon_gate_open',
+          floor: state.dungeonFloor ?? 1,
+          x: gateX,
+          z: gateZ,
+        });
+      } else {
+        const distToGate = Math.hypot(playerFighter.x - gateX, playerFighter.z - gateZ);
+        if (distToGate <= DUNGEON_GATE_TRIGGER_RADIUS) {
+          const nextFloor = (state.dungeonFloor ?? 1) + 1;
+          state.dungeonClearedFloors = (state.dungeonClearedFloors ?? 0) + 1;
+          state.dungeonFloor = nextFloor;
+          state.dungeonGateOpen = false;
+
+          // Reposition player to South entrance facing North + heal +2 Hits + refill Guard Stamina + reset Special CD + +1 Counter Potion
+          playerFighter.x = state.allyAcer ? -2.4 : 0;
+          playerFighter.z = 11.5;
+          playerFighter.facingAngle = Math.PI;
+          playerFighter.vx = 0;
+          playerFighter.vz = 0;
+          playerFighter.jumpY = 0;
+          setFighterAction(playerFighter, 'idle', 0);
+          const prevHits = playerFighter.hitsRemaining;
+          playerFighter.hitsRemaining = Math.min(playerFighter.maxHits, playerFighter.hitsRemaining + 2);
+          const healAmount = playerFighter.hitsRemaining - prevHits;
+          playerFighter.guardStamina = playerFighter.maxGuardStamina;
+          playerFighter.specialCooldown = 0;
+          if (!playerFighter.infinitePotions) {
+            const randPotion = pickRandom(POTION_ORDER, rng);
+            playerFighter.potions[randPotion] = (playerFighter.potions[randPotion] ?? 0) + 1;
+          }
+
+          // Reposition & heal Ally Acer if alive
+          const ally = state.fighters.find((f) => f.isAllyAcer && f.alive);
+          if (ally) {
+            ally.x = 2.4;
+            ally.z = 12.0;
+            ally.facingAngle = Math.PI;
+            ally.vx = 0;
+            ally.vz = 0;
+            ally.jumpY = 0;
+            setFighterAction(ally, 'idle', 0);
+            ally.hitsRemaining = Math.min(ally.maxHits, ally.hitsRemaining + 2);
+            ally.guardStamina = ally.maxGuardStamina;
+            ally.specialCooldown = 0;
+          }
+
+          // Clear old room projectiles, specials, hazards, rings & reset Spirit Orb
+          state.projectiles = [];
+          state.specialCasts = [];
+          state.hazardZones = [];
+          state.bossRings = [];
+          state.incomingAlert = null;
+          state.spiritOrb = { active: false, x: 0, z: 0, spawnTimer: 7.5 };
+
+          // Spawn next floor enemies ahead
+          const nextEnemies = spawnDungeonFloorEnemies(
+            nextFloor,
+            playerFighter.weaponId,
+            state.allyAcer,
+            rng,
+          );
+          state.fighters = [
+            ...state.fighters.filter((f) => f.teamId === PLAYER_TEAM_ID),
+            ...nextEnemies,
+          ];
+
+          events.push({
+            type: 'dungeon_advance',
+            floor: nextFloor,
+            healAmount,
+            bonusHb: DUNGEON_HB_PER_FLOOR,
+          });
+        }
+      }
+    }
+  }
 
   // "LAST HIT!" Comeback Climax: active when player is at 1 HP OR final surviving enemy/Boss is at 1 HP during fighting!
   if (state.phase === 'fighting') {

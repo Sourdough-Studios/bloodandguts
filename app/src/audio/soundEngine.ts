@@ -126,6 +126,10 @@ export interface SoundEngine {
   playBossJumpLaunch(): void;
   /** Meteoric ground-slam impact + fiery sub-boom for Shadow Inferno jump slam landing. */
   playBossJumpSlam(): void;
+  /** Heavy stone grinding + resonant emerald shrine chime when a Dungeon floor gate opens. */
+  playDungeonGateOpen(): void;
+  /** Chamber transition whoosh + restorative healing harmonic chord on advancing to the next Dungeon floor. */
+  playDungeonAdvance(): void;
   /** Sparkling Hydrobucks coin cascade for shop purchases. */
   playPurchase(): void;
   /** Releases event listeners and closes the AudioContext cleanly. */
@@ -254,6 +258,8 @@ const THROTTLE_WINDOWS_SEC: Record<string, number> = {
   fireball_launch: 0.07,
   boss_jump_launch: 0.12,
   boss_jump_slam: 0.12,
+  dungeon_gate: 0.25,
+  dungeon_advance: 0.25,
   last_hit: 0.75,
   ko_thud: 0.16,
   ui_click: 0.065,
@@ -3530,6 +3536,101 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     }, 'boss_jump_slam');
   };
 
+  const playDungeonGateOpen = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      // Heavy stone-gate sliding grind
+      playNoise(audioCtx, bus, {
+        buffer: rumbleNoise ?? whiteNoise,
+        startTime: now,
+        duration: 0.65,
+        peakGain: 0.34,
+        attack: 0.05,
+        filterType: 'lowpass',
+        startFreq: 420,
+        endFreq: 140,
+        q: 1.2,
+      });
+      // Deep ancient stone mechanism groan
+      playTone(audioCtx, bus, {
+        type: 'sawtooth',
+        startFreq: 68,
+        endFreq: 52,
+        startTime: now,
+        duration: 0.58,
+        peakGain: 0.15,
+        attack: 0.06,
+        filterType: 'lowpass',
+        filterStartFreq: 240,
+        filterEndFreq: 95,
+        filterQ: 1.6,
+      });
+      // Heavy stone latch thud
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 112,
+        endFreq: 44,
+        startTime: now + 0.04,
+        duration: 0.16,
+        peakGain: 0.32,
+        attack: 0.004,
+      });
+      // Resonant emerald shrine unlock chime (D5 - A5 - D6 - F#6)
+      [587.33, 880.0, 1174.66, 1479.98].forEach((freq, idx) => {
+        playTone(audioCtx, bus, {
+          type: idx % 2 === 0 ? 'sine' : 'triangle',
+          startFreq: freq,
+          endFreq: freq * 1.006,
+          startTime: now + 0.18 + idx * 0.055,
+          duration: 0.72 - idx * 0.06,
+          peakGain: 0.13 / (1 + idx * 0.22),
+          attack: 0.01,
+          detune: idx % 2 === 0 ? -4 : 5,
+        });
+      });
+    }, 'dungeon_gate');
+  };
+
+  const playDungeonAdvance = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      // Sweeping chamber portal transition whoosh
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now,
+        duration: 0.42,
+        peakGain: 0.26,
+        attack: 0.04,
+        filterType: 'bandpass',
+        startFreq: 340,
+        endFreq: 1950,
+        q: 1.8,
+      });
+      // Grounding ceremonial taiko step
+      playTaikoHit(audioCtx, bus, now + 0.03, 0.62);
+      // Warm restorative healing pad swell (D4)
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 293.66,
+        endFreq: 295.0,
+        startTime: now + 0.05,
+        duration: 0.78,
+        peakGain: 0.16,
+        attack: 0.08,
+      });
+      // Sparkling healing harmonic chord (D5 - F#5 - A5 - D6)
+      [587.33, 739.99, 880.0, 1174.66].forEach((freq, idx) => {
+        playTone(audioCtx, bus, {
+          type: idx === 0 ? 'triangle' : 'sine',
+          startFreq: freq,
+          endFreq: freq * 1.008,
+          startTime: now + 0.08 + idx * 0.045,
+          duration: 0.62 - idx * 0.05,
+          peakGain: 0.13 / (1 + idx * 0.2),
+          attack: 0.012,
+        });
+      });
+    }, 'dungeon_advance');
+  };
+
   const playVictory = (): void => {
     withAudio((audioCtx, bus, now) => {
       // Respect the 0.8s KO hit-stop/slow-mo impact beat before launching the Victory fanfare
@@ -3811,6 +3912,8 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     playFireballLaunch,
     playBossJumpLaunch,
     playBossJumpSlam,
+    playDungeonGateOpen,
+    playDungeonAdvance,
     playVictory,
     playDefeat,
     playUiClick,

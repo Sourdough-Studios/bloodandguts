@@ -50,7 +50,8 @@ export type CombatMode =
   | 'shadow_king'
   | 'shadow_warlord'
   | 'shadow_storm'
-  | 'shadow_inferno';
+  | 'shadow_inferno'
+  | 'dungeon';
 
 export interface TierMaterialDescriptor {
   primaryHex: string;
@@ -161,6 +162,7 @@ export interface ProfileState {
   tournamentWins: number;
   winStreak: number;
   bestWinStreak: number;
+  bestDungeonFloor?: number;
 }
 
 export interface CombatModeSpec {
@@ -677,6 +679,18 @@ export type CombatEvent =
       radius: number;
     }
   | {
+      type: 'dungeon_gate_open';
+      floor: number;
+      x: number;
+      z: number;
+    }
+  | {
+      type: 'dungeon_advance';
+      floor: number;
+      healAmount: number;
+      bonusHb: number;
+    }
+  | {
       type: 'attack';
       attackerId: string;
       weaponId: WeaponId;
@@ -819,6 +833,11 @@ export interface MatchState {
   prize: PrizeDrop | null;
   combatStats: MatchCombatStats;
   tournamentRound?: 1 | 2 | 3;
+  dungeonFloor?: number;
+  dungeonGateOpen?: boolean;
+  dungeonGateX?: number;
+  dungeonGateZ?: number;
+  dungeonClearedFloors?: number;
 }
 
 export interface CalloutBanner {

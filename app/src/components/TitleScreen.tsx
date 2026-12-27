@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   Coins,
   Crown,
+  DoorOpen,
   Droplets,
   Eye,
   Flame,
@@ -58,6 +59,7 @@ const MODE_SHORT_REWARDS: Record<CombatMode, string> = {
   shadow_warlord: '+500 HB · Win Lightning',
   shadow_storm: '+10K HB · Win Fireballs',
   shadow_inferno: '+15K HB · Fast Sword + Fireballs',
+  dungeon: '+60 HB/Floor · Heal Each Room',
 };
 
 function getModeIcon(mode: CombatMode) {
@@ -76,6 +78,8 @@ function getModeIcon(mode: CombatMode) {
       return <Zap className="h-4 w-4 shrink-0" />;
     case 'shadow_inferno':
       return <Flame className="h-4 w-4 shrink-0" />;
+    case 'dungeon':
+      return <DoorOpen className="h-4 w-4 shrink-0" />;
   }
 }
 
@@ -213,8 +217,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   const renderProfileAndModeCards = () => (
     <>
       {/* Profile Switcher — Woodblock Scroll Panel */}
-      <div className="woodblock-panel p-2.5 sm:p-3">
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 border-b border-[#d9a438]/25 pb-1.5">
+      <div className="woodblock-panel p-2.5 lg:p-2 xl:p-3">
+        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5 border-b border-[#d9a438]/25 pb-1">
           <div className="flex items-center gap-2">
             <span className="font-woodblock text-xs font-extrabold uppercase tracking-[0.14em] text-[#e8be5a]">
               Warrior Profile
@@ -279,7 +283,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             </span>
           </div>
         </div>
-        <div className="grid grid-cols-1 gap-1.5">
+        <div className="grid grid-cols-1 gap-1.5 lg:gap-1 xl:gap-1.5">
           {PROFILE_ORDER.map((pid) => {
             const p = profiles[pid];
             const pos = POSITIONS_OF_POWER[p.position];
@@ -313,7 +317,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     ? 'Acer (Creator) — Locked, enter access code'
                     : `${p.label} ${pos.maxHits} Hits`
                 }
-                className={`flex min-h-[46px] cursor-pointer items-center justify-between gap-2 border-l-3 px-3 py-1.5 text-left transition-colors ${FOCUS_RING} ${
+                className={`flex min-h-[46px] cursor-pointer items-center justify-between gap-2 border-l-3 px-3 py-1.5 text-left transition-colors lg:min-h-[40px] lg:py-1 xl:min-h-[46px] xl:py-1.5 ${FOCUS_RING} ${
                   isActive
                     ? isCreator
                       ? 'border-l-[#e8be5a] border-y border-r border-[#d9a438]/60 bg-[#281e12] text-[#f8efd9]'
@@ -369,19 +373,20 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       </div>
 
       {/* Combat Mode Selector — Woodblock Panel */}
-      <div className="woodblock-panel p-2.5 sm:p-3">
-        <div className="mb-2 flex items-center justify-between border-b border-[#d9a438]/25 pb-1">
+      <div className="woodblock-panel p-2.5 lg:p-2 xl:p-3">
+        <div className="mb-1.5 flex items-center justify-between border-b border-[#d9a438]/25 pb-1">
           <span className="font-woodblock text-xs font-extrabold uppercase tracking-[0.14em] text-[#e8be5a]">
             Combat Mode
           </span>
           <span className="font-stat text-[11px] uppercase tracking-wider text-[#b4a68e]">
-            7 Arenas
+            8 Arenas
           </span>
         </div>
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className="grid grid-cols-2 gap-1.5 lg:gap-1 xl:gap-1.5">
           {COMBAT_MODE_LIST.map((m) => {
             const active = selectedMode === m.id;
-            const isBossFour = m.id === 'shadow_inferno';
+            const isDungeon = m.id === 'dungeon';
+            const isFullWidth = m.id === 'shadow_inferno' || isDungeon;
             const bossBadge =
               m.id === 'shadow_inferno'
                 ? 'BOSS IV'
@@ -389,7 +394,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   ? 'II'
                   : m.id === 'shadow_storm'
                     ? 'III'
-                    : null;
+                    : isDungeon
+                      ? profile.bestDungeonFloor && profile.bestDungeonFloor > 0
+                        ? `DUNGEON · F${profile.bestDungeonFloor}`
+                        : 'DUNGEON'
+                      : null;
             return (
               <button
                 key={m.id}
@@ -399,23 +408,39 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   setMode(m.id);
                 }}
                 aria-pressed={active}
-                className={`flex min-h-[44px] cursor-pointer flex-col justify-center border-l-3 px-2 py-1 text-left transition-colors xl:min-h-[48px] xl:px-2.5 xl:py-1.5 ${
-                  isBossFour ? 'col-span-2' : ''
+                className={`flex min-h-[44px] cursor-pointer flex-col justify-center border-l-3 px-2 py-1 text-left transition-colors lg:min-h-[38px] lg:py-0.5 xl:min-h-[44px] xl:px-2.5 xl:py-1 ${
+                  isFullWidth ? 'col-span-2' : ''
                 } ${FOCUS_RING} ${
                   active
-                    ? 'border-l-[#cf2a1e] border-y border-r border-[#d9a438]/60 bg-[#291512] text-[#f8efd9]'
+                    ? isDungeon
+                      ? 'border-l-[#34d399] border-y border-r border-[#34d399]/60 bg-[#0f241e] text-[#f8efd9]'
+                      : 'border-l-[#cf2a1e] border-y border-r border-[#d9a438]/60 bg-[#291512] text-[#f8efd9]'
                     : 'border-l-[#4d4033] border-y border-r border-[#d9a438]/15 bg-[#181310] text-[#cfc3ae] hover:border-l-[#d9a438] hover:bg-[#221a15]'
                 }`}
               >
                 <div className="font-stat flex items-center justify-between gap-1 text-xs font-extrabold tracking-wide xl:text-[13px]">
                   <div className="flex min-w-0 items-center gap-1 xl:gap-1.5">
-                    <span className={active ? 'text-[#e8be5a]' : 'text-[#cf2a1e]'}>
+                    <span
+                      className={
+                        isDungeon
+                          ? 'text-[#34d399]'
+                          : active
+                            ? 'text-[#e8be5a]'
+                            : 'text-[#cf2a1e]'
+                      }
+                    >
                       {getModeIcon(m.id)}
                     </span>
                     <span className="whitespace-nowrap">{m.shortName}</span>
                   </div>
                   {bossBadge && (
-                    <span className="hanko-stamp shrink-0 -rotate-2 whitespace-nowrap px-1 py-0 text-[9px] font-black uppercase">
+                    <span
+                      className={
+                        isDungeon
+                          ? 'shrink-0 whitespace-nowrap border border-[#34d399]/60 bg-[#0d2b22] px-1.5 py-0 text-[9px] font-black uppercase text-[#6ee7b7]'
+                          : 'hanko-stamp shrink-0 -rotate-2 whitespace-nowrap px-1 py-0 text-[9px] font-black uppercase'
+                      }
+                    >
                       {bossBadge}
                     </span>
                   )}
@@ -429,7 +454,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </div>
 
         {/* Optional Team with Acer (Creator) Toggle */}
-        <div className="mt-2 border-t border-[#d9a438]/20 pt-2">
+        <div className="mt-1.5 border-t border-[#d9a438]/20 pt-1.5">
           <button
             type="button"
             disabled={activeProfileId === 'acer_creator'}
@@ -438,7 +463,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               setAllyAcer(!allyAcer);
             }}
             aria-pressed={allyAcer}
-            className={`flex min-h-[44px] w-full items-center justify-between gap-2 border px-3 py-1.5 text-left text-xs transition-colors ${FOCUS_RING} ${
+            className={`flex min-h-[44px] w-full items-center justify-between gap-2 border px-3 py-1 text-left text-xs transition-colors lg:min-h-[38px] xl:min-h-[44px] ${FOCUS_RING} ${
               activeProfileId === 'acer_creator'
                 ? 'cursor-not-allowed border-[#d9a438]/10 bg-[#15110e] text-[#7a6f60]'
                 : allyAcer
