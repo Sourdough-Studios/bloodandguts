@@ -145,7 +145,9 @@ describe('Blood and Guts Catalog & Rules', () => {
 
     expect(profiles.peter_admin.position).toBe('admin');
     expect(getMaxHitsForPosition(profiles.peter_admin.position)).toBe(10);
-    expect(profiles.peter_admin.hydrobucks).toBe(500);
+    expect(profiles.peter_admin.hydrobucks).toBe(5000);
+    expect(profiles.peter_admin.equippedArmor).toBe('infinite');
+    expect(profiles.peter_admin.equippedWeaponTier).toBe('infinite');
 
     expect(profiles.acer_creator.position).toBe('creator');
     expect(getMaxHitsForPosition(profiles.acer_creator.position)).toBe(20);
@@ -809,11 +811,15 @@ describe('Game Store Shop & Profile Integrity', () => {
     // Cannot buy Grenade (350 Hydrobucks) with 30 remaining
     expect(useGameStore.getState().buyWeapon('grenade').ok).toBe(false);
 
-    // Switch to Peter Admin (10 hits, 500 Hydrobucks) -> can buy Grenade (350)
+    // Switch to Peter Admin (10 hits, Infinite Armor, 5000 HB, shop weapons already unlocked -> can equip Grenade directly & buy potions!)
     useGameStore.getState().switchProfile('peter_admin');
     expect(useGameStore.getState().getActiveProfile().position).toBe('admin');
-    expect(useGameStore.getState().buyWeapon('grenade').ok).toBe(true);
-    expect(useGameStore.getState().getActiveProfile().hydrobucks).toBe(150);
+    expect(useGameStore.getState().getActiveProfile().equippedArmor).toBe('infinite');
+    expect(useGameStore.getState().getActiveProfile().unlockedWeapons).toContain('grenade');
+    useGameStore.getState().equipWeapon('grenade');
+    expect(useGameStore.getState().getActiveProfile().equippedWeapon).toBe('grenade');
+    expect(useGameStore.getState().buyPotion('water_bottle').ok).toBe(true);
+    expect(useGameStore.getState().getActiveProfile().hydrobucks).toBe(4980);
 
     // Switch to Acer Creator (20 hits, infinite Hydrobucks, Golden Crown + Shurikens + Gold Shot)
     useGameStore.setState({ creatorUnlocked: true });

@@ -207,6 +207,39 @@ export function hydrateProfile(
           : 0,
   };
   merged.shadowKingDefeats = Math.max(merged.shadowKingDefeats ?? 0, merged.shadowKingWins);
+
+  // Smoothly upgrade legacy saved peter_admin profiles to Infinite Armor (Tiers #1-#10) + Shop Weapons + 5000 HB + 10 potions each
+  if (defaults.id === 'peter_admin' && !merged.unlockedArmors.includes('infinite')) {
+    const nextArmors = [...merged.unlockedArmors];
+    for (const a of defaults.unlockedArmors) {
+      if (!nextArmors.includes(a)) nextArmors.push(a);
+    }
+    const nextWeaponTiers = [...merged.unlockedWeaponTiers];
+    for (const wt of defaults.unlockedWeaponTiers) {
+      if (!nextWeaponTiers.includes(wt)) nextWeaponTiers.push(wt);
+    }
+    const nextWeapons = [...merged.unlockedWeapons];
+    for (const w of defaults.unlockedWeapons) {
+      if (!nextWeapons.includes(w)) nextWeapons.push(w);
+    }
+    merged.subtitle = defaults.subtitle;
+    merged.unlockedArmors = nextArmors;
+    merged.unlockedWeaponTiers = nextWeaponTiers;
+    merged.unlockedWeapons = nextWeapons;
+    merged.hydrobucks = Math.max(merged.hydrobucks, 5000);
+    merged.potions = {
+      flame_resistance_potion: Math.max(merged.potions.flame_resistance_potion ?? 0, 10),
+      water_bottle: Math.max(merged.potions.water_bottle ?? 0, 10),
+      gold_resistance_potion: Math.max(merged.potions.gold_resistance_potion ?? 0, 10),
+    };
+    if (merged.equippedArmor === 'emerald') {
+      merged.equippedArmor = 'infinite';
+    }
+    if (merged.equippedWeaponTier === 'emerald') {
+      merged.equippedWeaponTier = 'infinite';
+    }
+  }
+
   return merged;
 }
 

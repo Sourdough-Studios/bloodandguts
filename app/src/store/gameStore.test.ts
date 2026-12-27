@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { useGameStore, verifyCreatorAccessCode } from './gameStore';
+import { TIERS, createDefaultProfiles } from '../game/catalog';
+import { hydrateProfile, useGameStore, verifyCreatorAccessCode } from './gameStore';
 
 describe('Creator Access Code Gate', () => {
   beforeEach(() => {
@@ -43,5 +44,59 @@ describe('Creator Access Code Gate', () => {
     expect(useGameStore.getState().activeProfileId).toBe('normal');
     useGameStore.getState().switchProfile('acer_creator');
     expect(useGameStore.getState().activeProfileId).toBe('acer_creator');
+  });
+
+  it('starts Peter (Admin) with Infinite Armor, Piercing Lightning, 5000 HB, 10 potions each, Tiers #1-#10, and smoothly migrates legacy saves', () => {
+    const peter = useGameStore.getState().profiles.peter_admin;
+    expect(peter.position).toBe('admin');
+    expect(peter.equippedArmor).toBe('infinite');
+    expect(peter.equippedWeaponTier).toBe('infinite');
+    expect(peter.hydrobucks).toBe(5000);
+    expect(peter.potions).toEqual({
+      flame_resistance_potion: 10,
+      water_bottle: 10,
+      gold_resistance_potion: 10,
+    });
+    expect(peter.unlockedArmors).toEqual([
+      'emerald',
+      'gold',
+      'flame',
+      'electric',
+      'amber',
+      'obsidian',
+      'adventurene',
+      'creative',
+      'god',
+      'infinite',
+    ]);
+    expect(peter.unlockedArmors).not.toContain('shadow_king');
+    expect(peter.unlockedArmors).not.toContain('golden_crown');
+    expect(peter.unlockedWeapons).toContain('grenade');
+    expect(peter.unlockedWeapons).toContain('grenade_launcher');
+    expect(peter.unlockedWeapons).not.toContain('trident');
+    expect(peter.unlockedWeapons).not.toContain('shurikens');
+    expect(TIERS[peter.equippedArmor].armorLightning?.piercing).toBe(true);
+
+    // Verify legacy saved peter_admin without 'infinite' upgrades cleanly via hydrateProfile
+    const defaults = createDefaultProfiles();
+    const migrated = hydrateProfile(defaults.peter_admin, {
+      equippedArmor: 'emerald',
+      equippedWeaponTier: 'emerald',
+      unlockedArmors: ['emerald'],
+      unlockedWeaponTiers: ['emerald'],
+      unlockedWeapons: ['sword'],
+      hydrobucks: 500,
+      potions: {
+        flame_resistance_potion: 3,
+        water_bottle: 3,
+        gold_resistance_potion: 3,
+      },
+    });
+    expect(migrated.equippedArmor).toBe('infinite');
+    expect(migrated.equippedWeaponTier).toBe('infinite');
+    expect(migrated.unlockedArmors).toContain('infinite');
+    expect(migrated.unlockedWeapons).toContain('grenade_launcher');
+    expect(migrated.hydrobucks).toBe(5000);
+    expect(migrated.potions.flame_resistance_potion).toBe(10);
   });
 });
