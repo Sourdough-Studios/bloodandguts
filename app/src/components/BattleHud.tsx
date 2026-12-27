@@ -769,7 +769,7 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                 reducedMotion ? '' : 'animate-pulse '
               }woodblock-panel font-stat mx-auto flex max-w-[92vw] items-center justify-center gap-1.5 border-[#34d399] bg-[#0a261d]/95 px-3 py-1 text-center text-[10px] font-black uppercase tracking-wider text-[#a7f3d0] sm:text-xs`}
             >
-              <span>GATE OPEN — MOVE NORTH ▲ (+2 HP HEAL)</span>
+              <span>GATE OPEN — MOVE NORTH ▲ (+4 HP HEAL)</span>
             </div>
           )}
 

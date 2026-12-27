@@ -2243,7 +2243,8 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     expect(match.dungeonGateOpen).toBe(true);
     expect(gateEvs.some((e) => e.type === 'dungeon_gate_open' && e.floor === 1 && e.z === -19.5)).toBe(true);
 
-    // 4. Walking into the open North Gate (0, -19.5) advances to Floor 2, heals +2 HP (3->5), refills stamina & grants +1 potion
+    // 4. Walking into the open North Gate (0, -19.5) advances to Floor 2, heals +4 HP (1->5), refills stamina & grants +1 potion
+    player.hitsRemaining = 1;
     player.x = 0;
     player.z = -18.0; // within 3.2u of (0, -19.5)
     player.guardStamina = 0;
@@ -2258,14 +2259,14 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     expect(advEv).toBeDefined();
     if (advEv && advEv.type === 'dungeon_advance') {
       expect(advEv.floor).toBe(2);
-      expect(advEv.healAmount).toBe(2);
+      expect(advEv.healAmount).toBe(4);
       expect(advEv.bonusHb).toBe(60);
     }
     expect(match.dungeonFloor).toBe(2);
     expect(match.dungeonClearedFloors).toBe(1);
     expect(match.dungeonGateOpen).toBe(false);
     expect(player.z).toBe(11.5);
-    expect(player.hitsRemaining).toBe(5); // 3 + 2 healed!
+    expect(player.hitsRemaining).toBe(5); // 1 + 4 healed!
     expect(player.guardStamina).toBe(player.maxGuardStamina);
     expect(player.specialCooldown).toBe(0);
     const totalPotionsAfter =
