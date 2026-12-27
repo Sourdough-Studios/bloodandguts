@@ -2016,10 +2016,10 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     expect(fbMatch.projectiles.some((p) => p.isFireball && p.aoeRadius === 2.5)).toBe(true);
   });
 
-  it('fires 10 lightning shurikens for Acer Creator on attack (2 hits per star) and applies 0.35s shock stagger on hit', () => {
+  it('fires 10 lightning shurikens for Acer Creator on attack (5 hits per star) and applies 0.35s shock stagger on hit', () => {
     const profiles = createDefaultProfiles();
     expect(WEAPONS.shurikens.projectileCount).toBe(10);
-    expect(WEAPONS.shurikens.hitsPerStrike).toBe(2);
+    expect(WEAPONS.shurikens.hitsPerStrike).toBe(5);
 
     const match = createMatch({ mode: '1v1', profile: profiles.acer_creator, rng: makeSeededRng(808) });
     match.phase = 'fighting';
@@ -2041,16 +2041,16 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     stepMatch(match, { ...IDLE_INPUT, attack: true, aimAngle: Math.PI }, 0.016, makeSeededRng(808));
     const stars = match.projectiles.filter((p) => p.isLightningShuriken);
     expect(stars).toHaveLength(10);
-    expect(stars.every((s) => s.boltColorHex === '#ffd700' && s.hitsDamage === 2)).toBe(true);
+    expect(stars.every((s) => s.boltColorHex === '#ffd700' && s.hitsDamage === 5)).toBe(true);
 
-    // Isolate a single center star to verify exact 2-hit impact decrement (10 -> 8)
+    // Isolate a single center star to verify exact 5-hit impact decrement (10 -> 5)
     match.projectiles = [stars[5]];
     for (let i = 0; i < 15; i += 1) {
       match.hitstopTimer = 0;
       stepMatch(match, IDLE_INPUT, 0.025, makeSeededRng(808));
       if (enemy.hitsRemaining < 10) break;
     }
-    expect(enemy.hitsRemaining).toBe(8);
+    expect(enemy.hitsRemaining).toBe(5);
     expect(enemy.action).toBe('staggered');
     expect(enemy.actionTimer).toBeGreaterThan(0.25);
   });

@@ -453,15 +453,15 @@ export const WEAPONS: Record<WeaponId, WeaponSpec> = {
     availability: 'creator_only',
     creatorOnly: true,
     price: 0,
-    description: 'Acer (Creator) exclusive: 10-star lightning barrage (2 hits per star).',
-    signatureMove: '10× Lightning Stars · 2 Hits Each',
+    description: 'Acer (Creator) exclusive: 10-star lightning barrage (5 hits per star).',
+    signatureMove: '10× Lightning Stars · 5 Hits Each',
     range: 22,
     cooldown: 0.36,
     projectileSpeed: 32,
     aoeRadius: 0,
     projectileCount: 10,
     swingArcRad: 0,
-    hitsPerStrike: 2,
+    hitsPerStrike: 5,
   },
 };
 
