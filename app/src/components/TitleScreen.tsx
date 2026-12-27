@@ -57,6 +57,7 @@ const MODE_SHORT_REWARDS: Record<CombatMode, string> = {
   shadow_king: '+500 HB · Boss Loot *',
   shadow_warlord: '+500 HB · Win Lightning',
   shadow_storm: '+10K HB · Win Fireballs',
+  shadow_inferno: '+15K HB · Fast Sword + Fireballs',
 };
 
 function getModeIcon(mode: CombatMode) {
@@ -73,6 +74,8 @@ function getModeIcon(mode: CombatMode) {
       return <Flame className="h-4 w-4 shrink-0" />;
     case 'shadow_storm':
       return <Zap className="h-4 w-4 shrink-0" />;
+    case 'shadow_inferno':
+      return <Flame className="h-4 w-4 shrink-0" />;
   }
 }
 
@@ -372,14 +375,21 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             Combat Mode
           </span>
           <span className="font-stat text-[11px] uppercase tracking-wider text-[#b4a68e]">
-            6 Arenas
+            7 Arenas
           </span>
         </div>
         <div className="grid grid-cols-2 gap-1.5">
           {COMBAT_MODE_LIST.map((m) => {
             const active = selectedMode === m.id;
+            const isBossFour = m.id === 'shadow_inferno';
             const bossBadge =
-              m.id === 'shadow_warlord' ? 'II' : m.id === 'shadow_storm' ? 'III' : null;
+              m.id === 'shadow_inferno'
+                ? 'BOSS IV'
+                : m.id === 'shadow_warlord'
+                  ? 'II'
+                  : m.id === 'shadow_storm'
+                    ? 'III'
+                    : null;
             return (
               <button
                 key={m.id}
@@ -389,7 +399,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   setMode(m.id);
                 }}
                 aria-pressed={active}
-                className={`flex min-h-[48px] cursor-pointer flex-col justify-center border-l-3 px-2 py-1.5 text-left transition-colors lg:min-h-[50px] xl:px-2.5 ${FOCUS_RING} ${
+                className={`flex min-h-[44px] cursor-pointer flex-col justify-center border-l-3 px-2 py-1 text-left transition-colors xl:min-h-[48px] xl:px-2.5 xl:py-1.5 ${
+                  isBossFour ? 'col-span-2' : ''
+                } ${FOCUS_RING} ${
                   active
                     ? 'border-l-[#cf2a1e] border-y border-r border-[#d9a438]/60 bg-[#291512] text-[#f8efd9]'
                     : 'border-l-[#4d4033] border-y border-r border-[#d9a438]/15 bg-[#181310] text-[#cfc3ae] hover:border-l-[#d9a438] hover:bg-[#221a15]'

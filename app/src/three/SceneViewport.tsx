@@ -135,7 +135,12 @@ const MOOD_PALETTES: Record<ArenaAtmosphere, MoodLightingPalette> = {
 };
 
 function isBossMode(mode: string): boolean {
-  return mode === 'shadow_king' || mode === 'shadow_warlord' || mode === 'shadow_storm';
+  return (
+    mode === 'shadow_king' ||
+    mode === 'shadow_warlord' ||
+    mode === 'shadow_storm' ||
+    mode === 'shadow_inferno'
+  );
 }
 
 function modeToAtmosphere(mode: string): ArenaAtmosphere {

@@ -189,11 +189,13 @@ const EnemyCard: React.FC<{
           <span className="font-woodblock truncate uppercase leading-tight">
             {isBoss
               ? `${
-                  enemy.id === 'boss_shadow_storm'
-                    ? 'SHADOW STORM'
-                    : enemy.id === 'boss_shadow_warlord'
-                      ? 'SHADOW WARLORD'
-                      : 'SHADOW KING'
+                  enemy.id === 'boss_shadow_inferno'
+                    ? 'SHADOW INFERNO'
+                    : enemy.id === 'boss_shadow_storm'
+                      ? 'SHADOW STORM'
+                      : enemy.id === 'boss_shadow_warlord'
+                        ? 'SHADOW WARLORD'
+                        : 'SHADOW KING'
                 } (${enemy.displayName})`
               : enemy.displayName}
           </span>

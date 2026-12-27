@@ -2053,4 +2053,68 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     expect(enemy.action).toBe('staggered');
     expect(enemy.actionTimer).toBeGreaterThan(0.25);
   });
+
+  it('implements Boss IV Shadow Inferno (ultra-fast 30-hit Shadow Swordmaster, Fireballs + Phase 2 3-Fireball Fan, 15,000 HB Victory)', () => {
+    const profiles = createDefaultProfiles();
+    const match = createMatch({ mode: 'shadow_inferno', profile: profiles.normal, rng: makeSeededRng(909) });
+    match.phase = 'fighting';
+    match.introTimer = 0;
+
+    expect(match.pillars).toEqual([
+      { x: -11.5, z: -2, radius: 1.15 },
+      { x: 11.5, z: -2, radius: 1.15 },
+    ]);
+
+    const player = match.fighters.find((f) => f.isPlayer)!;
+    const inferno = match.fighters.find((f) => f.isBoss)!;
+    expect(inferno.id).toBe('boss_shadow_inferno');
+    expect(inferno.weaponId).toBe('sword');
+    expect(inferno.displayName).toBe('Sword');
+    expect(inferno.armorTier).toBe('shadow_king');
+    expect(inferno.maxHits).toBe(30);
+    expect(inferno.potions.flame_resistance_potion).toBe(4);
+
+    // Co-op allyAcer gives +10 bonus hits (40 total)
+    const coopInferno = createMatch({
+      mode: 'shadow_inferno',
+      profile: profiles.normal,
+      allyAcer: true,
+      rng: makeSeededRng(909),
+    });
+    expect(coopInferno.fighters.find((f) => f.isBoss)?.maxHits).toBe(40);
+
+    // Faster movement speed (1.42x Phase 1 -> > 10 u/s)
+    player.x = 0;
+    player.z = 12;
+    inferno.x = 0;
+    inferno.z = -12;
+    inferno.dashCooldown = 99;
+    inferno.attackCooldown = 99;
+    inferno.specialCooldown = 99;
+    inferno.bossRingCooldown = 99;
+    stepMatch(match, IDLE_INPUT, 0.04, () => 0.99);
+    expect(Math.hypot(inferno.vx, inferno.vz)).toBeGreaterThan(10.0);
+
+    // Shoots blazing Fireball in Phase 1
+    inferno.x = 0;
+    inferno.z = 2;
+    inferno.attackCooldown = 0;
+    const fbEvs = stepMatch(match, IDLE_INPUT, 0.016, () => 0.1);
+    expect(fbEvs.some((e) => e.type === 'boss_fireball' && e.attackerId === inferno.id)).toBe(true);
+    expect(match.projectiles.filter((p) => p.isFireball)).toHaveLength(1);
+
+    // Phase 2 shoots 3-Fireball Fan!
+    match.projectiles = [];
+    inferno.bossPhase = 2;
+    inferno.attackCooldown = 0;
+    const fanEvs = stepMatch(match, IDLE_INPUT, 0.016, () => 0.1);
+    expect(fanEvs.some((e) => e.type === 'boss_fireball')).toBe(true);
+    expect(match.projectiles.filter((p) => p.isFireball)).toHaveLength(3);
+
+    // Victory Prize awards 15,000 HB + unlockedFireballs
+    const prize = generateVictoryPrize('shadow_inferno', profiles.normal, undefined, makeSeededRng(909));
+    expect(prize.hydrobucks).toBe(15000);
+    expect(prize.unlockedFireballs).toBe(true);
+    expect(prize.headline).toBe('Shadow Inferno Defeated!');
+  });
 });

@@ -49,7 +49,8 @@ export type CombatMode =
   | 'tournament'
   | 'shadow_king'
   | 'shadow_warlord'
-  | 'shadow_storm';
+  | 'shadow_storm'
+  | 'shadow_inferno';
 
 export interface TierMaterialDescriptor {
   primaryHex: string;

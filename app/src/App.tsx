@@ -141,7 +141,8 @@ export default function App() {
     if (
       hudMode === 'shadow_king' ||
       hudMode === 'shadow_warlord' ||
-      hudMode === 'shadow_storm'
+      hudMode === 'shadow_storm' ||
+      hudMode === 'shadow_inferno'
     ) {
       musicEngine.setContext({
         state: 'boss',

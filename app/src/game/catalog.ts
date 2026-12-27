@@ -634,6 +634,13 @@ export const COMBAT_MODES: Record<CombatMode, CombatModeSpec> = {
     description: 'Boss III in Shadow King armor with Crossbow & Lightning — win 10,000 HB + Fireballs!',
     rewardHint: '+10,000 Hydrobucks + Win Fireballs 🔥',
   },
+  shadow_inferno: {
+    id: 'shadow_inferno',
+    name: 'Shadow Inferno Challenge',
+    shortName: 'Shadow Inferno',
+    description: 'Boss IV — ultra-fast 30-hit Shadow Swordmaster unleashing blazing Fireballs!',
+    rewardHint: '+15,000 Hydrobucks + Boss IV Spoils 🔥',
+  },
 };
 
 export const COMBAT_MODE_LIST: readonly CombatModeSpec[] = [
@@ -643,6 +650,7 @@ export const COMBAT_MODE_LIST: readonly CombatModeSpec[] = [
   COMBAT_MODES.shadow_king,
   COMBAT_MODES.shadow_warlord,
   COMBAT_MODES.shadow_storm,
+  COMBAT_MODES.shadow_inferno,
 ];
 
 export function createDefaultProfiles(): Record<ProfileId, ProfileState> {

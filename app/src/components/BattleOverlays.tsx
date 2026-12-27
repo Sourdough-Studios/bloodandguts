@@ -191,6 +191,7 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
   const isShadowKingVictory = Boolean(isVictory && matchHud?.mode === 'shadow_king');
   const isShadowWarlordVictory = Boolean(isVictory && matchHud?.mode === 'shadow_warlord');
   const isShadowStormVictory = Boolean(isVictory && matchHud?.mode === 'shadow_storm');
+  const isShadowInfernoVictory = Boolean(isVictory && matchHud?.mode === 'shadow_inferno');
   const hasEquippablePrize = Boolean(
     isVictory &&
       lastPrize &&
@@ -213,6 +214,9 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
     }
     if (matchHud.mode === 'shadow_storm') {
       return `${pLabel}  VS  SHADOW STORM`;
+    }
+    if (matchHud.mode === 'shadow_inferno') {
+      return `${pLabel}  VS  SHADOW INFERNO`;
     }
     const foe = matchHud.enemies[0];
     if (!foe) return null;
@@ -312,7 +316,8 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                   className={`font-stat mx-auto mt-0.5 max-w-[88vw] truncate text-[10px] font-extrabold uppercase tracking-[0.12em] sm:text-xs sm:tracking-[0.16em] ${
                     matchHud?.mode === 'shadow_king' ||
                     matchHud?.mode === 'shadow_warlord' ||
-                    matchHud?.mode === 'shadow_storm'
+                    matchHud?.mode === 'shadow_storm' ||
+                    matchHud?.mode === 'shadow_inferno'
                       ? 'text-[#f28a80]'
                       : 'text-[#f7de9c]'
                   }`}
@@ -438,7 +443,10 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                 className={`mx-auto mb-2 flex h-14 w-14 -rotate-3 items-center justify-center border-2 shadow-lg ${
                   isTournamentChampion
                     ? 'border-[#f7de88] bg-[#b8860b] text-[#14100e]'
-                    : isShadowKingVictory || isShadowWarlordVictory || isShadowStormVictory
+                    : isShadowKingVictory ||
+                        isShadowWarlordVictory ||
+                        isShadowStormVictory ||
+                        isShadowInfernoVictory
                       ? 'hanko-stamp'
                       : isVictory
                         ? 'border-[#e8be5a] bg-[#2a1f10] text-[#e8be5a]'
@@ -448,7 +456,8 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                 {isTournamentChampion ||
                 isShadowKingVictory ||
                 isShadowWarlordVictory ||
-                isShadowStormVictory ? (
+                isShadowStormVictory ||
+                isShadowInfernoVictory ? (
                   <Crown className="h-7 w-7" />
                 ) : isVictory ? (
                   <Trophy className="h-7 w-7" />
@@ -460,17 +469,20 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
               {(isTournamentChampion ||
                 isShadowKingVictory ||
                 isShadowWarlordVictory ||
-                isShadowStormVictory) && (
+                isShadowStormVictory ||
+                isShadowInfernoVictory) && (
                 <div className="hanko-stamp mb-1 inline-flex -rotate-2 items-center gap-1.5 px-3 py-0.5 text-[10px] font-black uppercase tracking-[0.16em]">
                   <Trophy className="h-3 w-3" />
                   <span>
                     {isTournamentChampion
                       ? 'Grand Final Crest'
-                      : isShadowStormVictory
-                        ? 'Shadow Storm Boss Slain'
-                        : isShadowWarlordVictory
-                          ? 'Shadow Warlord Boss Slain'
-                          : 'Shadow King Boss Slain'}
+                      : isShadowInfernoVictory
+                        ? 'Shadow Inferno Boss Slain'
+                        : isShadowStormVictory
+                          ? 'Shadow Storm Boss Slain'
+                          : isShadowWarlordVictory
+                            ? 'Shadow Warlord Boss Slain'
+                            : 'Shadow King Boss Slain'}
                   </span>
                 </div>
               )}
@@ -480,7 +492,8 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                   isTournamentChampion ||
                   isShadowKingVictory ||
                   isShadowWarlordVictory ||
-                  isShadowStormVictory
+                  isShadowStormVictory ||
+                  isShadowInfernoVictory
                     ? 'text-2xl text-[#f7de9c] sm:text-3xl'
                     : isVictory
                       ? 'text-3xl text-[#e8be5a]'
@@ -489,15 +502,17 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
               >
                 {isTournamentChampion
                   ? 'Tournament Champion!'
-                  : isShadowStormVictory
-                    ? 'Shadow Storm Vanquished!'
-                    : isShadowWarlordVictory
-                      ? 'Shadow Warlord Vanquished!'
-                      : isShadowKingVictory
-                        ? 'Shadow King Vanquished!'
-                        : isVictory
-                          ? 'Victory!'
-                          : 'Defeat'}
+                  : isShadowInfernoVictory
+                    ? 'Shadow Inferno Vanquished!'
+                    : isShadowStormVictory
+                      ? 'Shadow Storm Vanquished!'
+                      : isShadowWarlordVictory
+                        ? 'Shadow Warlord Vanquished!'
+                        : isShadowKingVictory
+                          ? 'Shadow King Vanquished!'
+                          : isVictory
+                            ? 'Victory!'
+                            : 'Defeat'}
               </h2>
 
               {matchHud.wonWithAcer && (

@@ -132,7 +132,12 @@ const SHADOW_KING_PILLARS: readonly ArenaPillar[] = [
 
 export function getArenaPillarsForMode(mode: CombatMode): readonly ArenaPillar[] {
   if (mode === 'ffa') return FFA_PILLARS;
-  if (mode === 'shadow_king' || mode === 'shadow_warlord' || mode === 'shadow_storm') {
+  if (
+    mode === 'shadow_king' ||
+    mode === 'shadow_warlord' ||
+    mode === 'shadow_storm' ||
+    mode === 'shadow_inferno'
+  ) {
     return SHADOW_KING_PILLARS;
   }
   return ARENA_PILLARS;
@@ -261,7 +266,10 @@ export function getAiDefensiveIq(
   const rank = TIERS[tierId]?.rank ?? 1; // 1..12
   const tierNorm = Math.min(1, Math.max(0, (rank - 1) / 10)); // 0.0 (Emerald) -> 1.0 (Shadow King/Golden Crown)
   const modeBonus =
-    mode === 'shadow_king' || mode === 'shadow_warlord' || mode === 'shadow_storm'
+    mode === 'shadow_king' ||
+    mode === 'shadow_warlord' ||
+    mode === 'shadow_storm' ||
+    mode === 'shadow_inferno'
       ? 0.22
       : mode === 'tournament'
         ? tournamentRound === 3
@@ -826,13 +834,39 @@ export function createMatch(options: CreateMatchOptions): MatchState {
     stormBoss.maxHits = 30;
     stormBoss.hitsRemaining = 30;
     fighters.push(stormBoss);
+  } else if (mode === 'shadow_inferno') {
+    const infernoBoss = createFighter({
+      id: 'boss_shadow_inferno',
+      isPlayer: false,
+      isBoss: true,
+      teamId: 'shadow_inferno_team',
+      displayName: 'Sword',
+      weaponId: 'sword',
+      weaponTier: 'shadow_king',
+      armorTier: 'shadow_king',
+      specialAbility: 'lava_rise',
+      positionRank: 'god',
+      x: 0,
+      z: -11,
+      facingAngle: 0,
+      potions: {
+        flame_resistance_potion: 4,
+        water_bottle: 4,
+        gold_resistance_potion: 4,
+      },
+    });
+    // Boss IV: 30 hits baseline!
+    infernoBoss.maxHits = 30;
+    infernoBoss.hitsRemaining = 30;
+    fighters.push(infernoBoss);
   }
 
   // Co-op balance: when Acer (20 HP Creator) fights alongside the player, reinforce rivals so the player contributes meaningfully.
   if (allyAcer) {
     for (const f of fighters) {
       if (f.teamId !== PLAYER_TEAM_ID) {
-        const bonusHits = f.id === 'boss_shadow_storm' ? 10 : f.isBoss ? 5 : 3;
+        const bonusHits =
+          f.id === 'boss_shadow_storm' || f.id === 'boss_shadow_inferno' ? 10 : f.isBoss ? 5 : 3;
         f.maxHits += bonusHits;
         f.hitsRemaining += bonusHits;
       }
@@ -1016,6 +1050,18 @@ export function generateVictoryPrize(
       unlockedArmors.push('shadow_king');
       unlockedWeaponTiers.push('shadow_king');
     }
+  } else if (mode === 'shadow_inferno') {
+    hydrobucks = 15000;
+    headline = 'Shadow Inferno Defeated!';
+    potions.flame_resistance_potion = 3;
+    potions.water_bottle = 3;
+    potions.gold_resistance_potion = 3;
+    if (!profile.fireballUnlocked) {
+      unlockedFireballs = true;
+    } else if (!profile.unlockedArmors.includes('shadow_king')) {
+      unlockedArmors.push('shadow_king');
+      unlockedWeaponTiers.push('shadow_king');
+    }
   }
 
   const highlights: MatchCombatStats = combatStats
@@ -1039,7 +1085,9 @@ export function generateVictoryPrize(
             ? 'Creator Vanquished Shadow Warlord!'
             : mode === 'shadow_storm'
               ? 'Creator Vanquished Shadow Storm!'
-              : `${headline} (Creator)`,
+              : mode === 'shadow_inferno'
+                ? 'Creator Vanquished Shadow Inferno!'
+                : `${headline} (Creator)`,
       isCreatorProfile: true,
       styleRank,
       styleBonusHb: 0,
@@ -1647,9 +1695,13 @@ function executeAttack(
       ? attacker.bossPhase === 2
         ? 0.52
         : 0.65
-      : attacker.bossPhase === 2
-        ? 0.78
-        : 1.0;
+      : attacker.id === 'boss_shadow_inferno'
+        ? attacker.bossPhase === 2
+          ? 0.55
+          : 0.68
+        : attacker.bossPhase === 2
+          ? 0.78
+          : 1.0;
 
   // Determine contextual AttackKind & 3-hit rhythmic combo progression
   let attackKind: AttackKind = 'combo_1';
@@ -2532,7 +2584,13 @@ function updateAiFighter(
   const weapon = WEAPONS[ai.weaponId];
   const surgeMult = ai.spiritSurgeTimer > 0 ? 1.2 : 1.0;
   const lastBreathMult = ai.hitsRemaining === 1 ? 1.1 : 1.0;
-  const speed = (BASE_MOVE_SPEED * 0.84 + TIERS[ai.armorTier].speedBonus) * surgeMult * lastBreathMult;
+  const infernoSpeedMult =
+    ai.id === 'boss_shadow_inferno' ? (ai.bossPhase === 2 ? 1.55 : 1.42) : 1.0;
+  const speed =
+    (BASE_MOVE_SPEED * 0.84 + TIERS[ai.armorTier].speedBonus) *
+    surgeMult *
+    lastBreathMult *
+    infernoSpeedMult;
   // Readable weapon-aware AI spacing archetypes:
   // Dagger circles/flanks close, Spear holds outer tipper sweetspot, Axe advances steadily, Ranged kites cleanly
   const preferredDist =
@@ -2572,6 +2630,32 @@ function updateAiFighter(
       if (ai.actionTimer <= 0) ai.action = 'move';
       return;
     }
+  }
+
+  // Boss IV (Shadow Inferno): Aggressive rush-down/flank dashes (1.6s CD Phase 1, 1.15s CD Phase 2)!
+  if (
+    ai.id === 'boss_shadow_inferno' &&
+    ai.dashCooldown <= 0 &&
+    dist > 3.6 &&
+    dist < 14 &&
+    rng() < (ai.bossPhase === 2 ? 1.35 : 0.9) * dt
+  ) {
+    const dashDirX = dirX * 0.78 + strafeX * 0.62;
+    const dashDirZ = dirZ * 0.78 + strafeZ * 0.62;
+    const dMag = Math.hypot(dashDirX, dashDirZ) || 1;
+    ai.facingAngle = Math.atan2(dashDirX, dashDirZ);
+    ai.vx = (dashDirX / dMag) * DASH_SPEED * 1.1;
+    ai.vz = (dashDirZ / dMag) * DASH_SPEED * 1.1;
+    setFighterAction(ai, 'dash', DASH_DURATION * 0.9);
+    ai.dashCooldown = ai.bossPhase === 2 ? 1.15 : 1.6;
+    events.push({
+      type: 'dash',
+      fighterId: ai.id,
+      x: ai.x,
+      z: ai.z,
+      angle: ai.facingAngle,
+    });
+    return;
   }
 
   // Shadow King Phase 2 fake-out dash right before Heavy Trident strikes!
@@ -2657,10 +2741,10 @@ function updateAiFighter(
     }
   }
 
-  // Shadow King / Warlord / Storm Phase 2: Expanding Shadow Shockwave Ring (players cleanly Dash through with i-frames!)
+  // Shadow King / Warlord / Storm / Inferno Phase 2: Expanding Shadow Shockwave Ring (players cleanly Dash through with i-frames!)
   if (ai.isBoss && ai.bossPhase === 2 && (ai.bossRingCooldown ?? 0) <= 0 && dist <= 13.5) {
-    const isShadowStorm = ai.id === 'boss_shadow_storm';
-    ai.bossRingCooldown = isShadowStorm ? 5.0 : BOSS_RING_COOLDOWN;
+    const isFastRingBoss = ai.id === 'boss_shadow_storm' || ai.id === 'boss_shadow_inferno';
+    ai.bossRingCooldown = isFastRingBoss ? 5.0 : BOSS_RING_COOLDOWN;
     setFighterAction(ai, 'casting_special', 0.45);
     const ring: ActiveBossRing = {
       id: nextUid('ring'),
@@ -2670,7 +2754,7 @@ function updateAiFighter(
       z: ai.z,
       radius: 1.2,
       maxRadius: BOSS_RING_MAX_RADIUS,
-      speed: isShadowStorm ? 13.5 : BOSS_RING_SPEED,
+      speed: isFastRingBoss ? 13.5 : BOSS_RING_SPEED,
       hitFighterIds: [],
     };
     state.bossRings.push(ring);
@@ -2703,6 +2787,46 @@ function updateAiFighter(
     ai.dashCooldown = 2.8;
     events.push({ type: 'dash', fighterId: ai.id, x: ai.x, z: ai.z, angle: Math.atan2(backX, backZ) });
     return;
+  }
+
+  // Boss IV (Shadow Inferno): Blazing fast Fireballs (3-Fireball Fan in Phase 2!) at mid/long range (> 4.0u)
+  if (ai.id === 'boss_shadow_inferno' && ai.attackCooldown <= 0 && dist > 4.0 && dist <= 20) {
+    const shootFireball = ai.bossPhase === 2 ? rng() < 0.72 : rng() < 0.56;
+    if (shootFireball) {
+      ai.attackCooldown = ai.bossPhase === 2 ? 0.62 : 0.85;
+      setFighterAction(ai, 'attack', 0.3);
+      const fanIndices = ai.bossPhase === 2 ? [-1, 0, 1] : [0];
+      for (const idx of fanIndices) {
+        const ang = ai.facingAngle + idx * 0.22;
+        state.projectiles.push({
+          id: nextUid('ifball'),
+          ownerId: ai.id,
+          teamId: ai.teamId,
+          weaponId: 'sword',
+          weaponTier: 'shadow_king',
+          x: ai.x + Math.sin(ang) * 1.25,
+          y: 1.4,
+          z: ai.z + Math.cos(ang) * 1.25,
+          vx: Math.sin(ang) * 24,
+          vy: 0,
+          vz: Math.cos(ang) * 24,
+          age: 0,
+          maxAge: 1.0,
+          aoeRadius: 2.5,
+          isExplosive: false,
+          isFireball: true,
+          hitsDamage: 1,
+        });
+      }
+      events.push({
+        type: 'boss_fireball',
+        attackerId: ai.id,
+        x: ai.x,
+        z: ai.z,
+        angle: ai.facingAngle,
+      });
+      return;
+    }
   }
 
   // Boss III (Shadow Storm): 2x Combat Pressure — 2-Bolt Piercing Lightning Volley in Phase 1, 5-Bolt Storm Fan in Phase 2!
