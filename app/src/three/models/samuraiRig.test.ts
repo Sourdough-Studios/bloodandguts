@@ -412,6 +412,10 @@ describe('combatVfx — Pooled 3D Combat & Special Ability VFX', () => {
     expect(countPointLights(lShuriken.group)).toBe(0);
     expect(() => lShuriken.dispose()).not.toThrow();
 
+    // Boss IV Shadow Inferno: Parabolic Jump Launch & Slam VFX
+    vfx.spawnBossJumpLaunch(0, 0);
+    vfx.spawnBossJumpSlam(4, -2, 3.8);
+
     expect(countPointLights(vfx.group)).toBe(0);
 
     // Advance 2 seconds in 60fps steps to exercise full lifecycle

@@ -7,6 +7,7 @@ export const SAMURAI_ANIM_STATES = [
   'idle',
   'run',
   'dash',
+  'jump',
   'melee_slash',
   'melee_thrust',
   'melee_cleave',
@@ -2282,6 +2283,54 @@ export function updateSamuraiAnimation(
       weaponMountX = baseGripX - 0.22;
       capeTarget = 0.38;
       blend = 28;
+      break;
+    }
+
+    case 'jump': {
+      // Airborne meteoric plunge-leap pose: tucked knees, sword raised overhead -> snapping downward cleave, billowing cape!
+      const prog = explicitProgress !== undefined ? explicitProgress : Math.min(1, st / 0.78);
+      if (prog < 0.65) {
+        const u = prog / 0.65;
+        const coil = Math.sin(u * Math.PI * 0.5);
+        hipsY = 0.96 + coil * 0.08;
+        torsoRotX = 0.22 * coil;
+        headRotX = -0.18 * coil;
+        // Tucked airborne knees
+        leftLegX = -0.78 * coil;
+        leftKneeX = 1.25 * coil;
+        rightLegX = -0.35 * coil;
+        rightKneeX = 1.05 * coil;
+        // Sword raised high overhead in a two-handed meteoric cleave
+        rightArmX = -2.65 * coil;
+        rightElbowX = -0.52 * coil;
+        rightArmZ = -0.22;
+        leftArmX = -2.25 * coil;
+        leftElbowX = -0.68 * coil;
+        leftArmZ = 0.28;
+        weaponMountX = baseGripX - 0.35 * coil;
+        capeTarget = 0.45;
+        blend = 26;
+      } else {
+        // Plunge descent: snapping downward meteoric cleave into the turf!
+        const u = Math.min(1, (prog - 0.65) / 0.35);
+        const snap = u * u;
+        hipsY = 0.96 - snap * 0.14;
+        torsoRotX = 0.22 + snap * 0.28;
+        headRotX = -0.18 + snap * 0.24;
+        leftLegX = -0.78 + snap * 0.52;
+        leftKneeX = 1.25 - snap * 0.65;
+        rightLegX = -0.35 + snap * 0.65;
+        rightKneeX = 1.05 - snap * 0.55;
+        rightArmX = -2.65 + snap * 2.15;
+        rightElbowX = -0.52 + snap * 0.35;
+        rightArmZ = -0.22;
+        leftArmX = -2.25 + snap * 1.65;
+        leftElbowX = -0.68 + snap * 0.35;
+        leftArmZ = 0.28;
+        weaponMountX = baseGripX - 0.35 + snap * 0.9;
+        capeTarget = 0.45;
+        blend = 36;
+      }
       break;
     }
 

@@ -122,6 +122,10 @@ export interface SoundEngine {
   playArmorLightning(): void;
   /** Deep whooshing furnace ignition + crackling fire roar for Shadow Warlord fireballs. */
   playFireballLaunch(): void;
+  /** Explosive upward wind-whoosh + flame burst for Shadow Inferno parabolic jump launch. */
+  playBossJumpLaunch(): void;
+  /** Meteoric ground-slam impact + fiery sub-boom for Shadow Inferno jump slam landing. */
+  playBossJumpSlam(): void;
   /** Sparkling Hydrobucks coin cascade for shop purchases. */
   playPurchase(): void;
   /** Releases event listeners and closes the AudioContext cleanly. */
@@ -248,6 +252,8 @@ const THROTTLE_WINDOWS_SEC: Record<string, number> = {
   projectile_deflect: 0.045,
   armor_lightning: 0.075,
   fireball_launch: 0.07,
+  boss_jump_launch: 0.12,
+  boss_jump_slam: 0.12,
   last_hit: 0.75,
   ko_thud: 0.16,
   ui_click: 0.065,
@@ -3417,6 +3423,113 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     }, 'fireball_launch');
   };
 
+  const playBossJumpLaunch = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      const j = pitchJitter(0.05);
+      // Ground-kick ignition sub-thump
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 122 * j,
+        endFreq: 46 * j,
+        startTime: now,
+        duration: 0.22,
+        peakGain: 0.42,
+        attack: 0.003,
+      });
+      // Explosive upward wind-whoosh lift
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now,
+        duration: 0.36,
+        peakGain: 0.36,
+        attack: 0.014,
+        filterType: 'bandpass',
+        startFreq: 300 * j,
+        endFreq: 2450 * j,
+        q: 1.5,
+      });
+      // Rising flame-jet ignition swell
+      playTone(audioCtx, bus, {
+        type: 'sawtooth',
+        startFreq: 140 * j,
+        endFreq: 320 * j,
+        startTime: now + 0.01,
+        duration: 0.32,
+        peakGain: 0.16,
+        attack: 0.018,
+        filterType: 'lowpass',
+        filterStartFreq: 440 * j,
+        filterEndFreq: 1500 * j,
+        filterQ: 1.8,
+      });
+      // Flame spark burst
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now + 0.02,
+        duration: 0.14,
+        peakGain: 0.2,
+        attack: 0.004,
+        filterType: 'bandpass',
+        startFreq: 2400 * j,
+        endFreq: 4600 * j,
+        q: 2.2,
+      });
+    }, 'boss_jump_launch');
+  };
+
+  const playBossJumpSlam = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      const j = pitchJitter(0.04);
+      // Heavy war-taiko impact slam
+      playTaikoHit(audioCtx, bus, now, 1.0);
+      // Meteoric sub-crater drop
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 128 * j,
+        endFreq: 22 * j,
+        startTime: now,
+        duration: 0.62,
+        peakGain: 0.56,
+        attack: 0.003,
+      });
+      // Explosive granite/crater crack
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now,
+        duration: 0.18,
+        peakGain: 0.42,
+        attack: 0.002,
+        filterType: 'bandpass',
+        startFreq: 1850 * j,
+        endFreq: 260 * j,
+        q: 1.1,
+      });
+      // Rolling fiery crater sub-rumble
+      playNoise(audioCtx, bus, {
+        buffer: rumbleNoise ?? whiteNoise,
+        startTime: now + 0.01,
+        duration: 0.72,
+        peakGain: 0.44,
+        attack: 0.01,
+        filterType: 'lowpass',
+        startFreq: 820 * j,
+        endFreq: 95,
+        q: 0.9,
+      });
+      // Searing molten ember spray
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now + 0.03,
+        duration: 0.28,
+        peakGain: 0.18,
+        attack: 0.008,
+        filterType: 'highpass',
+        startFreq: 2600 * j,
+        endFreq: 4800 * j,
+      });
+    }, 'boss_jump_slam');
+  };
+
   const playVictory = (): void => {
     withAudio((audioCtx, bus, now) => {
       // Respect the 0.8s KO hit-stop/slow-mo impact beat before launching the Victory fanfare
@@ -3696,6 +3809,8 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     playProjectileDeflect,
     playArmorLightning,
     playFireballLaunch,
+    playBossJumpLaunch,
+    playBossJumpSlam,
     playVictory,
     playDefeat,
     playUiClick,

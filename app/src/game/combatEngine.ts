@@ -79,6 +79,9 @@ export const GOLD_SHOT_BEAM_HALF_WIDTH = 2.6;
 export const BOSS_RING_COOLDOWN = 7.5;
 export const BOSS_RING_MAX_RADIUS = 16;
 export const BOSS_RING_SPEED = 11.5;
+export const BOSS_JUMP_DURATION = 0.66;
+export const BOSS_JUMP_APEX = 5.6;
+export const BOSS_JUMP_SLAM_RADIUS = 4.4;
 export const FFA_STORM_START_SECONDS = 45;
 export const FFA_STORM_SHRINK_DURATION = 35;
 export const FFA_STORM_MIN_RADIUS = 8.5;
@@ -850,14 +853,16 @@ export function createMatch(options: CreateMatchOptions): MatchState {
       z: -11,
       facingAngle: 0,
       potions: {
-        flame_resistance_potion: 4,
-        water_bottle: 4,
-        gold_resistance_potion: 4,
+        flame_resistance_potion: 6,
+        water_bottle: 6,
+        gold_resistance_potion: 6,
       },
     });
-    // Boss IV: 30 hits baseline!
+    // Boss IV: 30 hits baseline + Fast Rechargeable Parabolic Jump Slam!
     infernoBoss.maxHits = 30;
     infernoBoss.hitsRemaining = 30;
+    infernoBoss.jumpCooldown = 2.0;
+    infernoBoss.jumpY = 0;
     fighters.push(infernoBoss);
   }
 
@@ -1187,8 +1192,11 @@ function applyHitsToFighter(
 ): void {
   if (!target.alive || hits <= 0) return;
 
-  // Dash i-frames: crisp dodge window while dashing
+  // Dash i-frames & high-altitude jump immunity (jumpY > 1.8)
   if (!bypassDashIframe && target.action === 'dash' && target.actionTimer > 0) {
+    return;
+  }
+  if ((target.jumpY ?? 0) > 1.8) {
     return;
   }
 
@@ -1697,8 +1705,8 @@ function executeAttack(
         : 0.65
       : attacker.id === 'boss_shadow_inferno'
         ? attacker.bossPhase === 2
-          ? 0.55
-          : 0.68
+          ? 0.42
+          : 0.52
         : attacker.bossPhase === 2
           ? 0.78
           : 1.0;
@@ -2001,9 +2009,11 @@ function executeAttack(
         continue;
       }
 
+      const strikeHits =
+        isHeavyStrike && attacker.id === 'boss_shadow_inferno' ? 2 : weapon.hitsPerStrike;
       applyHitsToFighter(
         target,
-        weapon.hitsPerStrike,
+        strikeHits,
         attacker.id,
         attacker.weaponId,
         fighters,
@@ -2388,9 +2398,14 @@ export function triggerSpecialAbility(
     })
     .map((f) => f.id);
 
-  const stormSpecialScale = caster.id === 'boss_shadow_storm' ? 0.68 : 1.0;
+  const bossSpecialScale =
+    caster.id === 'boss_shadow_inferno'
+      ? 0.55
+      : caster.id === 'boss_shadow_storm'
+        ? 0.68
+        : 1.0;
   caster.specialCooldown =
-    spec.cooldown * tierScale * stormSpecialScale * (caster.bossPhase === 2 ? 0.78 : 1.0);
+    spec.cooldown * tierScale * bossSpecialScale * (caster.bossPhase === 2 ? 0.78 : 1.0);
   setFighterAction(caster, 'casting_special', 0.55);
 
   const telegraphDuration = caster.zenOverdrive
@@ -2442,8 +2457,9 @@ function updateAiFighter(
 ): void {
   if (!ai.alive) return;
 
-  // Respect staggered / guard_broken / heavy_windup / whiff-recovery windows so parries, guard-breaks & whiff-punishes shine!
+  // Respect airborne jump, staggered / guard_broken / heavy_windup / whiff-recovery windows!
   if (
+    ai.action === 'jump' ||
     ai.action === 'staggered' ||
     ai.action === 'guard_broken' ||
     ai.heavyPending ||
@@ -2462,7 +2478,13 @@ function updateAiFighter(
       const dist = Math.hypot(ai.x - cast.targetX, ai.z - cast.targetZ);
       if (dist <= cast.radius + 1.0 && cast.elapsed > cast.telegraphDuration * 0.45) {
         const reactChance =
-          ai.id === 'boss_shadow_storm' ? 0.78 : ai.isBoss || ai.isAllyAcer ? 0.55 : 0.25;
+          ai.id === 'boss_shadow_inferno'
+            ? 0.85
+            : ai.id === 'boss_shadow_storm'
+              ? 0.78
+              : ai.isBoss || ai.isAllyAcer
+                ? 0.55
+                : 0.25;
         if (rng() < reactChance * dt * 4) {
           triggerDrinkPotion(ai, cast.counterPotion, events);
           break;
@@ -2487,14 +2509,21 @@ function updateAiFighter(
 
   const baseIq = getAiDefensiveIq(ai.armorTier, state.mode, state.tournamentRound);
   const aiIq: AiDefensiveIq =
-    ai.id === 'boss_shadow_storm'
+    ai.id === 'boss_shadow_inferno'
       ? {
-          guardChance: Math.min(0.75, baseIq.guardChance + 0.2),
-          parryRatio: Math.min(0.95, baseIq.parryRatio + 0.12),
-          dodgeChance: Math.min(0.88, baseIq.dodgeChance + 0.15),
-          heavyChance: Math.min(0.48, baseIq.heavyChance + 0.08),
+          guardChance: 0.62,
+          parryRatio: 0.92,
+          dodgeChance: 0.82,
+          heavyChance: 0.46,
         }
-      : baseIq;
+      : ai.id === 'boss_shadow_storm'
+        ? {
+            guardChance: Math.min(0.75, baseIq.guardChance + 0.2),
+            parryRatio: Math.min(0.95, baseIq.parryRatio + 0.12),
+            dodgeChance: Math.min(0.88, baseIq.dodgeChance + 0.15),
+            heavyChance: Math.min(0.48, baseIq.heavyChance + 0.08),
+          }
+        : baseIq;
 
   // Smart Anti-Spam AI: detect incoming enemy projectiles heading straight at this AI!
   for (const proj of state.projectiles) {
@@ -2585,7 +2614,7 @@ function updateAiFighter(
   const surgeMult = ai.spiritSurgeTimer > 0 ? 1.2 : 1.0;
   const lastBreathMult = ai.hitsRemaining === 1 ? 1.1 : 1.0;
   const infernoSpeedMult =
-    ai.id === 'boss_shadow_inferno' ? (ai.bossPhase === 2 ? 1.55 : 1.42) : 1.0;
+    ai.id === 'boss_shadow_inferno' ? (ai.bossPhase === 2 ? 1.72 : 1.55) : 1.0;
   const speed =
     (BASE_MOVE_SPEED * 0.84 + TIERS[ai.armorTier].speedBonus) *
     surgeMult *
@@ -2632,6 +2661,34 @@ function updateAiFighter(
     }
   }
 
+  // Boss IV (Shadow Inferno): Rechargeable Parabolic Jump Slam (3.5u..16u range)!
+  if (
+    ai.id === 'boss_shadow_inferno' &&
+    (ai.jumpCooldown ?? 0) <= 0 &&
+    dist >= 3.5 &&
+    dist <= 16
+  ) {
+    const landing = clampToArena(target.x, target.z, ARENA_RADIUS - 1.5, state.pillars);
+    ai.jumpOriginX = ai.x;
+    ai.jumpOriginZ = ai.z;
+    ai.jumpTargetX = landing.x;
+    ai.jumpTargetZ = landing.z;
+    ai.jumpY = 0.01;
+    ai.jumpCooldown = ai.bossPhase === 2 ? 2.4 : 3.6;
+    ai.vx = 0;
+    ai.vz = 0;
+    setFighterAction(ai, 'jump', BOSS_JUMP_DURATION);
+    events.push({
+      type: 'boss_jump_launch',
+      fighterId: ai.id,
+      x: ai.x,
+      z: ai.z,
+      targetX: landing.x,
+      targetZ: landing.z,
+    });
+    return;
+  }
+
   // Boss IV (Shadow Inferno): Aggressive rush-down/flank dashes (1.6s CD Phase 1, 1.15s CD Phase 2)!
   if (
     ai.id === 'boss_shadow_inferno' &&
@@ -2647,7 +2704,7 @@ function updateAiFighter(
     ai.vx = (dashDirX / dMag) * DASH_SPEED * 1.1;
     ai.vz = (dashDirZ / dMag) * DASH_SPEED * 1.1;
     setFighterAction(ai, 'dash', DASH_DURATION * 0.9);
-    ai.dashCooldown = ai.bossPhase === 2 ? 1.15 : 1.6;
+    ai.dashCooldown = ai.bossPhase === 2 ? 0.95 : 1.3;
     events.push({
       type: 'dash',
       fighterId: ai.id,
@@ -2743,8 +2800,9 @@ function updateAiFighter(
 
   // Shadow King / Warlord / Storm / Inferno Phase 2: Expanding Shadow Shockwave Ring (players cleanly Dash through with i-frames!)
   if (ai.isBoss && ai.bossPhase === 2 && (ai.bossRingCooldown ?? 0) <= 0 && dist <= 13.5) {
-    const isFastRingBoss = ai.id === 'boss_shadow_storm' || ai.id === 'boss_shadow_inferno';
-    ai.bossRingCooldown = isFastRingBoss ? 5.0 : BOSS_RING_COOLDOWN;
+    const isInferno = ai.id === 'boss_shadow_inferno';
+    const isStorm = ai.id === 'boss_shadow_storm';
+    ai.bossRingCooldown = isInferno ? 4.2 : isStorm ? 5.0 : BOSS_RING_COOLDOWN;
     setFighterAction(ai, 'casting_special', 0.45);
     const ring: ActiveBossRing = {
       id: nextUid('ring'),
@@ -2754,7 +2812,7 @@ function updateAiFighter(
       z: ai.z,
       radius: 1.2,
       maxRadius: BOSS_RING_MAX_RADIUS,
-      speed: isFastRingBoss ? 13.5 : BOSS_RING_SPEED,
+      speed: isInferno ? 14.5 : isStorm ? 13.5 : BOSS_RING_SPEED,
       hitFighterIds: [],
     };
     state.bossRings.push(ring);
@@ -2789,15 +2847,17 @@ function updateAiFighter(
     return;
   }
 
-  // Boss IV (Shadow Inferno): Blazing fast Fireballs (3-Fireball Fan in Phase 2!) at mid/long range (> 4.0u)
+  // Boss IV (Shadow Inferno): Brutal Fireballs — 2-Fireball Twin Volley (Phase 1) & 5-Fireball Inferno Fan (Phase 2)!
   if (ai.id === 'boss_shadow_inferno' && ai.attackCooldown <= 0 && dist > 4.0 && dist <= 20) {
-    const shootFireball = ai.bossPhase === 2 ? rng() < 0.72 : rng() < 0.56;
+    const shootFireball = ai.bossPhase === 2 ? rng() < 0.78 : rng() < 0.62;
     if (shootFireball) {
-      ai.attackCooldown = ai.bossPhase === 2 ? 0.62 : 0.85;
-      setFighterAction(ai, 'attack', 0.3);
-      const fanIndices = ai.bossPhase === 2 ? [-1, 0, 1] : [0];
-      for (const idx of fanIndices) {
-        const ang = ai.facingAngle + idx * 0.22;
+      ai.attackCooldown = ai.bossPhase === 2 ? 0.52 : 0.72;
+      setFighterAction(ai, 'attack', 0.28);
+      const fanOffsets = ai.bossPhase === 2 ? [-2, -1, 0, 1, 2] : [-0.5, 0.5];
+      const spread = ai.bossPhase === 2 ? 0.16 : 0.18;
+      const fbSpeed = ai.bossPhase === 2 ? 29 : 27;
+      for (const offset of fanOffsets) {
+        const ang = ai.facingAngle + offset * spread;
         state.projectiles.push({
           id: nextUid('ifball'),
           ownerId: ai.id,
@@ -2807,9 +2867,9 @@ function updateAiFighter(
           x: ai.x + Math.sin(ang) * 1.25,
           y: 1.4,
           z: ai.z + Math.cos(ang) * 1.25,
-          vx: Math.sin(ang) * 24,
+          vx: Math.sin(ang) * fbSpeed,
           vy: 0,
-          vz: Math.cos(ang) * 24,
+          vz: Math.cos(ang) * fbSpeed,
           age: 0,
           maxAge: 1.0,
           aoeRadius: 2.5,
@@ -3134,6 +3194,7 @@ function stepProjectiles(state: MatchState, dt: number, events: CombatEvent[]): 
 
     for (const fighter of state.fighters) {
       if (!fighter.alive || fighter.teamId === proj.teamId) continue;
+      if ((fighter.jumpY ?? 0) > 1.8) continue;
       if (proj.hitTargetIds?.includes(fighter.id)) continue;
       const dist = Math.hypot(fighter.x - proj.x, fighter.z - proj.z);
       if (dist <= FIGHTER_HIT_RADIUS + 0.35) {
@@ -3727,6 +3788,9 @@ export function stepMatch(
     if (typeof f.bossRingCooldown === 'number') {
       f.bossRingCooldown = Math.max(0, f.bossRingCooldown - dt);
     }
+    if (typeof f.jumpCooldown === 'number') {
+      f.jumpCooldown = Math.max(0, f.jumpCooldown - dt);
+    }
 
     // Samurai Flow accelerates Special Ability recharge (up to 1.9x faster at 6+ Flow!)
     const flowSpecialRate = f.flowCount >= 2 ? 1 + Math.min(f.flowCount, 6) * 0.15 : 1;
@@ -3793,14 +3857,97 @@ export function stepMatch(
 
     if (f.actionTimer > 0) {
       const wasDashing = f.action === 'dash';
+      const wasJumping = f.action === 'jump';
       f.actionTimer = Math.max(0, f.actionTimer - dt);
       f.actionProgress =
         f.actionDuration > 0
           ? Math.min(1, Math.max(0, 1 - f.actionTimer / f.actionDuration))
           : 1;
+
+      if (wasJumping) {
+        const ox = f.jumpOriginX ?? f.x;
+        const oz = f.jumpOriginZ ?? f.z;
+        const tx = f.jumpTargetX ?? f.x;
+        const tz = f.jumpTargetZ ?? f.z;
+        f.x = ox + (tx - ox) * f.actionProgress;
+        f.z = oz + (tz - oz) * f.actionProgress;
+        f.jumpY = Math.sin(f.actionProgress * Math.PI) * BOSS_JUMP_APEX;
+      }
+
       if (f.actionTimer <= 0 && f.action !== 'ko' && f.action !== 'guard') {
         if (wasDashing) {
           f.dashStrikeWindowTimer = DASH_STRIKE_WINDOW_SECONDS;
+        }
+        if (wasJumping) {
+          const landed = clampToArena(
+            f.jumpTargetX ?? f.x,
+            f.jumpTargetZ ?? f.z,
+            ARENA_RADIUS - 1.1,
+            state.pillars,
+          );
+          f.x = landed.x;
+          f.z = landed.z;
+          f.jumpY = 0;
+          events.push({
+            type: 'boss_jump_slam',
+            fighterId: f.id,
+            x: f.x,
+            z: f.z,
+            radius: BOSS_JUMP_SLAM_RADIUS,
+          });
+          for (const target of state.fighters) {
+            if (!target.alive || target.teamId === f.teamId) continue;
+            const d = Math.hypot(target.x - f.x, target.z - f.z);
+            if (d <= BOSS_JUMP_SLAM_RADIUS) {
+              applyHitsToFighter(
+                target,
+                2,
+                f.id,
+                f.weaponId,
+                state.fighters,
+                events,
+                state,
+                f.x,
+                f.z,
+                false,
+                true,
+                false,
+                'heavy',
+              );
+            }
+          }
+          // Phase 2 Jump Slam unleashes a 4-way radial Fireball cross-burst on impact!
+          if (f.bossPhase === 2) {
+            for (let k = 0; k < 4; k += 1) {
+              const ang = k * (Math.PI * 0.5);
+              state.projectiles.push({
+                id: nextUid('slamfb'),
+                ownerId: f.id,
+                teamId: f.teamId,
+                weaponId: f.weaponId,
+                weaponTier: f.armorTier,
+                x: f.x + Math.sin(ang) * 1.2,
+                y: 1.35,
+                z: f.z + Math.cos(ang) * 1.2,
+                vx: Math.sin(ang) * 25,
+                vy: 0,
+                vz: Math.cos(ang) * 25,
+                age: 0,
+                maxAge: 0.9,
+                aoeRadius: 2.5,
+                isExplosive: false,
+                isFireball: true,
+                hitsDamage: 1,
+              });
+            }
+            events.push({
+              type: 'boss_fireball',
+              attackerId: f.id,
+              x: f.x,
+              z: f.z,
+              angle: f.facingAngle,
+            });
+          }
         }
         f.action = 'idle';
         f.actionDuration = 0;

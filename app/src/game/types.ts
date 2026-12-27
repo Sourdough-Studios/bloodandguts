@@ -184,6 +184,7 @@ export type FighterActionState =
   | 'guard_broken'
   | 'staggered'
   | 'dash'
+  | 'jump'
   | 'casting_special'
   | 'drinking_potion'
   | 'hit'
@@ -205,6 +206,12 @@ export interface FighterState {
   bossPhase?: 1 | 2;
   bossSpecialCycleIndex?: number;
   bossRingCooldown?: number;
+  jumpCooldown?: number;
+  jumpY?: number;
+  jumpOriginX?: number;
+  jumpOriginZ?: number;
+  jumpTargetX?: number;
+  jumpTargetZ?: number;
   teamId: string;
   /** Your weapon is your name! */
   displayName: string;
@@ -653,6 +660,21 @@ export type CombatEvent =
       x: number;
       z: number;
       angle: number;
+    }
+  | {
+      type: 'boss_jump_launch';
+      fighterId: string;
+      x: number;
+      z: number;
+      targetX: number;
+      targetZ: number;
+    }
+  | {
+      type: 'boss_jump_slam';
+      fighterId: string;
+      x: number;
+      z: number;
+      radius: number;
     }
   | {
       type: 'attack';

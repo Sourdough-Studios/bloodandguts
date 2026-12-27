@@ -179,6 +179,8 @@ function mapFighterAnimState(fighter: FighterState, match: MatchState): SamuraiA
       return 'dash';
     case 'dash_strike':
       return 'melee_thrust';
+    case 'jump':
+      return 'jump';
     case 'drinking_potion':
       return 'drinking_potion';
     case 'staggered':
@@ -1467,6 +1469,19 @@ export function SceneViewport({
           soundEngine.playFireballLaunch();
           vfx.spawnFireballCast(ev.x, ev.z, ev.angle);
           shakeTrauma = Math.min(1, shakeTrauma + 0.24);
+        } else if (ev.type === 'boss_jump_launch') {
+          soundEngine.playBossJumpLaunch();
+          vfx.spawnBossJumpLaunch(ev.x, ev.z);
+          arena.addBlastImpulse(ev.x, ev.z, 5.5, 1.35);
+          shakeTrauma = Math.min(1, shakeTrauma + 0.25);
+        } else if (ev.type === 'boss_jump_slam') {
+          soundEngine.playBossJumpSlam();
+          hapticsEngine.wallSlam();
+          vfx.spawnBossJumpSlam(ev.x, ev.z, ev.radius);
+          arena.addBlastImpulse(ev.x, ev.z, ev.radius + 3.5, 2.3);
+          spawnPopup(ev.x, 2.25, ev.z, 'INFERNO SLAM!', '#fde047', '#dc2626', 1.28, 0.92);
+          postImpactFlash = Math.max(postImpactFlash, 0.85);
+          shakeTrauma = Math.min(1, shakeTrauma + 0.72);
         } else if (ev.type === 'potion_drink') {
           soundEngine.playPotionDrink();
           vfxOriginA.x = ev.x;
@@ -2026,7 +2041,7 @@ export function SceneViewport({
             const f = activeMatch.fighters[i];
             const rig = fighterRigs.get(f.id);
             if (rig) {
-              rig.root.position.set(f.x, 0, f.z);
+              rig.root.position.set(f.x, f.jumpY ?? 0, f.z);
               rig.root.rotation.y = f.facingAngle;
 
               const baseScale = f.isBoss ? 1.35 : f.positionRank === 'creator' ? 1.08 : 1.0;
@@ -2075,6 +2090,16 @@ export function SceneViewport({
               );
               rig.setRageMode(f.bossPhase === 2 || f.flowCount >= 5);
 
+              // Keep contactShadow grounded on the grass & subtly scaled while airborne during Boss Jump Slam
+              const jumpY = f.jumpY ?? 0;
+              if (jumpY > 0.01 && f.alive) {
+                rig.contactShadow.position.y = -jumpY / baseScale + 0.02;
+                const shadowScale = Math.max(0.45, 1 - jumpY * 0.08);
+                rig.contactShadow.scale.set(shadowScale, shadowScale, 1);
+              } else if (f.alive) {
+                rig.contactShadow.position.y = 0.02;
+              }
+
               // 16-segment blade-mounted dynamic ribbon trails + 12-tier elemental signatures
               const bladeActive =
                 f.alive &&
@@ -2116,13 +2141,23 @@ export function SceneViewport({
             const ring = indicatorRings.get(f.id);
             if (ring) {
               ring.visible = f.alive;
-              ring.position.set(f.x, 0.04, f.z);
-              const baseRingScale = f.isBoss ? 1.35 : 1.0;
-              if (f.activeCounterPotion) {
-                const pulse = baseRingScale * (1.15 + Math.sin(elapsed * 16) * 0.12);
-                ring.scale.setScalar(pulse);
+              if (
+                f.action === 'jump' &&
+                f.jumpTargetX !== undefined &&
+                f.jumpTargetZ !== undefined
+              ) {
+                ring.position.set(f.jumpTargetX, 0.08, f.jumpTargetZ);
+                const slamPulse = 3.5 + Math.sin(elapsed * 26) * 0.25;
+                ring.scale.setScalar(slamPulse);
               } else {
-                ring.scale.setScalar(baseRingScale);
+                ring.position.set(f.x, 0.04, f.z);
+                const baseRingScale = f.isBoss ? 1.35 : 1.0;
+                if (f.activeCounterPotion) {
+                  const pulse = baseRingScale * (1.15 + Math.sin(elapsed * 16) * 0.12);
+                  ring.scale.setScalar(pulse);
+                } else {
+                  ring.scale.setScalar(baseRingScale);
+                }
               }
             }
           }

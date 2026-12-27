@@ -2072,7 +2072,7 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     expect(inferno.displayName).toBe('Sword');
     expect(inferno.armorTier).toBe('shadow_king');
     expect(inferno.maxHits).toBe(30);
-    expect(inferno.potions.flame_resistance_potion).toBe(4);
+    expect(inferno.potions.flame_resistance_potion).toBe(6);
 
     // Co-op allyAcer gives +10 bonus hits (40 total)
     const coopInferno = createMatch({
@@ -2083,7 +2083,7 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     });
     expect(coopInferno.fighters.find((f) => f.isBoss)?.maxHits).toBe(40);
 
-    // Faster movement speed (1.42x Phase 1 -> > 10 u/s)
+    // Faster movement speed (1.55x Phase 1 -> > 11 u/s)
     player.x = 0;
     player.z = 12;
     inferno.x = 0;
@@ -2092,29 +2092,108 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     inferno.attackCooldown = 99;
     inferno.specialCooldown = 99;
     inferno.bossRingCooldown = 99;
+    inferno.jumpCooldown = 99;
     stepMatch(match, IDLE_INPUT, 0.04, () => 0.99);
-    expect(Math.hypot(inferno.vx, inferno.vz)).toBeGreaterThan(10.0);
+    expect(Math.hypot(inferno.vx, inferno.vz)).toBeGreaterThan(11.0);
 
-    // Shoots blazing Fireball in Phase 1
+    // Phase 1 shoots 2-Fireball Twin Volley!
     inferno.x = 0;
     inferno.z = 2;
     inferno.attackCooldown = 0;
     const fbEvs = stepMatch(match, IDLE_INPUT, 0.016, () => 0.1);
     expect(fbEvs.some((e) => e.type === 'boss_fireball' && e.attackerId === inferno.id)).toBe(true);
-    expect(match.projectiles.filter((p) => p.isFireball)).toHaveLength(1);
+    expect(match.projectiles.filter((p) => p.isFireball)).toHaveLength(2);
 
-    // Phase 2 shoots 3-Fireball Fan!
+    // Phase 2 shoots 5-Fireball Inferno Fan!
     match.projectiles = [];
     inferno.bossPhase = 2;
     inferno.attackCooldown = 0;
     const fanEvs = stepMatch(match, IDLE_INPUT, 0.016, () => 0.1);
     expect(fanEvs.some((e) => e.type === 'boss_fireball')).toBe(true);
-    expect(match.projectiles.filter((p) => p.isFireball)).toHaveLength(3);
+    expect(match.projectiles.filter((p) => p.isFireball)).toHaveLength(5);
 
     // Victory Prize awards 15,000 HB + unlockedFireballs
     const prize = generateVictoryPrize('shadow_inferno', profiles.normal, undefined, makeSeededRng(909));
     expect(prize.hydrobucks).toBe(15000);
     expect(prize.unlockedFireballs).toBe(true);
     expect(prize.headline).toBe('Shadow Inferno Defeated!');
+  });
+
+  it('launches Shadow Inferno into a brutal 2-hit parabolic Jump Slam + Phase 2 4-way Fireball cross-burst + 3.6s/2.4s recharge', () => {
+    const profiles = createDefaultProfiles();
+    const match = createMatch({ mode: 'shadow_inferno', profile: profiles.normal, rng: makeSeededRng(910) });
+    match.phase = 'fighting';
+    match.introTimer = 0;
+
+    const player = match.fighters.find((f) => f.isPlayer)!;
+    const inferno = match.fighters.find((f) => f.isBoss)!;
+    expect(inferno.jumpCooldown).toBe(2.0);
+    expect(inferno.jumpY).toBe(0);
+
+    // 1. Trigger Jump Launch when jumpCooldown <= 0 and player is 8u away -> Phase 1 recharge 3.6s
+    player.x = 0;
+    player.z = 8;
+    player.hitsRemaining = 10;
+    player.maxHits = 10;
+    player.guardActive = false;
+    inferno.x = 0;
+    inferno.z = 0;
+    inferno.jumpCooldown = 0;
+    inferno.attackCooldown = 99;
+    inferno.specialCooldown = 99;
+    inferno.bossRingCooldown = 99;
+
+    const launchEvs = stepMatch(match, IDLE_INPUT, 0.02, makeSeededRng(910));
+    expect(launchEvs.some((e) => e.type === 'boss_jump_launch' && e.fighterId === inferno.id)).toBe(true);
+    expect(inferno.action).toBe('jump');
+    expect(inferno.jumpCooldown).toBe(3.6);
+
+    // 2. Step through 0.66s arc -> reaches jumpY > 4 at apex and lands with 2-hit boss_jump_slam (10 -> 8)!
+    let maxJumpY = 0;
+    let slammed = false;
+    for (let i = 0; i < 30; i += 1) {
+      match.hitstopTimer = 0;
+      const evs = stepMatch(match, IDLE_INPUT, 0.04, makeSeededRng(910));
+      if ((inferno.jumpY ?? 0) > maxJumpY) maxJumpY = inferno.jumpY ?? 0;
+      if (evs.some((e) => e.type === 'boss_jump_slam' && e.fighterId === inferno.id)) {
+        slammed = true;
+        break;
+      }
+    }
+    expect(maxJumpY).toBeGreaterThan(4.0);
+    expect(slammed).toBe(true);
+    expect(inferno.jumpY).toBe(0);
+    expect(player.hitsRemaining).toBe(8); // Lethal 2-hit Jump Slam!
+
+    // 3. Phase 2 Jump Slam recharges at 2.4s & unleashes 4-way radial Fireball cross-burst on landing!
+    match.hitstopTimer = 0;
+    match.projectiles = [];
+    inferno.bossPhase = 2;
+    inferno.jumpCooldown = 0.02;
+    player.x = 0;
+    player.z = -10;
+    inferno.x = 0;
+    inferno.z = 0;
+    inferno.attackCooldown = 99;
+    inferno.specialCooldown = 99;
+    const secondLaunch = stepMatch(match, IDLE_INPUT, 0.03, makeSeededRng(910));
+    expect(secondLaunch.some((e) => e.type === 'boss_jump_launch' && e.fighterId === inferno.id)).toBe(true);
+    expect(inferno.jumpCooldown).toBe(2.4);
+
+    // Player dodges diagonally out of the landing zone so all 4 cardinal cross-burst fireballs remain in flight
+    player.x = 8;
+    player.z = -16;
+
+    let phase2Slammed = false;
+    for (let i = 0; i < 30; i += 1) {
+      match.hitstopTimer = 0;
+      const evs = stepMatch(match, IDLE_INPUT, 0.04, makeSeededRng(910));
+      if (evs.some((e) => e.type === 'boss_jump_slam')) {
+        phase2Slammed = true;
+        break;
+      }
+    }
+    expect(phase2Slammed).toBe(true);
+    expect(match.projectiles.filter((p) => p.isFireball)).toHaveLength(4);
   });
 });

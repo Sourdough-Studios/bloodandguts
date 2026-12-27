@@ -84,6 +84,10 @@ export interface CombatVfxManager {
   spawnArmorLightningImpact: (x: number, z: number, colorHex?: string | number) => void;
   /** Boss II Shadow Warlord: blazing furnace fireball cast flash + launch ring + fiery embers */
   spawnFireballCast: (x: number, z: number, angle: number) => void;
+  /** Boss IV Shadow Inferno: fiery upward ignition ring + rising sparks on parabolic jump launch */
+  spawnBossJumpLaunch: (x: number, z: number) => void;
+  /** Boss IV Shadow Inferno: explosive fiery crater shockwave + debris + molten fissure on jump slam */
+  spawnBossJumpSlam: (x: number, z: number, radius?: number) => void;
   spawnDashAfterimage: (origin: Vec3Like, yaw: number, colorHex?: number) => void;
   /** Phase 1 & Interplay VFX */
   spawnPerfectParry: (origin: Vec3Like) => void;
@@ -1903,6 +1907,99 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
         -1.0,
         0.92,
         0x241614
+      );
+    }
+  }
+
+  function spawnBossJumpLaunch(x: number, z: number): void {
+    const origin: Vec3Like = { x, y: 0, z };
+    spawnAnimeCrossFlash({ x, y: 0.65, z }, 0xff6b1a, 1.6);
+    spawnBurstRing(origin, 0.14, 0xff4d0a, 0xffe066, 0.45, 3.8, 0.4);
+    spawnBurstRing(origin, 0.3, 0xffcc33, 0xffffff, 0.25, 2.4, 0.28);
+
+    // 22 upward-jetting molten ignition sparks
+    for (let i = 0; i < 22; i++) {
+      const a = (i / 22) * Math.PI * 2 + (nextRand() - 0.5) * 0.2;
+      const r = 0.2 + nextRand() * 0.9;
+      emitAdditive(
+        x + Math.cos(a) * r,
+        0.18 + nextRand() * 0.5,
+        z + Math.sin(a) * r,
+        Math.cos(a) * (1.2 + nextRand() * 2.2),
+        5.5 + nextRand() * 5.2,
+        Math.sin(a) * (1.2 + nextRand() * 2.2),
+        0.42 + nextRand() * 0.26,
+        0.82 + nextRand() * 0.48,
+        -8,
+        0.96,
+        i % 3 === 0 ? 0xffffff : i % 2 === 0 ? 0xff4d0a : 0xffd23f
+      );
+    }
+
+    // 10 radial launch ash/dust puffs
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      const spd = 2.4 + nextRand() * 2.8;
+      emitAlpha(
+        x + Math.cos(a) * 0.35,
+        0.18,
+        z + Math.sin(a) * 0.35,
+        Math.cos(a) * spd,
+        1.2 + nextRand() * 1.4,
+        Math.sin(a) * spd,
+        0.44 + nextRand() * 0.22,
+        0.85 + nextRand() * 0.55,
+        -2.5,
+        0.92,
+        0x2a1d1a
+      );
+    }
+  }
+
+  function spawnBossJumpSlam(x: number, z: number, radius = 3.8): void {
+    const origin: Vec3Like = { x, y: 0, z };
+    const r = Math.max(2.5, radius);
+    spawnAnimeCrossFlash({ x, y: 0.95, z }, 0xff5500, 2.35);
+    spawnBurstRing(origin, 0.16, 0xff3b08, 0xffe066, 0.55, r * 1.48, 0.56);
+    spawnBurstRing(origin, 0.34, 0xffd700, 0xffffff, 0.35, r * 0.98, 0.38);
+    spawnGroundDecal(origin, 'fissure', Math.max(2.0, r * 0.65));
+
+    // 30 explosive radial molten sparks & crater shrapnel
+    for (let i = 0; i < 30; i++) {
+      const a = (i / 30) * Math.PI * 2 + (nextRand() - 0.5) * 0.18;
+      const spd = 4.6 + nextRand() * 7.2;
+      emitAdditive(
+        x + Math.cos(a) * 0.3,
+        0.25 + nextRand() * 0.55,
+        z + Math.sin(a) * 0.3,
+        Math.cos(a) * spd,
+        3.4 + nextRand() * 5.8,
+        Math.sin(a) * spd,
+        0.44 + nextRand() * 0.28,
+        0.92 + nextRand() * 0.6,
+        -16,
+        0.95,
+        i % 4 === 0 ? 0xffffff : i % 2 === 0 ? 0xff4500 : 0xffe066
+      );
+    }
+
+    // 16 dark volcanic crater dust & stone debris puffs
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2 + (nextRand() - 0.5) * 0.2;
+      const spd = 2.6 + nextRand() * 4.6;
+      const col = i % 3 === 0 ? 0x241614 : i % 3 === 1 ? 0x55574f : 0x3b2620;
+      emitAlpha(
+        x + Math.cos(a) * 0.45,
+        0.22 + nextRand() * 0.45,
+        z + Math.sin(a) * 0.45,
+        Math.cos(a) * spd,
+        1.8 + nextRand() * 3.4,
+        Math.sin(a) * spd,
+        0.52 + nextRand() * 0.28,
+        0.95 + nextRand() * 0.68,
+        -12,
+        0.92,
+        col
       );
     }
   }
@@ -3769,6 +3866,8 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     spawnArmorLightningCast,
     spawnArmorLightningImpact,
     spawnFireballCast,
+    spawnBossJumpLaunch,
+    spawnBossJumpSlam,
     spawnDashAfterimage,
     spawnPerfectParry,
     spawnGuardBlock,
