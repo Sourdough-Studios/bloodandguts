@@ -1360,6 +1360,10 @@ export const useGameStore = create<GameState>((set, get) => ({
               match.mode === 'tournament' && match.tournamentRound === 3
                 ? profile.tournamentWins + 1
                 : profile.tournamentWins,
+            bestDungeonFloor:
+              match.mode === 'dungeon'
+                ? Math.max(profile.bestDungeonFloor ?? 0, match.dungeonFloor ?? 100)
+                : profile.bestDungeonFloor,
           };
           profileChanged = true;
 

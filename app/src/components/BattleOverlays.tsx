@@ -515,11 +515,13 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                         ? 'Shadow Warlord Vanquished!'
                         : isShadowKingVictory
                           ? 'Shadow King Vanquished!'
-                          : isVictory
-                            ? 'Victory!'
-                            : matchHud.mode === 'dungeon'
-                              ? `Dungeon Run: Floor ${matchHud.dungeonFloor ?? 1}`
-                              : 'Defeat'}
+                          : isVictory && matchHud.mode === 'dungeon'
+                            ? 'FLOOR 100 CONQUERED!'
+                            : isVictory
+                              ? 'Victory!'
+                              : matchHud.mode === 'dungeon'
+                                ? `Dungeon Run: Floor ${matchHud.dungeonFloor ?? 1}`
+                                : 'Defeat'}
               </h2>
 
               {matchHud.mode === 'dungeon' && (

@@ -602,18 +602,18 @@ export const BattleHud: React.FC<BattleHudProps> = ({
               }`}
             >
               <span
-                className={`font-woodblock font-extrabold uppercase tracking-wider ${
+                className={`font-woodblock whitespace-nowrap font-extrabold uppercase tracking-wider ${
                   matchHud.practiceMode
                     ? 'text-[#7be2fa]'
                     : matchHud.mode === 'dungeon'
-                      ? 'text-[#6ee7b7]'
+                      ? 'text-[10px] text-[#6ee7b7] sm:text-xs'
                       : 'text-[#e8be5a]'
                 }`}
               >
                 {matchHud.practiceMode
                   ? 'Sparring Dojo'
                   : matchHud.mode === 'dungeon'
-                    ? `Dungeon · Floor ${matchHud.dungeonFloor ?? 1}`
+                    ? `Dungeon · Floor ${matchHud.dungeonFloor ?? 1}/100`
                     : matchHud.mode === 'tournament' && tournament
                       ? `${tournament.roundName} · R${tournament.round}/3`
                       : modeSpec.shortName}

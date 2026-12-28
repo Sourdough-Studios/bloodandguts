@@ -87,6 +87,7 @@ export const DUNGEON_GATE_X = 0;
 export const DUNGEON_GATE_Z = -19.5;
 export const DUNGEON_GATE_TRIGGER_RADIUS = 3.2;
 export const DUNGEON_HB_PER_FLOOR = 60;
+export const DUNGEON_MAX_FLOOR = 100;
 export const STORM_COOLDOWN_SECONDS = 14.0;
 export const STORM_RADIUS = 13.5;
 export const FFA_STORM_START_SECONDS = 45;
@@ -1298,6 +1299,29 @@ export function generateVictoryPrize(
     } else if (!profile.unlockedArmors.includes('shadow_king')) {
       unlockedArmors.push('shadow_king');
       unlockedWeaponTiers.push('shadow_king');
+    }
+  } else if (mode === 'dungeon') {
+    hydrobucks = 25000;
+    headline = 'Floor 100 Dungeon Conquered!';
+    potions.flame_resistance_potion = 3;
+    potions.water_bottle = 3;
+    potions.gold_resistance_potion = 3;
+    if (!profile.unlockedArmors.includes('golden_crown')) {
+      unlockedArmors.push('golden_crown');
+      unlockedWeaponTiers.push('golden_crown');
+    }
+    if (!profile.unlockedArmors.includes('shadow_king')) {
+      unlockedArmors.push('shadow_king');
+      unlockedWeaponTiers.push('shadow_king');
+    }
+    if (!profile.unlockedWeapons.includes('trident')) {
+      unlockedWeapons.push('trident');
+    }
+    if (!profile.lightningUnlocked) {
+      unlockedLightning = true;
+    }
+    if (!profile.fireballUnlocked) {
+      unlockedFireballs = true;
     }
   }
 
@@ -3993,13 +4017,21 @@ function checkMatchEnd(state: MatchState): void {
   const aliveEnemies = state.fighters.filter((f) => f.alive && f.teamId !== PLAYER_TEAM_ID);
 
   if (state.mode === 'dungeon') {
-    // In Dungeon Crawl, clearing a chamber opens the North Gate instead of ending the match!
+    // In Dungeon Crawl, Floors 1..99 open the North Gate; clearing Floor 100 ends in Grand Victory!
     if (alivePlayerTeam.length === 0) {
       state.phase = 'ko_finish';
       state.pendingOutcome = 'defeat';
       state.koSlowMoTimer = KO_SLOWMO_DURATION;
       state.winnerNames = aliveEnemies.map((f) => f.displayName);
       state.wonWithAcer = false;
+    } else if (aliveEnemies.length === 0 && (state.dungeonFloor ?? 1) >= DUNGEON_MAX_FLOOR) {
+      state.dungeonGateOpen = false;
+      state.dungeonClearedFloors = DUNGEON_MAX_FLOOR;
+      state.phase = 'ko_finish';
+      state.pendingOutcome = 'victory';
+      state.koSlowMoTimer = KO_SLOWMO_DURATION;
+      state.winnerNames = alivePlayerTeam.map((f) => f.displayName);
+      state.wonWithAcer = state.allyAcer && alivePlayerTeam.some((f) => f.isAllyAcer);
     }
     return;
   }
@@ -4522,8 +4554,12 @@ export function stepMatch(
 
   checkMatchEnd(state);
 
-  // Dungeon Crawl: clearing all chamber enemies opens the North Gate; walking/dashing into (0, -19.5) advances to floor + 1!
-  if (state.mode === 'dungeon' && state.phase === 'fighting') {
+  // Dungeon Crawl: clearing all chamber enemies on Floors 1..99 opens the North Gate; walking/dashing into (0, -19.5) advances to floor + 1!
+  if (
+    state.mode === 'dungeon' &&
+    state.phase === 'fighting' &&
+    (state.dungeonFloor ?? 1) < DUNGEON_MAX_FLOOR
+  ) {
     const playerFighter = state.fighters.find((f) => f.isPlayer && f.alive);
     const aliveEnemies = state.fighters.filter((f) => f.alive && f.teamId !== PLAYER_TEAM_ID);
     const gateX = state.dungeonGateX ?? DUNGEON_GATE_X;

@@ -18,6 +18,7 @@ import {
 } from './catalog';
 import {
   ARENA_PILLARS,
+  DUNGEON_MAX_FLOOR,
   FFA_STORM_MIN_RADIUS,
   FFA_STORM_START_SECONDS,
   RANGED_VOLLEY_BREATH_SECONDS,
@@ -2374,5 +2375,71 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
       const secondEvs = stepMatch(highMatch, { ...IDLE_INPUT, useStorm: true }, 0.02, makeSeededRng(43));
       expect(secondEvs.some((ev) => ev.type === 'storm_cast')).toBe(false);
     }
+  });
+
+  it('opens North Gate on Dungeon Floor 99 but ends in Grand Victory at Floor 100 with Conqueror prize', () => {
+    expect(DUNGEON_MAX_FLOOR).toBe(100);
+    const profiles = createDefaultProfiles();
+    const match = createMatch({
+      mode: 'dungeon',
+      profile: profiles.normal,
+      allyAcer: false,
+      rng: makeSeededRng(100),
+    });
+    match.phase = 'fighting';
+    match.introTimer = 0;
+
+    // Floor 99 clear -> opens North Gate, does NOT end match
+    match.dungeonFloor = 99;
+    match.dungeonGateOpen = false;
+    for (const f of match.fighters) {
+      if (!f.isPlayer) {
+        f.alive = false;
+        f.hitsRemaining = 0;
+      }
+    }
+    const f99Evs = stepMatch(match, IDLE_INPUT, 0.02, makeSeededRng(100));
+    expect(match.phase).toBe('fighting');
+    expect(match.dungeonGateOpen).toBe(true);
+    expect(f99Evs.some((e) => e.type === 'dungeon_gate_open' && e.floor === 99)).toBe(true);
+
+    // Advance into Floor 100 through the North Gate
+    const player = match.fighters.find((f) => f.isPlayer)!;
+    player.x = 0;
+    player.z = -19.0;
+    stepMatch(match, IDLE_INPUT, 0.02, makeSeededRng(100));
+    expect(match.dungeonFloor).toBe(100);
+    expect(match.dungeonGateOpen).toBe(false);
+
+    // Clearing Floor 100 ends in Grand Victory (NO North Gate!)
+    for (const f of match.fighters) {
+      if (!f.isPlayer) {
+        f.alive = false;
+        f.hitsRemaining = 0;
+      }
+    }
+    const f100Evs = stepMatch(match, IDLE_INPUT, 0.02, makeSeededRng(100));
+    expect(match.dungeonGateOpen).toBe(false);
+    expect(match.dungeonClearedFloors).toBe(100);
+    expect(match.phase).toBe('ko_finish');
+    expect(match.pendingOutcome).toBe('victory');
+    expect(f100Evs.some((e) => e.type === 'dungeon_gate_open')).toBe(false);
+
+    // Verify Floor 100 Conqueror prize (25,000 HB + 3 of each potion + unlocks; 0 HB for Creator)
+    const normalPrize = generateVictoryPrize('dungeon', profiles.normal, undefined, makeSeededRng(100));
+    expect(normalPrize.hydrobucks).toBe(25000);
+    expect(normalPrize.headline).toBe('Floor 100 Dungeon Conquered!');
+    expect(normalPrize.potions.flame_resistance_potion).toBe(3);
+    expect(normalPrize.potions.water_bottle).toBe(3);
+    expect(normalPrize.potions.gold_resistance_potion).toBe(3);
+    expect(normalPrize.unlockedArmors).toContain('golden_crown');
+    expect(normalPrize.unlockedArmors).toContain('shadow_king');
+    expect(normalPrize.unlockedWeapons).toContain('trident');
+    expect(normalPrize.unlockedLightning).toBe(true);
+    expect(normalPrize.unlockedFireballs).toBe(true);
+
+    const creatorPrize = generateVictoryPrize('dungeon', profiles.acer_creator, undefined, makeSeededRng(100));
+    expect(creatorPrize.hydrobucks).toBe(0);
+    expect(creatorPrize.isCreatorProfile).toBe(true);
   });
 });
