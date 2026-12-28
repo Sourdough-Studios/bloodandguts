@@ -22,6 +22,7 @@ import {
   FFA_STORM_MIN_RADIUS,
   FFA_STORM_START_SECONDS,
   RANGED_VOLLEY_BREATH_SECONDS,
+  SMOKE_BLIND_DURATION,
   SMOKE_BOMB_COOLDOWN,
   SMOKE_CLOUD_DURATION,
   SMOKE_CLOUD_RADIUS,
@@ -2825,14 +2826,18 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     enemy.action = 'heavy_windup';
     enemy.actionTimer = 0.3;
 
-    // 1. Player triggers Smoke Bomb -> cloud spawned, enemy staggered & windup interrupted, 8.0s CD, 0.45s i-frames, 2.4s stealth
+    // 1. Player triggers Smoke Bomb -> full-arena cloud (radius 26), blinds ALL opponents (4.0s) even across the arena, NEVER blinds caster, interrupts windups, 8s CD
+    expect(SMOKE_CLOUD_RADIUS).toBe(26.0);
+    expect(SMOKE_BLIND_DURATION).toBe(4.0);
+    enemy.x = 0;
+    enemy.z = -20.0; // across the arena!
     const evs = stepMatch(match, { ...IDLE_INPUT, useSmokeBomb: true }, 0.016, makeSeededRng(747));
     expect(
       evs.some(
         (e) =>
           e.type === 'smoke_bomb' &&
           e.fighterId === player.id &&
-          e.radius === SMOKE_CLOUD_RADIUS &&
+          e.radius === 26.0 &&
           e.duration === SMOKE_CLOUD_DURATION,
       ),
     ).toBe(true);
@@ -2840,8 +2845,24 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     expect(player.smokeBombCooldown).toBeCloseTo(SMOKE_BOMB_COOLDOWN, 2);
     expect(player.invulnTimer).toBeGreaterThanOrEqual(0.4);
     expect(player.smokeStealthTimer).toBeCloseTo(SMOKE_STEALTH_DURATION, 2);
+    expect(player.smokeBlindTimer).toBe(0); // Caster is NEVER blinded!
+    expect(enemy.smokeBlindTimer).toBeCloseTo(SMOKE_BLIND_DURATION, 2); // Opponent IS blinded!
     expect(enemy.heavyPending).toBe(false);
     expect(enemy.action).toBe('staggered');
+
+    // HUD snapshot exposes playerSmokeScreenActive & enemy smokeBlinded without blinding player
+    const hudSnap = buildMatchHudSnapshot(match);
+    expect(hudSnap.playerSmokeScreenActive).toBe(true);
+    expect(hudSnap.player?.smokeBlinded).toBe(false);
+    expect(hudSnap.enemies[0]?.smokeBlinded).toBe(true);
+    expect(hudSnap.enemies[0]?.smokeBlindTimer).toBeGreaterThan(3.5);
+
+    // Blinded timer decays smoothly back to 0 over 4.0s
+    for (let t = 0; t < 100; t += 1) {
+      stepMatch(match, IDLE_INPUT, 0.05, makeSeededRng(747));
+    }
+    expect(enemy.smokeBlindTimer).toBe(0);
+    expect(match.smokeClouds).toHaveLength(0);
 
     // Attacking cancels stealth
     stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(747));

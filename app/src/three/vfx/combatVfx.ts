@@ -1191,38 +1191,38 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
   }
   let smokeCloudCursor = 0;
 
-  function spawnSmokeCloud(x: number, z: number, radius = 4.2, duration = 4.0): void {
+  function spawnSmokeCloud(x: number, z: number, radius = 26.0, duration = 4.0): void {
     const slot = smokeCloudPool[smokeCloudCursor];
     smokeCloudCursor = (smokeCloudCursor + 1) % smokeCloudPool.length;
     slot.active = true;
     slot.age = 0;
     slot.duration = Math.max(0.5, duration);
-    slot.radius = Math.max(1.5, radius);
+    slot.radius = Math.max(2.0, Math.min(radius, 18.0));
     slot.root.visible = true;
     slot.root.position.set(x, 0, z);
     slot.root.rotation.y = nextRand() * Math.PI * 2;
-    slot.root.scale.setScalar(slot.radius * 0.45);
+    slot.root.scale.set(slot.radius * 0.45, slot.radius * 0.14, slot.radius * 0.45);
     for (let k = 0; k < slot.mats.length; k++) {
-      slot.mats[k].opacity = 0.64;
+      slot.mats[k].opacity = 0.36;
     }
-    slot.ringMat.opacity = 0.48;
+    slot.ringMat.opacity = 0.32;
 
-    // Instant ninja POOF! burst of swirling sumi-e smoke puffs
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2 + nextRand() * 0.25;
-      const spd = 2.4 + nextRand() * 3.8;
+    // Instant wide-spreading ninja POOF! blanket across the arena
+    for (let i = 0; i < 22; i++) {
+      const a = (i / 22) * Math.PI * 2 + nextRand() * 0.25;
+      const spd = 4.5 + nextRand() * 7.5;
       const col = i % 3 === 0 ? 0x334155 : i % 3 === 1 ? 0x475569 : 0x94a3b8;
       emitAlpha(
-        x + Math.cos(a) * 0.35,
-        0.55 + nextRand() * 0.85,
-        z + Math.sin(a) * 0.35,
+        x + Math.cos(a) * 0.65,
+        0.5 + nextRand() * 1.1,
+        z + Math.sin(a) * 0.65,
         Math.cos(a) * spd,
-        1.1 + nextRand() * 1.9,
+        0.9 + nextRand() * 1.8,
         Math.sin(a) * spd,
-        0.65 + nextRand() * 0.45,
-        1.35 + nextRand() * 0.85,
-        -1.6,
-        0.92,
+        0.75 + nextRand() * 0.55,
+        1.65 + nextRand() * 1.15,
+        -1.2,
+        0.93,
         col
       );
     }
@@ -4387,21 +4387,21 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
       s.age += safeDt;
       const p = s.age / s.duration;
       if (p >= 1) { s.active = false; s.root.visible = false; continue; }
-      const expandT = Math.min(1, s.age / 0.42);
+      const expandT = Math.min(1, s.age / 0.48);
       const easedExpand = 1 - (1 - expandT) * (1 - expandT);
-      const cloudScale = s.radius * (0.45 + 0.55 * easedExpand) * (1 + p * 0.14);
-      s.root.scale.set(cloudScale, cloudScale * 0.58, cloudScale);
-      s.root.rotation.y += safeDt * 0.42;
+      const cloudScale = s.radius * (0.45 + 0.55 * easedExpand) * (1 + p * 0.12);
+      s.root.scale.set(cloudScale, Math.min(3.8, cloudScale * 0.24), cloudScale);
+      s.root.rotation.y += safeDt * 0.36;
       const fadeOut = p > 0.7 ? (1 - p) / 0.3 : 1.0;
       for (let k = 0; k < s.puffs.length; k++) {
         const puff = s.puffs[k];
         const [, oy] = smokeOffsets[k];
         puff.position.y = oy + Math.sin(s.age * 2.1 + k * 1.3) * 0.08;
         puff.rotation.y += safeDt * (k % 2 === 0 ? 0.5 : -0.45);
-        s.mats[k].opacity = (k === 5 ? 0.5 : 0.62) * fadeOut;
+        s.mats[k].opacity = (k === 5 ? 0.28 : 0.36) * fadeOut;
       }
-      s.baseRing.scale.setScalar(0.95 + Math.sin(s.age * 3.2) * 0.05);
-      s.ringMat.opacity = 0.42 * fadeOut;
+      s.baseRing.scale.setScalar(0.96 + Math.sin(s.age * 3.2) * 0.04);
+      s.ringMat.opacity = 0.28 * fadeOut;
     }
   }
 

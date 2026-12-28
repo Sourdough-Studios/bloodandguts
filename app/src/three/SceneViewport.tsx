@@ -1583,8 +1583,18 @@ export function SceneViewport({
             hapticsEngine.dash();
           }
           vfx.spawnSmokeCloud(ev.x, ev.z, ev.radius, ev.duration);
-          arena.addBlastImpulse(ev.x, ev.z, ev.radius + 1.5, 1.0);
+          arena.addBlastImpulse(ev.x, ev.z, Math.min(ev.radius, 12), 1.0);
           spawnPopup(ev.x, 2.1, ev.z, 'SMOKE!', '#e2e8f0', '#475569', 1.18, 0.85);
+          const caster = match.fighters.find((f) => f.id === ev.fighterId);
+          if (caster) {
+            let blindedPopups = 0;
+            for (let k = 0; k < match.fighters.length && blindedPopups < 4; k++) {
+              const other = match.fighters[k];
+              if (!other.alive || other.teamId === caster.teamId) continue;
+              spawnPopup(other.x, 2.25, other.z, 'BLINDED!', '#cbd5e1', '#334155', 1.12, 0.95);
+              blindedPopups++;
+            }
+          }
           shakeTrauma = Math.min(1, shakeTrauma + 0.18);
         } else if (ev.type === 'potion_drink') {
           soundEngine.playPotionDrink();

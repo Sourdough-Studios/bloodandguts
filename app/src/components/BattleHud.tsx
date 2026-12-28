@@ -159,6 +159,9 @@ const EnemyCard: React.FC<{
   const bossPhase = (enemy as FighterHudSummary & { bossPhase?: 1 | 2 }).bossPhase;
   const isBossEnraged = isBoss && enemy.alive && bossPhase === 2;
   const isLastHit = showLastHit && enemy.alive && enemy.hitsRemaining === 1;
+  const isBlinded = Boolean(
+    (enemy as FighterHudSummary & { smokeBlinded?: boolean }).smokeBlinded && enemy.alive,
+  );
 
   return (
     <div
@@ -210,6 +213,10 @@ const EnemyCard: React.FC<{
           {isLastHit ? (
             <span className="hanko-stamp shrink-0 -rotate-2 px-1.5 py-0 text-[9px] font-black uppercase tracking-wider">
               LAST HIT!
+            </span>
+          ) : isBlinded ? (
+            <span className="font-stat shrink-0 whitespace-nowrap border border-[#94a3b8] bg-[#1e293b] px-1.5 py-0 text-[9px] font-black uppercase tracking-wider text-[#e2e8f0]">
+              BLINDED
             </span>
           ) : isBossEnraged ? (
             <span className="hanko-stamp shrink-0 -rotate-2 px-1.5 py-0 text-[9px] font-black uppercase tracking-wider">
@@ -387,6 +394,14 @@ export const BattleHud: React.FC<BattleHudProps> = ({
   const smokeBombCooldown = player.smokeBombCooldown ?? 0;
   const smokeReady = Boolean(smokeBombCooldown <= 0.05 && player.alive);
   const smokeActive = Boolean(player.smokeStealthActive && player.alive);
+  const playerBlinded = Boolean(
+    (player as FighterHudSummary & { smokeBlinded?: boolean }).smokeBlinded && player.alive,
+  );
+  const playerBlindTimer =
+    (player as FighterHudSummary & { smokeBlindTimer?: number }).smokeBlindTimer ?? 0;
+  const playerSmokeScreenActive = Boolean(
+    (matchHud as typeof matchHud & { playerSmokeScreenActive?: boolean }).playerSmokeScreenActive,
+  );
   const attackReady = player.attackCooldown <= 0.05 && player.alive;
   const viewLabel = viewMode.toUpperCase();
 
@@ -425,6 +440,44 @@ export const BattleHud: React.FC<BattleHudProps> = ({
 
   return (
     <>
+      {/* Full-Screen Sumi-e Smoke Screen Overlay (Zero backdrop-filter, behind z-20 HUD controls) */}
+      {(playerBlinded || playerSmokeScreenActive) && (
+        <div
+          aria-hidden={!playerBlinded}
+          className="pointer-events-none fixed inset-0 z-10 transition-opacity duration-300"
+          style={
+            playerBlinded
+              ? {
+                  opacity: Math.max(0.25, Math.min(1, 0.35 + playerBlindTimer * 0.45)),
+                  background:
+                    'radial-gradient(circle at 30% 35%, rgba(71,85,105,0.42) 0%, transparent 50%), radial-gradient(circle at 72% 65%, rgba(51,65,85,0.48) 0%, transparent 55%), radial-gradient(circle at 50% 48%, rgba(28,36,48,0.84) 0%, rgba(15,23,34,0.92) 65%, rgba(9,13,20,0.96) 100%)',
+                }
+              : {
+                  opacity: 1,
+                  background:
+                    'radial-gradient(circle at 22% 28%, rgba(148,163,184,0.22) 0%, transparent 45%), radial-gradient(circle at 78% 72%, rgba(100,116,139,0.24) 0%, transparent 48%), radial-gradient(circle at 50% 50%, rgba(71,85,105,0.14) 0%, rgba(51,65,85,0.28) 58%, rgba(15,23,42,0.54) 100%)',
+                }
+          }
+        >
+          {playerBlinded && (
+            <div className="flex h-full w-full items-center justify-center px-4">
+              <div
+                role="status"
+                className={`${
+                  reducedMotion ? '' : 'animate-pulse '
+                }woodblock-panel font-stat flex items-center gap-2 border-2 border-[#94a3b8] bg-[#0f172a]/95 px-4 py-2 text-xs font-black uppercase tracking-[0.16em] text-[#e2e8f0] shadow-2xl sm:text-sm`}
+              >
+                <Cloud className="h-4 w-4 shrink-0 text-[#cbd5e1]" aria-hidden="true" />
+                <span>BLINDED BY SMOKE!</span>
+                {playerBlindTimer > 0.05 && (
+                  <span className="text-[#94a3b8]">{playerBlindTimer.toFixed(1)}s</span>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       <div
         className="pointer-events-none fixed inset-x-0 top-0 z-20 flex h-[100dvh] max-h-[100dvh] flex-col justify-between"
         style={{

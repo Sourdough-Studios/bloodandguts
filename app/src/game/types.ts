@@ -252,6 +252,7 @@ export interface FighterState {
   canUseStorm: boolean;
   smokeBombCooldown: number;
   smokeStealthTimer: number;
+  smokeBlindTimer: number;
   armorLightningCooldown: number;
   fireballCooldown: number;
   hitFlashTimer: number;

@@ -92,9 +92,10 @@ export const DUNGEON_MAX_FLOOR = 100;
 export const STORM_COOLDOWN_SECONDS = 14.0;
 export const STORM_RADIUS = 13.5;
 export const SMOKE_BOMB_COOLDOWN = 8.0;
-export const SMOKE_CLOUD_RADIUS = 4.2;
+export const SMOKE_CLOUD_RADIUS = 26.0;
 export const SMOKE_CLOUD_DURATION = 4.0;
 export const SMOKE_STEALTH_DURATION = 2.4;
+export const SMOKE_BLIND_DURATION = 4.0;
 
 export function hasZeroRecharge(
   fighter: Pick<FighterState, 'isPlayer' | 'positionRank'>,
@@ -453,6 +454,7 @@ function createFighter(params: {
     canUseStorm: hasStormArmor(params.armorTier),
     smokeBombCooldown: params.isPlayer ? 0 : 5.5,
     smokeStealthTimer: 0,
+    smokeBlindTimer: 0,
     armorLightningCooldown: 0,
     fireballCooldown: 0,
     hitFlashTimer: 0,
@@ -2881,8 +2883,8 @@ function updateAiFighter(
   const isHardcore1v1Rival =
     state.mode === '1v1' && !state.practiceMode && !ai.isPlayer && !ai.isAllyAcer;
 
-  // Check if an incoming enemy special ability threatens this AI -> reactive potion check
-  if (!ai.activeCounterPotion) {
+  // Check if an incoming enemy special ability threatens this AI -> reactive potion check (disabled while blinded by Smoke!)
+  if (!ai.activeCounterPotion && ai.smokeBlindTimer <= 0) {
     for (const cast of state.specialCasts) {
       if (cast.resolved || cast.teamId === ai.teamId) continue;
       const dist = Math.hypot(ai.x - cast.targetX, ai.z - cast.targetZ);
@@ -2928,7 +2930,13 @@ function updateAiFighter(
         c.teamId === target.teamId &&
         Math.hypot(target.x - c.x, target.z - c.z) <= c.radius,
     );
-  const smokeAimScatter = targetInSmoke ? (rng() - 0.5) * 0.72 : 0;
+  // While blinded by an enemy Smoke Bomb, AI suffers heavy disoriented aim scatter (±1.2 rad)
+  const smokeAimScatter =
+    ai.smokeBlindTimer > 0
+      ? (rng() - 0.5) * 2.4
+      : targetInSmoke
+        ? (rng() - 0.5) * 0.72
+        : 0;
   ai.facingAngle = Math.atan2(dx, dz) + smokeAimScatter;
 
   // Tactical AI Smoke Bomb when pressured at close range (every character has a rechargeable Smoke Bomb!)
@@ -2944,23 +2952,31 @@ function updateAiFighter(
 
   const baseIq = getAiDefensiveIq(ai.armorTier, state.mode, state.tournamentRound, state.practiceMode);
   const aiIq: AiDefensiveIq =
-    ai.id === 'boss_shadow_inferno'
+    ai.smokeBlindTimer > 0
       ? {
-          guardChance: 0.62,
-          parryRatio: 0.92,
-          dodgeChance: 0.82,
-          heavyChance: 0.46,
+          guardChance: 0,
+          parryRatio: 0,
+          dodgeChance: 0,
+          heavyChance: 0,
         }
-      : ai.id === 'boss_shadow_storm'
+      : ai.id === 'boss_shadow_inferno'
         ? {
-            guardChance: Math.min(0.75, baseIq.guardChance + 0.2),
-            parryRatio: Math.min(0.95, baseIq.parryRatio + 0.12),
-            dodgeChance: Math.min(0.88, baseIq.dodgeChance + 0.15),
-            heavyChance: Math.min(0.48, baseIq.heavyChance + 0.08),
+            guardChance: 0.62,
+            parryRatio: 0.92,
+            dodgeChance: 0.82,
+            heavyChance: 0.46,
           }
-        : baseIq;
+        : ai.id === 'boss_shadow_storm'
+          ? {
+              guardChance: Math.min(0.75, baseIq.guardChance + 0.2),
+              parryRatio: Math.min(0.95, baseIq.parryRatio + 0.12),
+              dodgeChance: Math.min(0.88, baseIq.dodgeChance + 0.15),
+              heavyChance: Math.min(0.48, baseIq.heavyChance + 0.08),
+            }
+          : baseIq;
 
-  // Smart Anti-Spam AI: detect incoming enemy projectiles heading straight at this AI!
+  // Smart Anti-Spam AI: detect incoming enemy projectiles heading straight at this AI (disabled while blinded by Smoke!)
+  if (ai.smokeBlindTimer <= 0)
   for (const proj of state.projectiles) {
     if (proj.teamId === ai.teamId) continue;
     const pdx = ai.x - proj.x;
@@ -3061,12 +3077,14 @@ function updateAiFighter(
           ? 1.38
           : 1.0;
   const smokeStealthMult = ai.smokeStealthTimer > 0 ? 1.22 : 1.0;
+  const blindSpeedMult = ai.smokeBlindTimer > 0 ? 0.65 : 1.0;
   const speed =
     (BASE_MOVE_SPEED * 0.84 + TIERS[ai.armorTier].speedBonus) *
     surgeMult *
     lastBreathMult *
     infernoSpeedMult *
-    smokeStealthMult;
+    smokeStealthMult *
+    blindSpeedMult;
   // Readable weapon-aware AI spacing archetypes:
   // Dagger circles/flanks close, Spear holds outer tipper sweetspot, Axe advances steadily, Ranged kites cleanly
   const preferredDist =
@@ -4349,6 +4367,8 @@ export function triggerSmokeBomb(
   caster.smokeBombCooldown = hasZeroRecharge(caster) ? 0 : SMOKE_BOMB_COOLDOWN;
   caster.invulnTimer = Math.max(caster.invulnTimer, 0.45);
   caster.smokeStealthTimer = SMOKE_STEALTH_DURATION;
+  // User and their team are NEVER blinded by their own Smoke Bomb!
+  caster.smokeBlindTimer = 0;
 
   const cloud: SmokeCloudState = {
     id: nextUid('smoke'),
@@ -4362,11 +4382,15 @@ export function triggerSmokeBomb(
   };
   state.smokeClouds.push(cloud);
 
-  // Stagger / blind nearby enemies within SMOKE_CLOUD_RADIUS and interrupt enemy windups!
+  // Full-arena Smoke Bomb: blinds EVERY alive opponent (4.0s) and interrupts/staggers them without ever blinding the caster's team!
   for (const target of state.fighters) {
-    if (!target.alive || target.id === caster.id || target.teamId === caster.teamId) continue;
-    const dist = Math.hypot(target.x - caster.x, target.z - caster.z);
-    if (dist <= SMOKE_CLOUD_RADIUS && target.invulnTimer <= 0) {
+    if (!target.alive) continue;
+    if (target.teamId === caster.teamId) {
+      target.smokeBlindTimer = 0;
+      continue;
+    }
+    target.smokeBlindTimer = Math.max(target.smokeBlindTimer, SMOKE_BLIND_DURATION);
+    if (target.invulnTimer <= 0) {
       target.heavyPending = false;
       target.heavyWindupTimer = 0;
       target.guardActive = false;
@@ -4564,6 +4588,7 @@ export function stepMatch(
       f.specialCooldown = Math.max(0, f.specialCooldown - dt * flowSpecialRate);
     }
     f.smokeStealthTimer = Math.max(0, f.smokeStealthTimer - dt);
+    f.smokeBlindTimer = Math.max(0, f.smokeBlindTimer - dt);
     if (typeof f.bossRingCooldown === 'number') {
       f.bossRingCooldown = Math.max(0, f.bossRingCooldown - dt);
     }

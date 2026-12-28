@@ -137,6 +137,8 @@ export interface FighterHudSummary {
   smokeBombCooldown: number;
   smokeBombMaxCooldown: number;
   smokeStealthActive: boolean;
+  smokeBlinded: boolean;
+  smokeBlindTimer: number;
   dashCooldown: number;
   dashMaxCooldown: number;
   activeCounterPotion: PotionId | null;
@@ -178,6 +180,7 @@ export interface MatchHudSnapshot {
   allyAcer: FighterHudSummary | null;
   enemies: FighterHudSummary[];
   spiritOrb: SpiritOrbState;
+  playerSmokeScreenActive: boolean;
   stormActive: boolean;
   stormRadius: number;
   bounty: MatchBounty | null;
@@ -394,6 +397,8 @@ export function buildMatchHudSnapshot(match: MatchState): MatchHudSnapshot {
       smokeBombCooldown: f.smokeBombCooldown,
       smokeBombMaxCooldown: SMOKE_BOMB_COOLDOWN,
       smokeStealthActive: f.smokeStealthTimer > 0,
+      smokeBlinded: f.smokeBlindTimer > 0,
+      smokeBlindTimer: f.smokeBlindTimer,
       dashCooldown: f.dashCooldown,
       dashMaxCooldown: DASH_COOLDOWN,
       activeCounterPotion: f.activeCounterPotion,
@@ -441,6 +446,9 @@ export function buildMatchHudSnapshot(match: MatchState): MatchHudSnapshot {
     allyAcer: allyAcer ? mapFighter(allyAcer) : null,
     enemies,
     spiritOrb: { ...match.spiritOrb },
+    playerSmokeScreenActive: Boolean(
+      player && match.smokeClouds.some((c) => c.teamId === player.teamId),
+    ),
     stormActive: match.stormActive,
     stormRadius: match.stormRadius,
     bounty: match.bounty ? { ...match.bounty } : null,
