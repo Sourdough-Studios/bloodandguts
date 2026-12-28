@@ -188,9 +188,9 @@ describe('Combat Engine Simulation', () => {
     const player = match.fighters.find((f) => f.isPlayer)!;
     const enemy = match.fighters.find((f) => !f.isPlayer)!;
     expect(player.maxHits).toBe(5);
-    expect(enemy.maxHits).toBe(5);
+    expect(enemy.maxHits).toBe(10);
 
-    // Place player right next to enemy and swing sword 5 times
+    // Place player right next to enemy and swing sword 10 times (Hardcore 1v1 rival is Admin = 10 HP)
     player.x = 0;
     player.z = 0;
     enemy.x = 0;
@@ -199,7 +199,7 @@ describe('Combat Engine Simulation', () => {
     enemy.attackCooldown = 99;
 
     const allEvents: CombatEvent[] = [];
-    for (let strike = 0; strike < 5; strike += 1) {
+    for (let strike = 0; strike < 10; strike += 1) {
       match.hitstopTimer = 0;
       enemy.invulnTimer = 0;
       enemy.guardActive = false;
@@ -379,7 +379,7 @@ describe('Combat Engine Simulation', () => {
     enemy.x = 0;
     enemy.z = -1.8;
     stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(11));
-    expect(enemy.hitsRemaining).toBe(4);
+    expect(enemy.hitsRemaining).toBe(9);
     expect(enemy.invulnTimer).toBeGreaterThan(0.18);
     expect(enemy.invulnTimer).toBeLessThanOrEqual(0.25);
 
@@ -389,7 +389,7 @@ describe('Combat Engine Simulation', () => {
     enemy.x = 0;
     enemy.z = -1.8;
     stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(11));
-    expect(enemy.hitsRemaining).toBe(4);
+    expect(enemy.hitsRemaining).toBe(9);
 
     // 2. Guard Block absorbs normal strike (0 HP lost, -1 guardStamina)
     enemy.invulnTimer = 0;
@@ -402,7 +402,7 @@ describe('Combat Engine Simulation', () => {
     enemy.x = 0;
     enemy.z = -1.8;
     const blockEvents = stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(11));
-    expect(enemy.hitsRemaining).toBe(4);
+    expect(enemy.hitsRemaining).toBe(9);
     expect(enemy.guardStamina).toBe(2);
     expect(blockEvents.some((e) => e.type === 'guard_block')).toBe(true);
 
@@ -429,7 +429,7 @@ describe('Combat Engine Simulation', () => {
     }
     expect(heavyEvents.some((e) => e.type === 'guard_break')).toBe(true);
     expect(enemy.guardStamina).toBe(0);
-    expect(enemy.hitsRemaining).toBe(3);
+    expect(enemy.hitsRemaining).toBe(8);
     expect(match.combatStats.guardBreaks).toBe(1);
 
     // 4. Perfect Parry (240ms window): 0 HP lost, 95ms hitstop, staggers attacker, +35% Special refund, +2 Flow
@@ -474,7 +474,7 @@ describe('Combat Engine Simulation', () => {
     enemy.z = -1.8;
     const clashEvents = stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(11));
     expect(clashEvents.some((e) => e.type === 'weapon_clash')).toBe(true);
-    expect(enemy.hitsRemaining).toBe(3);
+    expect(enemy.hitsRemaining).toBe(8);
     expect(match.combatStats.clashes).toBe(1);
   });
 
@@ -1758,8 +1758,8 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     expect(useGameStore.getState().getActiveProfile().winStreak).toBe(3);
     expect(useGameStore.getState().getActiveProfile().hydrobucks).toBe(200);
 
-    // 3. Tier- & Mode-Scaled AI Defensive IQ scales strictly from welcoming 1v1 Emerald up to sharp Tournament R3 / Shadow King Obsidian+
-    const iqEasy = getAiDefensiveIq('emerald', '1v1');
+    // 3. Tier- & Mode-Scaled AI Defensive IQ scales strictly from welcoming Sparring Dojo Emerald up to sharp Tournament R3 / Shadow King Obsidian+
+    const iqEasy = getAiDefensiveIq('emerald', '1v1', undefined, true);
     const iqMid = getAiDefensiveIq('obsidian', 'tournament', 2);
     const iqBoss = getAiDefensiveIq('shadow_king', 'shadow_king');
     expect(iqMid.guardChance).toBeGreaterThan(iqEasy.guardChance);
@@ -1767,6 +1767,13 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     expect(iqMid.dodgeChance).toBeGreaterThan(iqEasy.dodgeChance);
     expect(iqBoss.guardChance).toBeGreaterThan(iqMid.guardChance);
     expect(iqBoss.parryRatio).toBeGreaterThan(iqMid.parryRatio);
+
+    // Non-practice 1v1 Duelist IQ is hardcore (guardChance 0.52..0.68, parryRatio 0.78..0.92, dodgeChance 0.68..0.84)
+    const iq1v1 = getAiDefensiveIq('electric', '1v1', undefined, false);
+    expect(iq1v1.guardChance).toBeGreaterThanOrEqual(0.52);
+    expect(iq1v1.parryRatio).toBeGreaterThanOrEqual(0.78);
+    expect(iq1v1.dodgeChance).toBeGreaterThanOrEqual(0.68);
+    expect(iq1v1.heavyChance).toBeGreaterThanOrEqual(0.36);
   });
 
   it('fires armor-enabled lightning bolts for electric, god, infinite, and golden_crown on heavy/combo_3/parry_riposte with 1.4s cooldown and 0.45s shock stagger', () => {
@@ -2441,5 +2448,33 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     const creatorPrize = generateVictoryPrize('dungeon', profiles.acer_creator, undefined, makeSeededRng(100));
     expect(creatorPrize.hydrobucks).toBe(0);
     expect(creatorPrize.isCreatorProfile).toBe(true);
+  });
+
+  it('spawns Hardcore 1v1 Duel rivals at Admin (10 HP), high-tier gear, 3 potions each, and boosted Duelist IQ while keeping Sparring Dojo welcoming', () => {
+    const profiles = createDefaultProfiles();
+    const highTiers = new Set(['electric', 'amber', 'obsidian', 'adventurene', 'creative', 'god', 'infinite']);
+
+    for (let seed = 1; seed <= 8; seed += 1) {
+      const match = createMatch({ mode: '1v1', profile: profiles.normal, rng: makeSeededRng(seed) });
+      const rival = match.fighters.find((f) => !f.isPlayer)!;
+      expect(rival.positionRank).toBe('admin');
+      expect(rival.maxHits).toBe(10);
+      expect(rival.hitsRemaining).toBe(10);
+      expect(highTiers.has(rival.armorTier)).toBe(true);
+      expect(rival.potions.flame_resistance_potion).toBe(3);
+      expect(rival.potions.water_bottle).toBe(3);
+      expect(rival.potions.gold_resistance_potion).toBe(3);
+    }
+
+    // Practice / Sparring Dojo remains welcoming (Normal 5 HP, Gold armor, low defensive IQ)
+    const dojo = createMatch({ mode: '1v1', profile: profiles.normal, practiceMode: true, rng: makeSeededRng(1) });
+    const sparring = dojo.fighters.find((f) => !f.isPlayer)!;
+    expect(sparring.positionRank).toBe('normal');
+    expect(sparring.maxHits).toBe(5);
+    const dojoIq = getAiDefensiveIq(sparring.armorTier, '1v1', undefined, true);
+    const hardcoreIq = getAiDefensiveIq('electric', '1v1', undefined, false);
+    expect(hardcoreIq.guardChance).toBeGreaterThan(dojoIq.guardChance);
+    expect(hardcoreIq.parryRatio).toBeGreaterThan(dojoIq.parryRatio);
+    expect(hardcoreIq.dodgeChance).toBeGreaterThan(dojoIq.dodgeChance);
   });
 });

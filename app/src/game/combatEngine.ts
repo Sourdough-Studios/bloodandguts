@@ -281,9 +281,21 @@ export function getAiDefensiveIq(
   tierId: TierId,
   mode: CombatMode,
   tournamentRound?: 1 | 2 | 3,
+  practiceMode = false,
 ): AiDefensiveIq {
   const rank = TIERS[tierId]?.rank ?? 1; // 1..12
   const tierNorm = Math.min(1, Math.max(0, (rank - 1) / 10)); // 0.0 (Emerald) -> 1.0 (Shadow King/Golden Crown)
+
+  // Hardcore 1v1 Duelist IQ (non-practice 1v1 rivals fight sharp; Sparring Dojo practiceMode stays welcoming!)
+  if (mode === '1v1' && !practiceMode) {
+    return {
+      guardChance: Number((0.52 + tierNorm * 0.16).toFixed(3)), // 0.52 -> 0.68
+      parryRatio: Number((0.78 + tierNorm * 0.14).toFixed(3)),  // 0.78 -> 0.92
+      dodgeChance: Number((0.68 + tierNorm * 0.16).toFixed(3)), // 0.68 -> 0.84
+      heavyChance: Number((0.36 + tierNorm * 0.12).toFixed(3)), // 0.36 -> 0.48
+    };
+  }
+
   const modeBonus =
     mode === 'shadow_king' ||
     mode === 'shadow_warlord' ||
@@ -900,9 +912,13 @@ export function createMatch(options: CreateMatchOptions): MatchState {
       }),
     );
   } else if (mode === '1v1') {
-    const rivalStarters = STARTER_WEAPONS.filter((w) => w !== profile.equippedWeapon);
-    const enemyWeapon = pickRandom(rivalStarters.length > 0 ? rivalStarters : STARTER_WEAPONS, rng);
-    const enemyTier = pickRandom(['emerald', 'gold', 'flame', 'electric'] as const, rng);
+    const duelistWeapons: readonly WeaponId[] = [...AI_WEAPONS, 'trident'];
+    const rivalPool = duelistWeapons.filter((w) => w !== profile.equippedWeapon);
+    const enemyWeapon = pickRandom(rivalPool.length > 0 ? rivalPool : duelistWeapons, rng);
+    const enemyTier = pickRandom(
+      ['electric', 'amber', 'obsidian', 'adventurene', 'creative', 'god', 'infinite'] as const,
+      rng,
+    );
     const enemySpecial = pickRandom(SPECIAL_ABILITY_ORDER, rng);
     fighters.push(
       createFighter({
@@ -913,14 +929,14 @@ export function createMatch(options: CreateMatchOptions): MatchState {
         weaponTier: enemyTier,
         armorTier: enemyTier,
         specialAbility: enemySpecial,
-        positionRank: 'normal',
+        positionRank: 'admin',
         x: 0,
         z: -10,
         facingAngle: 0,
         potions: {
-          flame_resistance_potion: 1,
-          water_bottle: 1,
-          gold_resistance_potion: 1,
+          flame_resistance_potion: 3,
+          water_bottle: 3,
+          gold_resistance_potion: 3,
         },
       }),
     );
@@ -1954,6 +1970,9 @@ function executeAttack(
   const weapon = WEAPONS[attacker.weaponId];
   const tierScale = TIERS[attacker.weaponTier].cooldownScale;
   const allyTempoScale = attacker.isAllyAcer ? 1.35 : 1.0;
+  const isHardcore1v1Rival =
+    Boolean(state && state.mode === '1v1' && !state.practiceMode && !attacker.isPlayer && !attacker.isAllyAcer) ||
+    attacker.id === 'enemy_1';
   const bossRageScale =
     attacker.id === 'boss_shadow_storm'
       ? attacker.bossPhase === 2
@@ -1963,9 +1982,11 @@ function executeAttack(
         ? attacker.bossPhase === 2
           ? 0.42
           : 0.52
-        : attacker.bossPhase === 2
-          ? 0.78
-          : 1.0;
+        : isHardcore1v1Rival
+          ? 0.72
+          : attacker.bossPhase === 2
+            ? 0.78
+            : 1.0;
 
   // Determine contextual AttackKind & 3-hit rhythmic combo progression
   let attackKind: AttackKind = 'combo_1';
@@ -2659,7 +2680,9 @@ export function triggerSpecialAbility(
       ? 0.55
       : caster.id === 'boss_shadow_storm'
         ? 0.68
-        : 1.0;
+        : caster.id === 'enemy_1'
+          ? 0.75
+          : 1.0;
   caster.specialCooldown =
     spec.cooldown * tierScale * bossSpecialScale * (caster.bossPhase === 2 ? 0.78 : 1.0);
   setFighterAction(caster, 'casting_special', 0.55);
@@ -2727,6 +2750,9 @@ function updateAiFighter(
     return;
   }
 
+  const isHardcore1v1Rival =
+    state.mode === '1v1' && !state.practiceMode && !ai.isPlayer && !ai.isAllyAcer;
+
   // Check if an incoming enemy special ability threatens this AI -> reactive potion check
   if (!ai.activeCounterPotion) {
     for (const cast of state.specialCasts) {
@@ -2738,9 +2764,11 @@ function updateAiFighter(
             ? 0.85
             : ai.id === 'boss_shadow_storm'
               ? 0.78
-              : ai.isBoss || ai.isAllyAcer
-                ? 0.55
-                : 0.25;
+              : isHardcore1v1Rival
+                ? 0.68
+                : ai.isBoss || ai.isAllyAcer
+                  ? 0.55
+                  : 0.25;
         if (rng() < reactChance * dt * 4) {
           triggerDrinkPotion(ai, cast.counterPotion, events);
           break;
@@ -2763,7 +2791,7 @@ function updateAiFighter(
   const dist = Math.hypot(dx, dz) || 0.001;
   ai.facingAngle = Math.atan2(dx, dz);
 
-  const baseIq = getAiDefensiveIq(ai.armorTier, state.mode, state.tournamentRound);
+  const baseIq = getAiDefensiveIq(ai.armorTier, state.mode, state.tournamentRound, state.practiceMode);
   const aiIq: AiDefensiveIq =
     ai.id === 'boss_shadow_inferno'
       ? {
@@ -2805,7 +2833,7 @@ function updateAiFighter(
       ai.vx = dodgeX * DASH_SPEED * 0.85;
       ai.vz = dodgeZ * DASH_SPEED * 0.85;
       setFighterAction(ai, 'dash', DASH_DURATION * 0.9);
-      ai.dashCooldown = 2.4;
+      ai.dashCooldown = isHardcore1v1Rival ? 1.65 : 2.4;
       events.push({
         type: 'dash',
         fighterId: ai.id,
@@ -2870,7 +2898,13 @@ function updateAiFighter(
   const surgeMult = ai.spiritSurgeTimer > 0 ? 1.2 : 1.0;
   const lastBreathMult = ai.hitsRemaining === 1 ? 1.1 : 1.0;
   const infernoSpeedMult =
-    ai.id === 'boss_shadow_inferno' ? (ai.bossPhase === 2 ? 1.72 : 1.55) : 1.0;
+    ai.id === 'boss_shadow_inferno'
+      ? ai.bossPhase === 2
+        ? 1.72
+        : 1.55
+      : isHardcore1v1Rival
+        ? 1.18
+        : 1.0;
   const speed =
     (BASE_MOVE_SPEED * 0.84 + TIERS[ai.armorTier].speedBonus) *
     surgeMult *
@@ -2961,6 +2995,32 @@ function updateAiFighter(
     ai.vz = (dashDirZ / dMag) * DASH_SPEED * 1.1;
     setFighterAction(ai, 'dash', DASH_DURATION * 0.9);
     ai.dashCooldown = ai.bossPhase === 2 ? 0.95 : 1.3;
+    events.push({
+      type: 'dash',
+      fighterId: ai.id,
+      x: ai.x,
+      z: ai.z,
+      angle: ai.facingAngle,
+    });
+    return;
+  }
+
+  // Hardcore 1v1 Duelist aggressive flank/gap-closing dash (1.65s CD)
+  if (
+    isHardcore1v1Rival &&
+    ai.dashCooldown <= 0 &&
+    dist > 3.6 &&
+    dist < 11.5 &&
+    rng() < 0.65 * dt
+  ) {
+    const dashDirX = dirX * 0.72 + strafeX * 0.69;
+    const dashDirZ = dirZ * 0.72 + strafeZ * 0.69;
+    const dMag = Math.hypot(dashDirX, dashDirZ) || 1;
+    ai.facingAngle = Math.atan2(dashDirX, dashDirZ);
+    ai.vx = (dashDirX / dMag) * DASH_SPEED * 0.95;
+    ai.vz = (dashDirZ / dMag) * DASH_SPEED * 0.95;
+    setFighterAction(ai, 'dash', DASH_DURATION * 0.9);
+    ai.dashCooldown = 1.65;
     events.push({
       type: 'dash',
       fighterId: ai.id,
