@@ -3909,10 +3909,10 @@ export function triggerStorm(
 
     boltTargets.push({ x: target.x, z: target.z });
 
-    // Deal 3 hits bypassing Guard (respecting Dash i-frames checked above)
+    // Instant One-Shot KO bypassing Guard (respecting Dash i-frames checked above), even on 15-hit & 30-hit bosses!
     applyHitsToFighter(
       target,
-      3,
+      Math.max(target.hitsRemaining, target.maxHits),
       caster.id,
       caster.weaponId,
       fighters,

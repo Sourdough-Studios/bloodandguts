@@ -2303,7 +2303,7 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     expect(overlord?.maxHits).toBe(10);
   });
 
-  it('grants Ultimate Move Storm to Shadow King & Golden Crown armor (3 hits bypassing guard, 14s CD, +2 Flow) and rejects lower tiers', () => {
+  it('grants Ultimate Move Storm to Shadow King & Golden Crown armor (Instant One-Shot KO bypassing guard, 14s CD, +2 Flow) and rejects lower tiers', () => {
     // 1. Armor tier eligibility
     expect(hasStormArmor('shadow_king')).toBe(true);
     expect(hasStormArmor('golden_crown')).toBe(true);
@@ -2333,7 +2333,7 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
       expect(p.stormCooldown).toBe(0);
     }
 
-    // 3. Succeeds on Shadow King & Golden Crown armor: 3 hits bypassing Guard, 3.0u outward knockback, 0.65s stagger, 14s CD, +2 Flow
+    // 3. Succeeds on Shadow King & Golden Crown armor: Instant One-Shot KO even on a 30-hit Boss bypassing Guard, 14s CD, +2 Flow
     for (const highTier of ['shadow_king', 'golden_crown'] as const) {
       const highMatch = createMatch({
         mode: '1v1',
@@ -2349,8 +2349,8 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
       p.z = 5;
       e.x = 0;
       e.z = 0;
-      e.maxHits = 10;
-      e.hitsRemaining = 10;
+      e.maxHits = 30;
+      e.hitsRemaining = 30;
       e.guardActive = true; // Must bypass Guard!
       e.guardStamina = 3;
       e.invulnTimer = 0;
@@ -2362,15 +2362,14 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
         expect(stormEv.radius).toBe(13.5);
         expect(stormEv.boltTargets).toHaveLength(1);
       }
-      expect(e.hitsRemaining).toBe(7); // 10 - 3 hits bypassing guard!
-      expect(e.action).toBe('staggered');
-      expect(e.actionTimer).toBeGreaterThan(0.5);
-      expect(e.z).toBeLessThan(-2.5); // pushed outward ~3.0u
+      expect(e.hitsRemaining).toBe(0); // Instant One-Shot KO even on 30-hit Boss!
+      expect(e.alive).toBe(false);
       expect(p.stormCooldown).toBeCloseTo(14.0, 2);
       expect(p.flowCount).toBeGreaterThanOrEqual(2);
       expect(highMatch.hitstopTimer).toBeGreaterThanOrEqual(0.09);
 
       // Cooldown prevents immediate re-cast
+      highMatch.phase = 'fighting';
       highMatch.hitstopTimer = 0;
       const secondEvs = stepMatch(highMatch, { ...IDLE_INPUT, useStorm: true }, 0.02, makeSeededRng(43));
       expect(secondEvs.some((ev) => ev.type === 'storm_cast')).toBe(false);
