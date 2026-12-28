@@ -2857,11 +2857,19 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     expect(hudSnap.enemies[0]?.smokeBlinded).toBe(true);
     expect(hudSnap.enemies[0]?.smokeBlindTimer).toBeGreaterThan(3.5);
 
-    // Blinded timer decays smoothly back to 0 over 4.0s
+    // Blinded opponent takes 1 hit per second of blind (4 total hits across 4.0s: 15 -> 11) while user takes 0 damage!
+    const enemyHpBeforeBlind = enemy.hitsRemaining;
+    const playerHpBeforeBlind = player.hitsRemaining;
+    enemy.attackCooldown = 99;
+    enemy.specialCooldown = 99;
+    enemy.smokeBombCooldown = 99;
     for (let t = 0; t < 100; t += 1) {
+      match.hitstopTimer = 0;
       stepMatch(match, IDLE_INPUT, 0.05, makeSeededRng(747));
     }
     expect(enemy.smokeBlindTimer).toBe(0);
+    expect(enemy.hitsRemaining).toBe(enemyHpBeforeBlind - 4);
+    expect(player.hitsRemaining).toBe(playerHpBeforeBlind);
     expect(match.smokeClouds).toHaveLength(0);
 
     // Attacking cancels stealth

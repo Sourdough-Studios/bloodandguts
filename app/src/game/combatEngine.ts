@@ -455,6 +455,8 @@ function createFighter(params: {
     smokeBombCooldown: params.isPlayer ? 0 : 5.5,
     smokeStealthTimer: 0,
     smokeBlindTimer: 0,
+    smokeBlindTickTimer: 0,
+    smokeBlindAttackerId: null,
     armorLightningCooldown: 0,
     fireballCooldown: 0,
     hitFlashTimer: 0,
@@ -4369,6 +4371,8 @@ export function triggerSmokeBomb(
   caster.smokeStealthTimer = SMOKE_STEALTH_DURATION;
   // User and their team are NEVER blinded by their own Smoke Bomb!
   caster.smokeBlindTimer = 0;
+  caster.smokeBlindTickTimer = 0;
+  caster.smokeBlindAttackerId = null;
 
   const cloud: SmokeCloudState = {
     id: nextUid('smoke'),
@@ -4382,14 +4386,20 @@ export function triggerSmokeBomb(
   };
   state.smokeClouds.push(cloud);
 
-  // Full-arena Smoke Bomb: blinds EVERY alive opponent (4.0s) and interrupts/staggers them without ever blinding the caster's team!
+  // Full-arena Smoke Bomb: blinds EVERY alive opponent (4.0s, 1 hit/sec DoT) and interrupts/staggers them without ever blinding the caster's team!
   for (const target of state.fighters) {
     if (!target.alive) continue;
     if (target.teamId === caster.teamId) {
       target.smokeBlindTimer = 0;
+      target.smokeBlindTickTimer = 0;
+      target.smokeBlindAttackerId = null;
       continue;
     }
     target.smokeBlindTimer = Math.max(target.smokeBlindTimer, SMOKE_BLIND_DURATION);
+    target.smokeBlindAttackerId = caster.id;
+    if (target.smokeBlindTickTimer <= 0) {
+      target.smokeBlindTickTimer = 1.0;
+    }
     if (target.invulnTimer <= 0) {
       target.heavyPending = false;
       target.heavyWindupTimer = 0;
@@ -4588,7 +4598,37 @@ export function stepMatch(
       f.specialCooldown = Math.max(0, f.specialCooldown - dt * flowSpecialRate);
     }
     f.smokeStealthTimer = Math.max(0, f.smokeStealthTimer - dt);
-    f.smokeBlindTimer = Math.max(0, f.smokeBlindTimer - dt);
+    if (f.smokeBlindTimer > 0) {
+      f.smokeBlindTimer = Math.max(0, f.smokeBlindTimer - dt);
+      f.smokeBlindTickTimer -= dt;
+      if (f.smokeBlindTickTimer <= 0.0001) {
+        f.smokeBlindTickTimer = f.smokeBlindTimer > 0 ? f.smokeBlindTickTimer + 1.0 : 0;
+        const blinder = f.smokeBlindAttackerId
+          ? state.fighters.find((other) => other.id === f.smokeBlindAttackerId)
+          : undefined;
+        applyHitsToFighter(
+          f,
+          1,
+          blinder?.id ?? '',
+          blinder?.weaponId ?? 'sword',
+          state.fighters,
+          events,
+          state,
+          f.x,
+          f.z,
+          false,
+          false,
+          true,
+        );
+      }
+      if (f.smokeBlindTimer <= 0) {
+        f.smokeBlindTickTimer = 0;
+        f.smokeBlindAttackerId = null;
+      }
+    } else if (f.smokeBlindTickTimer !== 0 || f.smokeBlindAttackerId !== null) {
+      f.smokeBlindTickTimer = 0;
+      f.smokeBlindAttackerId = null;
+    }
     if (typeof f.bossRingCooldown === 'number') {
       f.bossRingCooldown = Math.max(0, f.bossRingCooldown - dt);
     }

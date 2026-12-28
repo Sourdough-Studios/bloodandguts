@@ -253,6 +253,8 @@ export interface FighterState {
   smokeBombCooldown: number;
   smokeStealthTimer: number;
   smokeBlindTimer: number;
+  smokeBlindTickTimer: number;
+  smokeBlindAttackerId: string | null;
   armorLightningCooldown: number;
   fireballCooldown: number;
   hitFlashTimer: number;
