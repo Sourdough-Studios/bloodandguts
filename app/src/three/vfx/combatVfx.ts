@@ -22,7 +22,7 @@ export interface BossRingVisual {
   thickness?: number;
 }
 
-export type GroundDecalKind = 'scorch' | 'crack' | 'fissure';
+export type GroundDecalKind = 'scorch' | 'crack' | 'fissure' | 'blood_splat' | 'blood_pool';
 export type KoStormMood = 'day' | 'sunset' | 'twilight' | 'shadow_king' | 'dungeon';
 
 export interface CombatVfxManager {
@@ -39,7 +39,9 @@ export interface CombatVfxManager {
     comboStep?: number
   ) => void;
   spawnHitSparks: (origin: Vec3Like, colorHex?: number) => void;
-  spawnBloodSplatter: (origin: Vec3Like, heavy?: boolean) => void;
+  spawnBloodSplatter: (origin: Vec3Like, heavy?: boolean, dirX?: number, dirZ?: number) => void;
+  /** Occasional dark crimson droplets falling onto the grass from heavily wounded fighters */
+  emitWoundDrip: (origin: Vec3Like, dt: number) => void;
   spawnExplosion: (origin: Vec3Like, radius?: number) => void;
   spawnKoShockwave: (origin: Vec3Like, colorHex?: number) => void;
   /** Mood-aware slow-mo KO storm (sakura petals / autumn maple / lunar mist / volcanic embers) */
@@ -178,6 +180,10 @@ interface GroundDecalSlot {
   active: boolean;
   age: number;
   duration: number;
+  baseScale: number;
+  growDuration: number;
+  startScaleFactor: number;
+  baseOpacity: number;
   mesh: THREE.Mesh;
   mat: THREE.MeshBasicMaterial;
 }
@@ -398,6 +404,60 @@ function createGroundDecalTexture(kind: GroundDecalKind, size = 128): THREE.Canv
     grad.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);
+  } else if (kind === 'blood_splat') {
+    // Organic asymmetric multi-droplet arterial splatter
+    const coreGrad = ctx.createRadialGradient(half, half, 2, half, half, half * 0.42);
+    coreGrad.addColorStop(0.0, 'rgba(66, 4, 10, 0.92)');
+    coreGrad.addColorStop(0.55, 'rgba(116, 10, 20, 0.72)');
+    coreGrad.addColorStop(1.0, 'rgba(92, 6, 14, 0.0)');
+    ctx.fillStyle = coreGrad;
+    ctx.beginPath();
+    ctx.ellipse(half, half, half * 0.36, half * 0.26, 0.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Scattered organic blood droplets & directional streaks
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2 + ((i * 37) % 10) * 0.05;
+      const dist = half * (0.24 + ((i * 19) % 11) * 0.058);
+      const rx = 2.5 + ((i * 13) % 7) * 1.1;
+      const ry = 1.6 + ((i * 7) % 5) * 0.65;
+      const dx = half + Math.cos(a) * dist;
+      const dy = half + Math.sin(a) * dist;
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(59, 3, 8, 0.88)' : 'rgba(132, 12, 24, 0.78)';
+      ctx.beginPath();
+      ctx.ellipse(dx, dy, rx, ry, a, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (kind === 'blood_pool') {
+    // Glossy dark-crimson expanding pool beneath a fallen samurai
+    ctx.save();
+    ctx.translate(half, half);
+    ctx.beginPath();
+    const lobes = 24;
+    for (let i = 0; i <= lobes; i++) {
+      const a = (i / lobes) * Math.PI * 2;
+      const wobble = 0.76 + Math.sin(a * 3 + 0.5) * 0.09 + Math.cos(a * 5 - 0.8) * 0.06;
+      const r = half * wobble;
+      const px = Math.cos(a) * r;
+      const py = Math.sin(a) * r * 0.88;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    const poolGrad = ctx.createRadialGradient(-half * 0.08, -half * 0.06, 4, 0, 0, half * 0.86);
+    poolGrad.addColorStop(0.0, 'rgba(42, 2, 6, 0.96)');
+    poolGrad.addColorStop(0.48, 'rgba(84, 6, 14, 0.92)');
+    poolGrad.addColorStop(0.82, 'rgba(116, 10, 20, 0.72)');
+    poolGrad.addColorStop(1.0, 'rgba(72, 4, 10, 0.0)');
+    ctx.fillStyle = poolGrad;
+    ctx.fill();
+
+    // Subtle wet specular sheen crescent on the dark pool
+    ctx.fillStyle = 'rgba(195, 58, 70, 0.24)';
+    ctx.beginPath();
+    ctx.ellipse(-half * 0.16, -half * 0.14, half * 0.24, half * 0.11, -0.45, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   } else {
     // Cracked earth or spider-webbing glowing molten fissure spokes
     const isFissure = kind === 'fissure';
@@ -817,6 +877,10 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
   if (crackDecalTex) textures.push(crackDecalTex);
   const fissureDecalTex = createGroundDecalTexture('fissure');
   if (fissureDecalTex) textures.push(fissureDecalTex);
+  const bloodSplatDecalTex = createGroundDecalTexture('blood_splat');
+  if (bloodSplatDecalTex) textures.push(bloodSplatDecalTex);
+  const bloodPoolDecalTex = createGroundDecalTexture('blood_pool');
+  if (bloodPoolDecalTex) textures.push(bloodPoolDecalTex);
   const bladeRibbonTex = createBladeRibbonTexture(64);
   if (bladeRibbonTex) textures.push(bladeRibbonTex);
 
@@ -1075,7 +1139,17 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     mesh.castShadow = false;
     mesh.receiveShadow = false;
     group.add(mesh);
-    decalPool.push({ active: false, age: 0, duration: 7.5, mesh, mat });
+    decalPool.push({
+      active: false,
+      age: 0,
+      duration: 7.5,
+      baseScale: 1.4,
+      growDuration: 0,
+      startScaleFactor: 1,
+      baseOpacity: 0.88,
+      mesh,
+      mat,
+    });
   }
   let decalCursor = 0;
 
@@ -2827,14 +2901,44 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     decalCursor = (decalCursor + 1) % decalPool.length;
     slot.active = true;
     slot.age = 0;
-    slot.duration = kind === 'fissure' ? 8.5 : 7.0;
+    slot.baseScale = scale;
+    if (kind === 'blood_pool') {
+      slot.duration = 26.0;
+      slot.growDuration = 1.8;
+      slot.startScaleFactor = 0.32;
+      slot.baseOpacity = 0.94;
+      slot.mat.map = bloodPoolDecalTex;
+    } else if (kind === 'blood_splat') {
+      slot.duration = 12.0;
+      slot.growDuration = 0.14;
+      slot.startScaleFactor = 0.72;
+      slot.baseOpacity = 0.88;
+      slot.mat.map = bloodSplatDecalTex;
+    } else if (kind === 'fissure') {
+      slot.duration = 8.5;
+      slot.growDuration = 0;
+      slot.startScaleFactor = 1.0;
+      slot.baseOpacity = 0.88;
+      slot.mat.map = fissureDecalTex;
+    } else if (kind === 'crack') {
+      slot.duration = 7.0;
+      slot.growDuration = 0;
+      slot.startScaleFactor = 1.0;
+      slot.baseOpacity = 0.88;
+      slot.mat.map = crackDecalTex;
+    } else {
+      slot.duration = 7.0;
+      slot.growDuration = 0;
+      slot.startScaleFactor = 1.0;
+      slot.baseOpacity = 0.88;
+      slot.mat.map = scorchDecalTex;
+    }
     slot.mesh.visible = true;
-    slot.mesh.position.set(origin.x, 0.025 + (decalCursor % 4) * 0.002, origin.z);
+    slot.mesh.position.set(origin.x, 0.024 + (decalCursor % 4) * 0.002, origin.z);
     slot.mesh.rotation.z = nextRand() * Math.PI * 2;
-    slot.mesh.scale.setScalar(scale);
-    slot.mat.map = kind === 'fissure' ? fissureDecalTex : kind === 'crack' ? crackDecalTex : scorchDecalTex;
+    slot.mesh.scale.setScalar(scale * slot.startScaleFactor);
     slot.mat.needsUpdate = true;
-    slot.mat.opacity = 0.88;
+    slot.mat.opacity = slot.baseOpacity;
   }
 
   function updateBladeTrail(
@@ -3467,48 +3571,61 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     spawnHitSparks({ x: origin.x, y: (origin.y ?? 0) + 1.2, z: origin.z }, sparkCol);
   }
 
-  function spawnBloodSplatter(origin: Vec3Like, heavy = false): void {
+  function spawnBloodSplatter(origin: Vec3Like, heavy = false, dirX = 0, dirZ = 0): void {
     const y0 = origin.y ?? 1.2;
-    const count = heavy ? 22 : 13;
-    // Stylized crimson-scarlet slash droplets (Pool B dark crimson + Pool A hot scarlet streaks)
+    const count = heavy ? 24 : 14;
+    const dirLen = Math.hypot(dirX, dirZ);
+    const hasDir = dirLen > 0.01;
+    const baseAngle = hasDir ? Math.atan2(dirZ, dirX) : nextRand() * Math.PI * 2;
+    const coneHalf = hasDir ? (heavy ? 0.82 : 0.62) : Math.PI * 0.85;
+
+    // Realistic deep arterial/venous crimson tones (zero neon pink!)
     for (let i = 0; i < count; i++) {
-      const a = nextRand() * Math.PI * 2;
-      const spd = (heavy ? 4.4 : 3.0) + nextRand() * (heavy ? 6.2 : 4.2);
-      const col = i % 3 === 0 ? 0x8a0718 : i % 3 === 1 ? 0xdc143c : 0xff2a4b;
+      const spread = (nextRand() - 0.5) * 2 * coneHalf;
+      const a = baseAngle + spread + (i % 5 === 0 ? (nextRand() - 0.5) * 1.1 : 0);
+      const spd = (heavy ? 3.8 : 2.5) + nextRand() * (heavy ? 5.6 : 3.6);
+      const pick = i % 4;
+      const col =
+        pick === 0 ? 0x3b0308 : pick === 1 ? 0x6b0711 : pick === 2 ? 0x940c1a : 0xb01522;
+      const grav = -19.0 - nextRand() * 4.0;
+      const isFineMist = i % 3 === 2;
       emitAlpha(
-        origin.x + (nextRand() - 0.5) * 0.25,
-        y0 + (nextRand() - 0.5) * 0.25,
-        origin.z + (nextRand() - 0.5) * 0.25,
+        origin.x + (nextRand() - 0.5) * 0.22,
+        y0 + (nextRand() - 0.5) * 0.22,
+        origin.z + (nextRand() - 0.5) * 0.22,
         Math.cos(a) * spd,
-        2.0 + nextRand() * (heavy ? 5.2 : 3.6),
+        (heavy ? 1.8 : 1.2) + nextRand() * (heavy ? 3.8 : 2.4),
         Math.sin(a) * spd,
-        0.34 + nextRand() * 0.26,
-        (heavy ? 0.95 : 0.72) + nextRand() * 0.55,
-        -16,
-        0.93,
+        (isFineMist ? 0.22 : 0.34) + nextRand() * 0.22,
+        (isFineMist ? 0.42 : heavy ? 0.82 : 0.62) + nextRand() * 0.38,
+        grav,
+        0.92,
         col
       );
-      if (i % 2 === 0) {
-        emitAdditive(
-          origin.x,
-          y0,
-          origin.z,
-          Math.cos(a) * spd * 1.15,
-          2.2 + nextRand() * 4.5,
-          Math.sin(a) * spd * 1.15,
-          0.22 + nextRand() * 0.16,
-          0.75 + nextRand() * 0.5,
-          -18,
-          0.95,
-          heavy ? 0xff4d3b : 0xff2a4b
-        );
-      }
     }
     if (heavy) {
-      spawnBurstRing(origin, 1.15, 0xff2a4b, 0xffd166, 0.35, 3.6, 0.34);
-    } else {
-      spawnBurstRing(origin, 1.15, 0xdc143c, 0xff5a5f, 0.28, 2.2, 0.24);
+      // Subtle dark arterial mist ring only on heavy/fatal impacts (skip cartoon rings on light hits)
+      spawnBurstRing(origin, 1.1, 0x6b0711, 0x940c1a, 0.22, 2.2, 0.24);
     }
+  }
+
+  function emitWoundDrip(origin: Vec3Like, dt: number): void {
+    const safeDt = Math.max(0.001, Math.min(dt, 0.05));
+    if (nextRand() >= 4.2 * safeDt) return;
+    const col = nextRand() < 0.5 ? 0x4d040b : 0x7a0814;
+    emitAlpha(
+      origin.x + (nextRand() - 0.5) * 0.32,
+      (origin.y ?? 1.05) + (nextRand() - 0.5) * 0.24,
+      origin.z + (nextRand() - 0.5) * 0.32,
+      (nextRand() - 0.5) * 0.45,
+      -0.35 - nextRand() * 0.55,
+      (nextRand() - 0.5) * 0.45,
+      0.32 + nextRand() * 0.16,
+      0.34 + nextRand() * 0.18,
+      -18.0,
+      0.95,
+      col
+    );
   }
 
   function spawnMeleeSlash(
@@ -3972,14 +4089,23 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
       }
     }
 
-    // Ground Decals (fade cleanly over 6-9s)
+    // Ground Decals (fade cleanly + smooth expansion for expanding blood_pool decals)
     for (let i = 0; i < decalPool.length; i++) {
       const d = decalPool[i];
       if (!d.active) continue;
       d.age += safeDt;
       const p = d.age / d.duration;
       if (p >= 1) { d.active = false; d.mesh.visible = false; continue; }
-      d.mat.opacity = p > 0.65 ? ((1 - p) / 0.35) * 0.88 : 0.88;
+      if (d.growDuration > 0 && d.age < d.growDuration) {
+        const gt = d.age / d.growDuration;
+        const eased = 1 - (1 - gt) * (1 - gt);
+        d.mesh.scale.setScalar(
+          d.baseScale * (d.startScaleFactor + (1 - d.startScaleFactor) * eased)
+        );
+      } else if (d.growDuration > 0) {
+        d.mesh.scale.setScalar(d.baseScale);
+      }
+      d.mat.opacity = p > 0.72 ? ((1 - p) / 0.28) * d.baseOpacity : d.baseOpacity;
     }
 
     // Air Burn (towering crimson-gold firestorm vortex + swirling ember hurricane)
@@ -4195,6 +4321,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     spawnMeleeSlash,
     spawnHitSparks,
     spawnBloodSplatter,
+    emitWoundDrip,
     spawnExplosion,
     spawnKoShockwave,
     spawnKoStorm,

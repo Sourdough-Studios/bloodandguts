@@ -148,8 +148,8 @@ describe('samuraiRig — Articulated Samurai Warrior & Animations', () => {
     expect(rig.contactShadow).toBeInstanceOf(THREE.Mesh);
     expect(rig.contactShadow.castShadow).toBe(false);
     expect(countPointLights(rig.root)).toBe(0);
-    // Per-pivot batching with human face/eyelids/hair/hands & ZERO black outline hulls stays ultra-lean (<= 62 meshes)
-    expect(countMeshes(rig.root)).toBeLessThanOrEqual(62);
+    // Per-pivot batching with human face/eyelids/hair/hands/progressive wounds & ZERO black outline hulls stays lean (<= 72 meshes)
+    expect(countMeshes(rig.root)).toBeLessThanOrEqual(72);
     expect(rig.upperEyelidLeft).not.toBeNull();
     expect(rig.upperEyelidRight).not.toBeNull();
     let outlineCount = 0;
@@ -271,17 +271,37 @@ describe('samuraiRig — Articulated Samurai Warrior & Animations', () => {
     expect(rig.zenAuraRing.visible).toBe(false);
     expect(rig.lastBreathRing.visible).toBe(false);
 
-    // Verify visceral 3-stage KO collapse (Launch -> Flat-on-Back Slam -> Weapon Clatter + Permanent Rest)
+    // Verify progressive on-body 3D wound visibility across damageRatio (0 -> 0.35 -> 0.65 -> 1.0)
+    updateSamuraiAnimation(rig, { state: 'idle', damageRatio: 0 }, 0.05);
+    expect(rig.woundStages.stage1.every((m) => !m.visible)).toBe(true);
+    expect(rig.woundStages.stage2.every((m) => !m.visible)).toBe(true);
+    expect(rig.woundStages.stage3.every((m) => !m.visible)).toBe(true);
+
+    updateSamuraiAnimation(rig, { state: 'idle', damageRatio: 0.35 }, 0.05);
+    expect(rig.woundStages.stage1.every((m) => m.visible)).toBe(true);
+    expect(rig.woundStages.stage2.every((m) => !m.visible)).toBe(true);
+    expect(rig.woundStages.stage3.every((m) => !m.visible)).toBe(true);
+
+    updateSamuraiAnimation(rig, { state: 'idle', damageRatio: 0.65 }, 0.05);
+    expect(rig.woundStages.stage1.every((m) => m.visible)).toBe(true);
+    expect(rig.woundStages.stage2.every((m) => m.visible)).toBe(true);
+    expect(rig.woundStages.stage3.every((m) => !m.visible)).toBe(true);
+
+    updateSamuraiAnimation(rig, { state: 'idle', damageRatio: 1.0 }, 0.05);
+    expect(rig.woundStages.stage3.every((m) => m.visible)).toBe(true);
+
+    // Verify realistic 3-stage weighted KO collapse (Recoil & Clutch -> Buckling Collapse -> Grounded Settle)
     // Regression: progress: 0 and hitstopActive: true must NEVER freeze or lock the KO collapse upright!
     updateSamuraiAnimation(rig, 'idle', 0.05);
-    for (let i = 0; i < 10; i++) {
-      updateSamuraiAnimation(rig, { state: 'ko', progress: 0, hitstopActive: true }, 0.1);
+    for (let i = 0; i < 12; i++) {
+      updateSamuraiAnimation(rig, { state: 'ko', progress: 0, hitstopActive: true, koVariant: 0.5 }, 0.1);
     }
     expect(rig.pivots.hips.position.y).toBeLessThan(0.22);
-    expect(rig.pivots.hips.position.z).toBeLessThan(-1.5);
-    expect(rig.pivots.hips.rotation.x).toBeLessThan(-1.45);
+    expect(rig.pivots.hips.position.z).toBeLessThan(-1.2);
+    expect(rig.pivots.hips.rotation.x).toBeLessThan(-1.4);
     expect(rig.pivots.weaponMount.position.x).toBeGreaterThan(0.5);
     expect(rig.upperEyelidLeft!.rotation.x).toBeGreaterThan(0.35);
+    expect(rig.woundStages.stage3.every((m) => m.visible)).toBe(true);
     expect(rig.roleRing.visible).toBe(false);
     expect(rig.auraRing!.visible).toBe(false);
 

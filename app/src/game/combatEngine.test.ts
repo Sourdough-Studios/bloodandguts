@@ -22,6 +22,7 @@ import {
   FFA_STORM_MIN_RADIUS,
   FFA_STORM_START_SECONDS,
   RANGED_VOLLEY_BREATH_SECONDS,
+  STORM_RADIUS,
   advanceTournamentBracket,
   calculateStyleRank,
   createMatch,
@@ -2534,5 +2535,76 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     // 2. 2-hit Finisher damage (10 -> 8) & massive 1.85x wonkified knockback (rival launched far north: z < -3.5)
     expect(rival.hitsRemaining).toBe(8);
     expect(rival.z).toBeLessThan(-3.5);
+  });
+
+  it('caps Acer Storm Shurikens to exact STORM_RADIUS (13.5u): expires before 16.5u while one-shotting within 12.5u', () => {
+    expect(WEAPONS.shurikens.range).toBe(STORM_RADIUS);
+    const profiles = createDefaultProfiles();
+
+    // 1. Out of Storm range (16.5u away): shurikens expire cleanly before reaching the enemy
+    const farMatch = createMatch({ mode: '1v1', profile: profiles.acer_creator, rng: makeSeededRng(811) });
+    farMatch.phase = 'fighting';
+    farMatch.introTimer = 0;
+    const farAcer = farMatch.fighters.find((f) => f.isPlayer)!;
+    const farEnemy = farMatch.fighters.find((f) => !f.isPlayer)!;
+    farAcer.x = 0;
+    farAcer.z = 8.25;
+    farEnemy.x = 0;
+    farEnemy.z = -8.25; // 16.5u away (> 13.5u STORM_RADIUS)
+    farEnemy.maxHits = 30;
+    farEnemy.hitsRemaining = 30;
+    farEnemy.dashCooldown = 99;
+    farEnemy.attackCooldown = 99;
+    farEnemy.specialCooldown = 99;
+
+    stepMatch(farMatch, { ...IDLE_INPUT, attack: true, aimAngle: Math.PI }, 0.016, makeSeededRng(811));
+    expect(farMatch.projectiles.filter((p) => p.isLightningShuriken)).toHaveLength(10);
+    for (let i = 0; i < 30; i += 1) {
+      farMatch.hitstopTimer = 0;
+      // Keep enemy stationary at 16.5u away
+      farEnemy.x = 0;
+      farEnemy.z = -8.25;
+      stepMatch(farMatch, IDLE_INPUT, 0.025, makeSeededRng(811));
+    }
+    expect(farMatch.projectiles.filter((p) => p.isLightningShuriken)).toHaveLength(0);
+    expect(farEnemy.hitsRemaining).toBe(30);
+    expect(farEnemy.alive).toBe(true);
+
+    // 2. Inside Storm range (12.0u away <= 13.5u): single star one-shots 30-HP enemy & triggers storm_cast
+    const nearMatch = createMatch({ mode: '1v1', profile: profiles.acer_creator, rng: makeSeededRng(812) });
+    nearMatch.phase = 'fighting';
+    nearMatch.introTimer = 0;
+    const nearAcer = nearMatch.fighters.find((f) => f.isPlayer)!;
+    const nearEnemy = nearMatch.fighters.find((f) => !f.isPlayer)!;
+    nearAcer.x = 0;
+    nearAcer.z = 6.0;
+    nearEnemy.x = 0;
+    nearEnemy.z = -6.0; // 12.0u away (<= 13.5u STORM_RADIUS)
+    nearEnemy.maxHits = 30;
+    nearEnemy.hitsRemaining = 30;
+    nearEnemy.invulnTimer = 0;
+    nearEnemy.dashCooldown = 99;
+    nearEnemy.attackCooldown = 99;
+    nearEnemy.specialCooldown = 99;
+
+    stepMatch(nearMatch, { ...IDLE_INPUT, attack: true, aimAngle: Math.PI }, 0.016, makeSeededRng(812));
+    const nearStars = nearMatch.projectiles.filter((p) => p.isLightningShuriken);
+    expect(nearStars).toHaveLength(10);
+    nearMatch.projectiles = [nearStars[5]];
+
+    let stormHit = false;
+    for (let i = 0; i < 25; i += 1) {
+      nearMatch.hitstopTimer = 0;
+      nearEnemy.x = 0;
+      nearEnemy.z = -6.0;
+      const evs = stepMatch(nearMatch, IDLE_INPUT, 0.025, makeSeededRng(812));
+      if (evs.some((e) => e.type === 'storm_cast' && e.casterId === nearAcer.id)) {
+        stormHit = true;
+        break;
+      }
+    }
+    expect(stormHit).toBe(true);
+    expect(nearEnemy.hitsRemaining).toBe(0);
+    expect(nearEnemy.alive).toBe(false);
   });
 });

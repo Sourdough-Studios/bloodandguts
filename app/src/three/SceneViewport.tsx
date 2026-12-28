@@ -159,6 +159,15 @@ function hexStringToNumber(hex: string): number {
   return parseInt(hex.replace('#', ''), 16) || 0xffffff;
 }
 
+function fighterKoVariant(id: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) {
+    h ^= id.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return ((h >>> 0) % 1000) / 1000;
+}
+
 function mapFighterAnimState(fighter: FighterState, match: MatchState): SamuraiAnimState {
   if (!fighter.alive || fighter.action === 'ko') return 'ko';
   if (match.phase === 'ended') {
@@ -1067,8 +1076,23 @@ export function SceneViewport({
           vfxOriginA.x = ev.x;
           vfxOriginA.y = 1.3;
           vfxOriginA.z = ev.z;
+          let hitDirX = 0;
+          let hitDirZ = 0;
+          if (attacker && target) {
+            const dx = target.x - attacker.x;
+            const dz = target.z - attacker.z;
+            const dLen = Math.hypot(dx, dz);
+            if (dLen > 0.01) {
+              hitDirX = dx / dLen;
+              hitDirZ = dz / dLen;
+            }
+          }
           vfx.spawnHitSparks(vfxOriginA, heavy || isFinisherHit ? 0xff7722 : 0xffe066);
-          vfx.spawnBloodSplatter(vfxOriginA, heavy || isFinisherHit);
+          vfx.spawnBloodSplatter(vfxOriginA, heavy || isFinisherHit, hitDirX, hitDirZ);
+          vfxOriginB.x = ev.x + hitDirX * 0.45;
+          vfxOriginB.y = 0;
+          vfxOriginB.z = ev.z + hitDirZ * 0.45;
+          vfx.spawnGroundDecal(vfxOriginB, 'blood_splat', heavy || isFinisherHit ? 1.35 : 0.85);
           if (ev.weaponId === 'shurikens') {
             vfx.spawnArmorLightningImpact(ev.x, ev.z, '#ffd700');
           }
@@ -1555,17 +1579,32 @@ export function SceneViewport({
           vfxOriginA.x = ev.x;
           vfxOriginA.y = 0.2;
           vfxOriginA.z = ev.z;
+          const victim = match.fighters.find((f) => f.id === ev.fighterId);
+          const killer = ev.killerId ? match.fighters.find((f) => f.id === ev.killerId) : undefined;
+          let koDirX = 0;
+          let koDirZ = 0;
+          if (killer && victim) {
+            const dx = victim.x - killer.x;
+            const dz = victim.z - killer.z;
+            const dLen = Math.hypot(dx, dz);
+            if (dLen > 0.01) {
+              koDirX = dx / dLen;
+              koDirZ = dz / dLen;
+            }
+          }
           vfx.spawnKoShockwave(vfxOriginA, 0xef4444);
           vfx.spawnKoStorm(vfxOriginA, modeToAtmosphere(match.mode));
-          vfx.spawnBloodSplatter({ x: ev.x, y: 1.25, z: ev.z }, true);
+          vfxOriginB.x = ev.x;
+          vfxOriginB.y = 1.25;
+          vfxOriginB.z = ev.z;
+          vfx.spawnBloodSplatter(vfxOriginB, true, koDirX, koDirZ);
           arena.addBlastImpulse(ev.x, ev.z, 9.0, 1.85);
           postImpactFlash = Math.max(postImpactFlash, 1.0);
-          const victim = match.fighters.find((f) => f.id === ev.fighterId);
           const vYaw = victim ? victim.facingAngle : 0;
-          koThudTimer = 0.52;
-          // Local -Z launch (-2.1u) rotated by facingAngle lands the samurai's back right here
-          koThudX = ev.x - Math.sin(vYaw) * 1.85;
-          koThudZ = ev.z - Math.cos(vYaw) * 1.85;
+          koThudTimer = 0.6;
+          // Match Stage 2 weighted collapse torso landing offset (-1.55u along local -Z)
+          koThudX = ev.x - Math.sin(vYaw) * 1.55;
+          koThudZ = ev.z - Math.cos(vYaw) * 1.55;
           koEmberTimer = 0;
           shakeTrauma = Math.min(1, shakeTrauma + 0.72);
         } else if (ev.type === 'match_end') {
@@ -2072,6 +2111,7 @@ export function SceneViewport({
               vfxOriginA.y = 0.08;
               vfxOriginA.z = koThudZ;
               vfx.spawnDustPuffs(vfxOriginA, 18);
+              vfx.spawnGroundDecal(vfxOriginA, 'blood_pool', 1.85);
               arena.addBlastImpulse(koThudX, koThudZ, 7.0, 1.55);
               shakeTrauma = Math.min(1, shakeTrauma + 0.36);
               koEmberTimer = 1.4;
@@ -2136,6 +2176,11 @@ export function SceneViewport({
 
               const animState = mapFighterAnimState(f, activeMatch);
               const speedMag = Math.hypot(f.vx, f.vz) / 8;
+              const damageRatio = !f.alive
+                ? 1
+                : f.maxHits > 0
+                  ? Math.max(0, Math.min(1, 1 - f.hitsRemaining / f.maxHits))
+                  : 0;
               updateSamuraiAnimation(
                 rig,
                 {
@@ -2147,9 +2192,17 @@ export function SceneViewport({
                   specialAbility: f.specialAbility,
                   zenOverdrive: f.zenOverdrive,
                   lastBreath: f.lastBreath,
+                  damageRatio,
+                  koVariant: fighterKoVariant(f.id),
                 },
                 dt,
               );
+              if (f.alive && damageRatio >= 0.55 && !store.reducedMotion) {
+                vfxOriginA.x = f.x;
+                vfxOriginA.y = 1.05;
+                vfxOriginA.z = f.z;
+                vfx.emitWoundDrip(vfxOriginA, dt);
+              }
               rig.setRageMode(f.bossPhase === 2 || f.flowCount >= 5);
 
               // Keep contactShadow grounded on the grass & subtly scaled while airborne during Boss Jump Slam

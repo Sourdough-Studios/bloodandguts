@@ -2487,7 +2487,10 @@ function executeAttack(
       const dirX = Math.sin(angle);
       const dirZ = Math.cos(angle);
       const isExplosive = weapon.archetype === 'explosive';
-      const maxAge = Math.max(0.55, (weapon.range * (bouncesRemaining > 0 ? 1.65 : 1.0)) / projSpeed);
+      const maxAge =
+        weapon.id === 'shurikens'
+          ? Math.max(0.1, (STORM_RADIUS - 1.1) / projSpeed)
+          : Math.max(0.55, (weapon.range * (bouncesRemaining > 0 ? 1.65 : 1.0)) / projSpeed);
 
       projectiles.push({
         id: nextUid('proj'),

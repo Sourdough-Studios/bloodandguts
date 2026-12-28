@@ -45,6 +45,10 @@ export interface SamuraiAnimationInput {
   zenOverdrive?: boolean;
   /** Lead Gameplay 10x: dramatic crimson Last Breath heartbeat pulse ring (hitsRemaining === 1 && alive) */
   lastBreath?: boolean;
+  /** Progressive damage ratio (0 = full HP, 1 = KO) driving 3D wounds & labored wounded posture */
+  damageRatio?: number;
+  /** Deterministic 0..1 per-fighter seed for realistic asymmetric KO collapse variation */
+  koVariant?: number;
 }
 
 export interface SamuraiPivots {
@@ -88,6 +92,11 @@ export interface SamuraiRig {
   stunHaloGroup: THREE.Group;
   upperEyelidLeft: THREE.Group | null;
   upperEyelidRight: THREE.Group | null;
+  woundStages: {
+    stage1: THREE.Mesh[];
+    stage2: THREE.Mesh[];
+    stage3: THREE.Mesh[];
+  };
   contactShadow: THREE.Mesh;
   overheadGroup: THREE.Group;
   animTime: number;
@@ -1216,6 +1225,120 @@ export function createSamuraiRig(
     }
   });
 
+  // --- PROGRESSIVE ON-BODY 3D WOUNDS (built post-batching so stages toggle cleanly, 0 z-fighting, 0 PointLights) ---
+  const woundCrimsonMat = new THREE.MeshStandardMaterial({
+    color: 0x6e0812,
+    roughness: 0.26,
+    metalness: 0.08,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const woundDarkMat = new THREE.MeshStandardMaterial({
+    color: 0x3f0409,
+    roughness: 0.32,
+    metalness: 0.05,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const woundScuffMat = new THREE.MeshStandardMaterial({
+    color: 0xb8bec6,
+    roughness: 0.35,
+    metalness: 0.85,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  extraMaterials.push(woundCrimsonMat, woundDarkMat, woundScuffMat);
+
+  const stage1Wounds: THREE.Mesh[] = [];
+  const stage2Wounds: THREE.Mesh[] = [];
+  const stage3Wounds: THREE.Mesh[] = [];
+
+  const registerWound = (list: THREE.Mesh[], parent: THREE.Object3D, mesh: THREE.Mesh): void => {
+    mesh.visible = false;
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    parent.add(mesh);
+    list.push(mesh);
+  };
+
+  // Stage 1 (damageRatio > 0.20): diagonal chestplate slash scar + scuffed steel line
+  const chestSlash1 = new THREE.Mesh(
+    trackGeo(geometries, new THREE.BoxGeometry(0.32, 0.028, 0.018)),
+    woundCrimsonMat
+  );
+  chestSlash1.position.set(0.02, 0.34, 0.218);
+  chestSlash1.rotation.z = -0.58;
+  registerWound(stage1Wounds, torso, chestSlash1);
+
+  const chestScuff = new THREE.Mesh(
+    trackGeo(geometries, new THREE.BoxGeometry(0.34, 0.012, 0.014)),
+    woundScuffMat
+  );
+  chestScuff.position.set(0.026, 0.356, 0.221);
+  chestScuff.rotation.z = -0.58;
+  registerWound(stage1Wounds, torso, chestScuff);
+
+  // Stage 2 (damageRatio > 0.50): cross-slash on chest + arm crimson streaks + human cheek/brow cut
+  const chestSlash2 = new THREE.Mesh(
+    trackGeo(geometries, new THREE.BoxGeometry(0.28, 0.026, 0.018)),
+    woundDarkMat
+  );
+  chestSlash2.position.set(-0.02, 0.32, 0.221);
+  chestSlash2.rotation.z = 0.52;
+  registerWound(stage2Wounds, torso, chestSlash2);
+
+  const armWoundGeo = trackGeo(geometries, new THREE.BoxGeometry(0.09, 0.022, 0.016));
+  const leftArmWound = new THREE.Mesh(armWoundGeo, woundCrimsonMat);
+  leftArmWound.position.set(-0.015, -0.09, 0.096);
+  leftArmWound.rotation.z = 0.45;
+  registerWound(stage2Wounds, leftArm, leftArmWound);
+
+  const rightArmWound = new THREE.Mesh(armWoundGeo, woundCrimsonMat);
+  rightArmWound.position.set(0.015, -0.11, 0.096);
+  rightArmWound.rotation.z = -0.52;
+  registerWound(stage2Wounds, rightArm, rightArmWound);
+
+  if (isHuman) {
+    const cheekCut = new THREE.Mesh(
+      trackGeo(geometries, new THREE.BoxGeometry(0.048, 0.01, 0.01)),
+      woundCrimsonMat
+    );
+    cheekCut.position.set(0.068, 0.114, 0.132);
+    cheekCut.rotation.set(0, 0.32, -0.42);
+    registerWound(stage2Wounds, head, cheekCut);
+  }
+
+  // Stage 3 (damageRatio > 0.78 or KO): mortal chest seepage stain + lower tasset & cape hem crimson stains
+  const chestSeepGeo = trackGeo(geometries, new THREE.SphereGeometry(0.11, 10, 8));
+  chestSeepGeo.scale(1.22, 1.32, 0.18);
+  const chestSeep = new THREE.Mesh(chestSeepGeo, woundDarkMat);
+  chestSeep.position.set(0.01, 0.27, 0.214);
+  registerWound(stage3Wounds, torso, chestSeep);
+
+  const tassetStain = new THREE.Mesh(
+    trackGeo(geometries, new THREE.BoxGeometry(0.24, 0.11, 0.02)),
+    woundDarkMat
+  );
+  tassetStain.position.set(-0.04, -0.055, 0.218);
+  tassetStain.rotation.z = 0.14;
+  registerWound(stage3Wounds, hips, tassetStain);
+
+  const capeStain = new THREE.Mesh(
+    trackGeo(geometries, new THREE.BoxGeometry(0.46, 0.13, 0.024)),
+    woundDarkMat
+  );
+  capeStain.position.set(0.01, -0.41, -0.078);
+  registerWound(stage3Wounds, capeLower, capeStain);
+
+  const woundStages = {
+    stage1: stage1Wounds,
+    stage2: stage2Wounds,
+    stage3: stage3Wounds,
+  };
+
   // --- GROUND AURA / ROLE RING ---
   const isEliteAura =
     resolvedTier === 'golden_crown' ||
@@ -1470,6 +1593,7 @@ export function createSamuraiRig(
     stunHaloGroup,
     upperEyelidLeft,
     upperEyelidRight,
+    woundStages,
     contactShadow,
     overheadGroup,
     animTime: 0,
@@ -1615,6 +1739,8 @@ export function updateSamuraiAnimation(
   const hitDir = isObj ? (stateOrInput.hitDir ?? 0) : 0;
   const zenOverdrive = isObj ? Boolean(stateOrInput.zenOverdrive) : false;
   const lastBreath = isObj ? Boolean(stateOrInput.lastBreath) : false;
+  const damageRatio = isObj ? Math.max(0, Math.min(1, stateOrInput.damageRatio ?? 0)) : 0;
+  const koVariant = isObj ? Math.max(0, Math.min(1, stateOrInput.koVariant ?? 0.5)) : 0.5;
 
   const p = rig.pivots;
   const nextState = resolveAnimState(rawState);
@@ -2191,107 +2317,114 @@ export function updateSamuraiAnimation(
     }
 
     case 'ko': {
-      // Visceral 3-stage Ghost of Tsushima / Samurai Shodown Knockback Launch -> Flat-on-Back Slam -> Weapon Clatter!
+      // Realistic 3-stage gravity-weighted samurai death collapse with per-fighter asymmetric variation (koVariant)!
       // ALWAYS drive KO from rig.stateTime (never let explicitProgress=0 lock the warrior upright!)
       const koT = st;
-      if (koT < 0.18) {
-        // Stage 1 (0.00-0.18s): Violent Impact Recoil & Launch!
-        const u = koT / 0.18;
+      const koSide = koVariant < 0.34 ? -1 : koVariant < 0.68 ? 1 : 0;
+      const sideSign = koSide === 0 ? 1 : koSide;
+      const slideDepth = 1.38 + koVariant * 0.36; // -1.38 .. -1.74 (centered ~-1.55u)
+
+      if (koT < 0.22) {
+        // Stage 1 (0.00-0.22s): Fatal Impact Recoil & Chest-Wound Clutch + Slack Weapon Slip
+        const u = koT / 0.22;
         const ease = 1 - (1 - u) * (1 - u);
-        hipsY = 0.96 + ease * 0.24; // pops up 0.96 -> 1.20
-        hipsZ = -ease * 0.95;       // launches backward 0 -> -0.95
-        hipsRotX = -ease * 0.58;
-        hipsRotZ = ease * 0.14;
-        torsoRotX = -0.65 * ease;
-        torsoRotY = 0.24 * ease;
-        headRotX = -0.55 * ease;
-        // Arms fling wide!
-        leftArmX = -1.85 * ease;
-        leftElbowX = -0.42 * ease;
-        leftArmZ = 1.25 * ease;
-        rightArmX = -1.95 * ease;
-        rightElbowX = -0.35 * ease;
-        rightArmZ = -1.25 * ease;
-        // Legs kick forward-upward off the turf!
-        leftLegX = -0.82 * ease;
-        leftKneeX = 0.55 * ease;
-        rightLegX = -0.58 * ease;
-        rightKneeX = 0.85 * ease;
-        // Weapon begins flinging out of the hand
-        weaponPosX = 0.03 + ease * 0.22;
-        weaponPosY = -0.305 + ease * 0.24;
-        weaponPosZ = 0.052 + ease * 0.16;
-        weaponMountX = baseGripX + ease * 1.4;
-        capeTarget = 0.45;
-        blend = 36;
-      } else if (koT < 0.52) {
-        // Stage 2 (0.18-0.52s): Airborne Tumble & Heavy Ground Slam + Weapon Fling!
-        const u = (koT - 0.18) / 0.34;
-        const dropEase = u * u;
-        hipsZ = -0.95 - u * 1.15;          // slides further back -0.95 -> -2.10
-        hipsY = 1.2 - dropEase * 1.07;     // slams hard down to grass 1.20 -> 0.13
-        hipsRotX = -0.58 - dropEase * (Math.PI * 0.51 - 0.58); // flat on back (-PI * 0.51)
-        hipsRotZ = 0.14 + dropEase * 0.08; // rolls to 0.22
-        torsoRotX = -0.65 + dropEase * 0.58;
-        torsoRotY = 0.24 * (1 - dropEase * 0.65);
-        headRotX = -0.55 + dropEase * 0.72;
-        headRotY = dropEase * 0.62;
-        // Arms splay wide onto the turf
-        leftArmX = -1.85 + dropEase * 1.65;
-        leftElbowX = -0.42 + dropEase * 0.22;
-        leftArmZ = 1.25 + dropEase * 0.15;
-        rightArmX = -1.95 + dropEase * 1.75;
-        rightElbowX = -0.35 + dropEase * 0.17;
-        rightArmZ = -1.25 - dropEase * 0.15;
-        // Legs slam flat along the turf
-        leftLegX = -0.82 * (1 - dropEase * 0.92);
-        leftKneeX = 0.55 * (1 - dropEase * 0.78);
-        leftLegZ = -0.18 * dropEase;
-        rightLegX = -0.58 * (1 - dropEase * 0.95);
-        rightKneeX = 0.85 * (1 - dropEase * 0.84);
-        rightLegZ = 0.22 * dropEase;
-        // Weapon flings & spins out of relaxed hand to clatter on the grass beside them!
-        weaponPosX = 0.03 + 0.22 + u * 0.63;
-        weaponPosY = -0.305 - 0.35 * dropEase + Math.sin(u * Math.PI) * 0.42;
-        weaponPosZ = 0.052 + 0.16 + u * 0.39;
-        weaponMountX = baseGripX + 1.4 + u * 2.4;
-        weaponMountY = baseGripY + u * 1.2;
-        weaponMountZ = baseGripZ + u * 1.35;
-        capeTarget = 0.05;
+        hipsY = 0.96 - ease * 0.16;
+        hipsZ = -ease * 0.24;
+        hipsRotX = -ease * 0.18;
+        hipsRotZ = koSide * 0.12 * ease;
+        torsoRotX = -0.34 * ease;
+        torsoRotY = sideSign * 0.42 * ease;
+        headRotX = -0.45 * ease;
+        headRotY = sideSign * 0.22 * ease;
+        // Off-hand instinctively clutches chest wound; weapon arm goes slack
+        leftArmX = -1.18 * ease;
+        leftElbowX = -1.25 * ease;
+        leftArmZ = -0.35 * ease;
+        rightArmX = -0.45 * ease;
+        rightElbowX = -0.25 * ease;
+        rightArmZ = -0.68 * ease;
+        // Knees begin buckling under sudden loss of balance
+        leftLegX = 0.22 * ease;
+        leftKneeX = 0.56 * ease;
+        rightLegX = -0.14 * ease;
+        rightKneeX = 0.46 * ease;
+        // Weapon slips out of slack hand
+        weaponPosX = 0.03 + 0.32 * ease;
+        weaponPosY = -0.305 - 0.14 * ease;
+        weaponPosZ = 0.052 + 0.16 * ease;
+        weaponMountX = baseGripX + 0.9 * ease;
+        capeTarget = 0.34;
         blend = 30;
+      } else if (koT < 0.6) {
+        // Stage 2 (0.22-0.60s): Knees Buckle & Heavy Gravity Collapse onto Turf
+        const u = (koT - 0.22) / 0.38;
+        const fall = u * u;
+        const kneeBuckle = Math.sin(u * Math.PI) * 0.72;
+        hipsY = 0.8 - fall * 0.67; // 0.80 -> 0.13
+        hipsZ = -0.24 - u * (slideDepth - 0.24);
+        hipsRotX = -0.18 - fall * (Math.PI * 0.49 - 0.18);
+        hipsRotZ = koSide * 0.28 * fall + 0.14 * fall;
+        torsoRotX = -0.34 + fall * 0.3;
+        torsoRotY = sideSign * (0.42 * (1 - fall * 0.65));
+        headRotX = -0.45 + fall * 0.63;
+        headRotY = sideSign * (0.22 + fall * 0.44);
+        // Asymmetric limp arms: off-arm resting across torso/ground, weapon arm splayed wide
+        leftArmX = -1.18 + fall * 0.62;
+        leftElbowX = -1.25 + fall * 0.42;
+        leftArmZ = -0.35 + fall * 0.68;
+        rightArmX = -0.45 + fall * 0.3;
+        rightElbowX = -0.25 + fall * 0.1;
+        rightArmZ = -0.68 - fall * 0.64;
+        // Asymmetric limp legs: one knee bent, one leg extended flat
+        leftLegX = 0.22 + fall * 0.04;
+        leftKneeX = 0.56 + kneeBuckle * 0.45 - fall * 0.08;
+        leftLegZ = -0.16 * fall;
+        rightLegX = -0.14 * (1 - fall * 0.65);
+        rightKneeX = 0.46 + kneeBuckle * 0.3 - fall * 0.34;
+        rightLegZ = 0.2 * fall;
+        // Weapon tumbles out onto the grass beside the fallen body
+        weaponPosX = 0.35 + u * 0.46;
+        weaponPosY = -0.445 - fall * 0.2 + Math.sin(u * Math.PI) * 0.18;
+        weaponPosZ = 0.212 + u * 0.3;
+        weaponMountX = baseGripX + 0.9 + u * 1.95;
+        weaponMountY = baseGripY + u * 0.85;
+        weaponMountZ = baseGripZ + u * 1.1;
+        capeTarget = 0.04;
+        blend = 26;
       } else {
-        // Stage 3 (0.52s+): Weighted Armor Bounce (y: 0.13 -> 0.27 -> 0.12) & Permanent Sprawled Rest!
-        const b = Math.min(1, (koT - 0.52) / 0.22);
-        const bounce = Math.sin(b * Math.PI) * 0.15 * (1 - b * 0.35);
-        hipsY = 0.12 + bounce;
-        hipsZ = -2.1 - b * 0.18;
-        hipsRotX = -Math.PI * 0.51 - bounce * 0.32;
-        hipsRotZ = 0.22;
-        torsoRotX = -0.06;
-        torsoRotY = 0.08;
-        headRotX = 0.18;
-        headRotY = 0.65;
-        leftArmX = -0.2;
-        leftElbowX = -0.2;
-        leftArmZ = 1.4;
-        rightArmX = -0.2;
-        rightElbowX = -0.18;
-        rightArmZ = -1.4;
-        leftLegX = -0.06;
-        leftKneeX = 0.12;
-        leftLegZ = -0.18;
-        rightLegX = -0.03;
-        rightKneeX = 0.14;
-        rightLegZ = 0.22;
-        // Weapon bounces & rests clattered on the grass beside the fallen samurai
-        weaponPosX = 0.88;
-        weaponPosY = -0.655 + bounce * 0.48;
-        weaponPosZ = 0.602;
-        weaponMountX = baseGripX + 3.8;
-        weaponMountY = baseGripY + 1.2;
-        weaponMountZ = baseGripZ + 1.35;
+        // Stage 3 (0.60-1.30s+): Heavy Grounded Thud Settle (no cartoon bounce!) & Faint Final Exhale
+        const b = Math.min(1, (koT - 0.6) / 0.18);
+        const thudSettle = Math.sin(b * Math.PI) * 0.055 * (1 - b * 0.55);
+        const exhale = Math.min(1, (koT - 0.6) / 0.65);
+        hipsY = 0.13 + thudSettle - exhale * 0.012;
+        hipsZ = -slideDepth - b * 0.08;
+        hipsRotX = -Math.PI * 0.49 - thudSettle * 0.18;
+        hipsRotZ = koSide * 0.28 + 0.14 + exhale * 0.03 * sideSign;
+        torsoRotX = -0.04 + exhale * 0.05;
+        torsoRotY = sideSign * (0.15 + exhale * 0.04);
+        headRotX = 0.18 + exhale * 0.06;
+        headRotY = sideSign * (0.66 + exhale * 0.12);
+        // Settled asymmetric limp pose
+        leftArmX = -0.56 + exhale * 0.08;
+        leftElbowX = -0.83 + exhale * 0.12;
+        leftArmZ = 0.33 + exhale * 0.08;
+        rightArmX = -0.15;
+        rightElbowX = -0.15;
+        rightArmZ = -1.32 - exhale * 0.06;
+        leftLegX = 0.26;
+        leftKneeX = 0.48 - exhale * 0.05;
+        leftLegZ = -0.16;
+        rightLegX = -0.05;
+        rightKneeX = 0.12;
+        rightLegZ = 0.2;
+        weaponPosX = 0.81;
+        weaponPosY = -0.645 + thudSettle * 0.4;
+        weaponPosZ = 0.512;
+        weaponMountX = baseGripX + 2.85;
+        weaponMountY = baseGripY + 0.85;
+        weaponMountZ = baseGripZ + 1.1;
         capeTarget = 0.0;
-        blend = 24;
+        blend = 18;
       }
       break;
     }
@@ -2475,6 +2608,25 @@ export function updateSamuraiAnimation(
       break;
     }
   }
+
+  // Wounded posture & labored heavy breathing when battered (damageRatio > 0.45 while alive)
+  if (nextState !== 'ko' && damageRatio > 0.45) {
+    const woundIntensity = Math.min(1, (damageRatio - 0.45) / 0.55);
+    const laboredBreath = Math.sin(t * (3.6 + woundIntensity * 1.8));
+    torsoRotX += (0.14 + laboredBreath * 0.035) * woundIntensity;
+    headRotX += 0.12 * woundIntensity;
+    leftArmX += 0.16 * woundIntensity;
+    leftArmZ -= 0.06 * woundIntensity;
+    hipsY -= (0.025 - laboredBreath * 0.012) * woundIntensity;
+  }
+
+  // Progressive on-body 3D wound mesh visibility (zero allocations)
+  const showWound1 = nextState === 'ko' || damageRatio > 0.2;
+  const showWound2 = nextState === 'ko' || damageRatio > 0.5;
+  const showWound3 = nextState === 'ko' || damageRatio > 0.78;
+  for (let i = 0; i < rig.woundStages.stage1.length; i++) rig.woundStages.stage1[i].visible = showWound1;
+  for (let i = 0; i < rig.woundStages.stage2.length; i++) rig.woundStages.stage2[i].visible = showWound2;
+  for (let i = 0; i < rig.woundStages.stage3.length; i++) rig.woundStages.stage3[i].visible = showWound3;
 
   // Peter (Admin) 3.5x super-cool swagger lean & buoyant bounce on idle, run, and victory!
   if (rig.positionRank === 'admin') {
