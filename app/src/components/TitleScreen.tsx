@@ -17,6 +17,7 @@ import {
   Users,
   Volume2,
   VolumeX,
+  Wind,
   X,
   Zap,
 } from 'lucide-react';
@@ -58,7 +59,8 @@ const MODE_SHORT_REWARDS: Record<CombatMode, string> = {
   shadow_king: '+500 HB · Boss Loot *',
   shadow_warlord: '+500 HB · Win Lightning',
   shadow_storm: '+10K HB · Win Fireballs',
-  shadow_inferno: '+15K HB · Fast Sword + Fireballs',
+  shadow_inferno: '+15K HB · Fast Boss IV',
+  shadow_gale: '+20K HB · Wind + Jump Shot',
   dungeon: '+60 HB/Floor · Heal Each Room',
 };
 
@@ -78,6 +80,8 @@ function getModeIcon(mode: CombatMode) {
       return <Zap className="h-4 w-4 shrink-0" />;
     case 'shadow_inferno':
       return <Flame className="h-4 w-4 shrink-0" />;
+    case 'shadow_gale':
+      return <Wind className="h-4 w-4 shrink-0" />;
     case 'dungeon':
       return <DoorOpen className="h-4 w-4 shrink-0" />;
   }
@@ -408,26 +412,28 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             Combat Mode
           </span>
           <span className="font-stat text-[11px] uppercase tracking-wider text-[#b4a68e]">
-            8 Arenas
+            9 Arenas
           </span>
         </div>
         <div className="grid grid-cols-2 gap-1.5 lg:gap-1 xl:gap-1.5">
           {COMBAT_MODE_LIST.map((m) => {
             const active = selectedMode === m.id;
             const isDungeon = m.id === 'dungeon';
-            const isFullWidth = m.id === 'shadow_inferno' || isDungeon;
+            const isFullWidth = isDungeon;
             const bossBadge =
-              m.id === 'shadow_inferno'
-                ? 'BOSS IV'
-                : m.id === 'shadow_warlord'
-                  ? 'II'
-                  : m.id === 'shadow_storm'
-                    ? 'III'
-                    : isDungeon
-                      ? profile.bestDungeonFloor && profile.bestDungeonFloor > 0
-                        ? `DUNGEON · F${profile.bestDungeonFloor}`
-                        : 'DUNGEON'
-                      : null;
+              m.id === 'shadow_gale'
+                ? 'V'
+                : m.id === 'shadow_inferno'
+                  ? 'IV'
+                  : m.id === 'shadow_warlord'
+                    ? 'II'
+                    : m.id === 'shadow_storm'
+                      ? 'III'
+                      : isDungeon
+                        ? profile.bestDungeonFloor && profile.bestDungeonFloor > 0
+                          ? `DUNGEON · F${profile.bestDungeonFloor}`
+                          : 'DUNGEON'
+                        : null;
             return (
               <button
                 key={m.id}

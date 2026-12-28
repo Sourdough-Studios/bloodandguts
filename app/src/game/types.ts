@@ -51,6 +51,7 @@ export type CombatMode =
   | 'shadow_warlord'
   | 'shadow_storm'
   | 'shadow_inferno'
+  | 'shadow_gale'
   | 'dungeon';
 
 export interface TierMaterialDescriptor {
@@ -215,6 +216,7 @@ export interface FighterState {
   jumpOriginZ?: number;
   jumpTargetX?: number;
   jumpTargetZ?: number;
+  jumpShotFired?: boolean;
   teamId: string;
   /** Your weapon is your name! */
   displayName: string;
@@ -306,6 +308,7 @@ export interface ProjectileState {
   isArmorLightning?: boolean;
   isLightningShuriken?: boolean;
   isFireball?: boolean;
+  isWindBlast?: boolean;
   boltColorHex?: string;
   hitTargetIds?: string[];
 }
@@ -682,6 +685,13 @@ export type CombatEvent =
       x: number;
       z: number;
       radius: number;
+    }
+  | {
+      type: 'boss_jump_shot';
+      fighterId: string;
+      x: number;
+      y: number;
+      z: number;
     }
   | {
       type: 'dungeon_gate_open';

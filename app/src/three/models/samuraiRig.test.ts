@@ -9,6 +9,7 @@ import {
 import {
   createProjectileMesh,
   createWeaponMesh,
+  createWindBlastGroup,
   WEAPON_IDS,
 } from './weapons3D';
 import {
@@ -122,6 +123,12 @@ describe('weapons3D — All 10 Weapons & Projectiles', () => {
       expect(countPointLights(proj.group)).toBe(0);
       expect(() => proj.dispose()).not.toThrow();
     }
+
+    // Boss V Shadow Gale: swirling 3D Wind Blast crescent vortex
+    const windBlast = createWindBlastGroup();
+    expect(windBlast.name).toBe('shadow_gale_wind_blast');
+    expect(windBlast.children.length).toBe(4);
+    expect(countPointLights(windBlast)).toBe(0);
   });
 });
 

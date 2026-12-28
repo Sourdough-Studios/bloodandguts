@@ -31,7 +31,11 @@ import {
   type SamuraiAnimState,
   type SamuraiRig,
 } from './models/samuraiRig';
-import { createProjectileMesh, type ProjectileModel } from './models/weapons3D';
+import {
+  createProjectileMesh,
+  createWindBlastGroup,
+  type ProjectileModel,
+} from './models/weapons3D';
 import { WoodblockInkPostShader } from './shaders/aaaShaders';
 import {
   createCombatVfx,
@@ -143,7 +147,8 @@ function isBossMode(mode: string): boolean {
     mode === 'shadow_king' ||
     mode === 'shadow_warlord' ||
     mode === 'shadow_storm' ||
-    mode === 'shadow_inferno'
+    mode === 'shadow_inferno' ||
+    mode === 'shadow_gale'
   );
 }
 
@@ -1521,6 +1526,15 @@ export function SceneViewport({
           spawnPopup(ev.x, 2.25, ev.z, 'INFERNO SLAM!', '#fde047', '#dc2626', 1.28, 0.92);
           postImpactFlash = Math.max(postImpactFlash, 0.85);
           shakeTrauma = Math.min(1, shakeTrauma + 0.72);
+        } else if (ev.type === 'boss_jump_shot') {
+          soundEngine.playAirBurnVortex();
+          vfxOriginA.x = ev.x;
+          vfxOriginA.y = ev.y;
+          vfxOriginA.z = ev.z;
+          vfx.spawnVortexSwirl(vfxOriginA, 3.2);
+          vfx.spawnAnimeCrossFlash(vfxOriginA, 0x5eead4, 1.45);
+          shakeTrauma = Math.min(1, shakeTrauma + 0.28);
+          spawnPopup(ev.x, ev.y + 1.15, ev.z, 'JUMP SHOT!', '#99f6e4', '#0ea5e9', 1.25, 0.9);
         } else if (ev.type === 'dungeon_gate_open') {
           soundEngine.playDungeonGateOpen();
           hapticsEngine.spiritOrbPickup();
@@ -2310,6 +2324,17 @@ export function SceneViewport({
                   spinSpeed: 22,
                   dispose: star.dispose,
                 };
+              } else if (p.isWindBlast) {
+                const windGrp = createWindBlastGroup();
+                windGrp.userData.isWindBlast = true;
+                mesh = {
+                  group: windGrp,
+                  weaponId: p.weaponId,
+                  tierId: p.weaponTier,
+                  spinAxis: 'none',
+                  spinSpeed: 0,
+                  dispose: () => {},
+                };
               } else if (p.isFireball) {
                 const fb = createFireballGroup();
                 mesh = {
@@ -2331,6 +2356,7 @@ export function SceneViewport({
               emitEmberNow &&
               (p.isArmorLightning ||
                 p.isLightningShuriken ||
+                p.isWindBlast ||
                 p.isFireball ||
                 p.weaponId === 'grenade' ||
                 p.weaponId === 'grenade_launcher')
@@ -2340,11 +2366,13 @@ export function SceneViewport({
               vfxOriginA.z = p.z;
               vfx.emitEmberTrail(
                 vfxOriginA,
-                p.isFireball
-                  ? 0xff5a1f
-                  : (p.isArmorLightning || p.isLightningShuriken) && p.boltColorHex
-                    ? hexStringToNumber(p.boltColorHex)
-                    : hexStringToNumber(TIERS[p.weaponTier].material.emissiveHex),
+                p.isWindBlast
+                  ? 0x5eead4
+                  : p.isFireball
+                    ? 0xff5a1f
+                    : (p.isArmorLightning || p.isLightningShuriken) && p.boltColorHex
+                      ? hexStringToNumber(p.boltColorHex)
+                      : hexStringToNumber(TIERS[p.weaponTier].material.emissiveHex),
               );
             }
             if ((p.fuseTimer ?? 0) > 0) {
@@ -2363,6 +2391,9 @@ export function SceneViewport({
               mesh.group.rotation.x += mesh.spinSpeed * dt;
             } else {
               mesh.group.rotation.y = Math.atan2(p.vx, p.vz);
+              if (p.isWindBlast) {
+                mesh.group.rotation.z += 14 * dt;
+              }
             }
           }
           if (minFuseRemaining < Infinity) {
@@ -2383,6 +2414,11 @@ export function SceneViewport({
                   mesh.group.position.z,
                   (mesh.group.userData.boltColorHex as string | undefined) ?? '#ffd700',
                 );
+              } else if (mesh.group.userData.isWindBlast) {
+                vfxOriginA.x = mesh.group.position.x;
+                vfxOriginA.y = mesh.group.position.y;
+                vfxOriginA.z = mesh.group.position.z;
+                vfx.spawnHitSparks(vfxOriginA, 0x99f6e4);
               }
               battleGroup.remove(mesh.group);
               mesh.dispose();

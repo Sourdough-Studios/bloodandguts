@@ -161,7 +161,8 @@ export function getArenaPillarsForMode(mode: CombatMode): readonly ArenaPillar[]
     mode === 'shadow_king' ||
     mode === 'shadow_warlord' ||
     mode === 'shadow_storm' ||
-    mode === 'shadow_inferno'
+    mode === 'shadow_inferno' ||
+    mode === 'shadow_gale'
   ) {
     return SHADOW_KING_PILLARS;
   }
@@ -306,7 +307,8 @@ export function getAiDefensiveIq(
     mode === 'shadow_king' ||
     mode === 'shadow_warlord' ||
     mode === 'shadow_storm' ||
-    mode === 'shadow_inferno'
+    mode === 'shadow_inferno' ||
+    mode === 'shadow_gale'
       ? 0.22
       : mode === 'tournament'
         ? tournamentRound === 3
@@ -1111,6 +1113,34 @@ export function createMatch(options: CreateMatchOptions): MatchState {
     infernoBoss.jumpCooldown = 2.0;
     infernoBoss.jumpY = 0;
     fighters.push(infernoBoss);
+  } else if (mode === 'shadow_gale') {
+    const galeBoss = createFighter({
+      id: 'boss_shadow_gale',
+      isPlayer: false,
+      isBoss: true,
+      teamId: 'shadow_gale_team',
+      displayName: 'Bow',
+      weaponId: 'bow',
+      weaponTier: 'shadow_king',
+      armorTier: 'shadow_king',
+      specialAbility: 'air_burn',
+      positionRank: 'god',
+      x: 0,
+      z: -11,
+      facingAngle: 0,
+      potions: {
+        flame_resistance_potion: 6,
+        water_bottle: 6,
+        gold_resistance_potion: 6,
+      },
+    });
+    // Boss V: 35 hits baseline + Swirling Wind Blasts + Aerial Jump Shot!
+    galeBoss.maxHits = 35;
+    galeBoss.hitsRemaining = 35;
+    galeBoss.jumpCooldown = 2.2;
+    galeBoss.jumpY = 0;
+    galeBoss.jumpShotFired = false;
+    fighters.push(galeBoss);
   } else if (mode === 'dungeon') {
     fighters.push(...spawnDungeonFloorEnemies(1, profile.equippedWeapon, allyAcer, rng));
   }
@@ -1120,7 +1150,13 @@ export function createMatch(options: CreateMatchOptions): MatchState {
     for (const f of fighters) {
       if (f.teamId !== PLAYER_TEAM_ID) {
         const bonusHits =
-          f.id === 'boss_shadow_storm' || f.id === 'boss_shadow_inferno' ? 10 : f.isBoss ? 5 : 3;
+          f.id === 'boss_shadow_storm' ||
+          f.id === 'boss_shadow_inferno' ||
+          f.id === 'boss_shadow_gale'
+            ? 10
+            : f.isBoss
+              ? 5
+              : 3;
         f.maxHits += bonusHits;
         f.hitsRemaining += bonusHits;
       }
@@ -1319,6 +1355,20 @@ export function generateVictoryPrize(
       unlockedArmors.push('shadow_king');
       unlockedWeaponTiers.push('shadow_king');
     }
+  } else if (mode === 'shadow_gale') {
+    hydrobucks = 20000;
+    headline = 'Shadow Gale Defeated!';
+    potions.flame_resistance_potion = 3;
+    potions.water_bottle = 3;
+    potions.gold_resistance_potion = 3;
+    if (!profile.unlockedArmors.includes('shadow_king')) {
+      unlockedArmors.push('shadow_king');
+      unlockedWeaponTiers.push('shadow_king');
+    } else if (!profile.fireballUnlocked) {
+      unlockedFireballs = true;
+    } else if (!profile.lightningUnlocked) {
+      unlockedLightning = true;
+    }
   } else if (mode === 'dungeon') {
     hydrobucks = 25000;
     headline = 'Floor 100 Dungeon Conquered!';
@@ -1363,7 +1413,9 @@ export function generateVictoryPrize(
               ? 'Creator Vanquished Shadow Storm!'
               : mode === 'shadow_inferno'
                 ? 'Creator Vanquished Shadow Inferno!'
-                : `${headline} (Creator)`,
+                : mode === 'shadow_gale'
+                  ? 'Creator Vanquished Shadow Gale!'
+                  : `${headline} (Creator)`,
       isCreatorProfile: true,
       styleRank,
       styleBonusHb: 0,
@@ -2826,8 +2878,10 @@ function updateAiFighter(
         const reactChance =
           ai.id === 'boss_shadow_inferno'
             ? 0.85
-            : ai.id === 'boss_shadow_storm'
-              ? 0.78
+            : ai.id === 'boss_shadow_gale'
+              ? 0.8
+              : ai.id === 'boss_shadow_storm'
+                ? 0.78
               : isHardcore1v1Rival
                 ? 0.68
                 : ai.isBoss || ai.isAllyAcer
@@ -2966,9 +3020,13 @@ function updateAiFighter(
       ? ai.bossPhase === 2
         ? 1.72
         : 1.55
-      : isHardcore1v1Rival
-        ? 1.18
-        : 1.0;
+      : ai.id === 'boss_shadow_gale'
+        ? ai.bossPhase === 2
+          ? 1.48
+          : 1.32
+        : isHardcore1v1Rival
+          ? 1.18
+          : 1.0;
   const speed =
     (BASE_MOVE_SPEED * 0.84 + TIERS[ai.armorTier].speedBonus) *
     surgeMult *
@@ -3039,6 +3097,44 @@ function updateAiFighter(
       z: ai.z,
       targetX: landing.x,
       targetZ: landing.z,
+    });
+    return;
+  }
+
+  // Boss V (Shadow Gale): Tactical Aerial Jump Shot Launch! Leaps to a ~7.5u vantage point and fires mid-air Wind Blasts at apex!
+  if (
+    ai.id === 'boss_shadow_gale' &&
+    (ai.jumpCooldown ?? 0) <= 0 &&
+    dist >= 2.5 &&
+    dist <= 18
+  ) {
+    const awayAngle = Math.atan2(ai.x - target.x, ai.z - target.z);
+    const flankOffset = rng() < 0.5 ? 0.65 : -0.65;
+    const vantageAngle = awayAngle + flankOffset;
+    const vantage = clampToArena(
+      target.x + Math.sin(vantageAngle) * 7.5,
+      target.z + Math.cos(vantageAngle) * 7.5,
+      ARENA_RADIUS - 1.8,
+      state.pillars,
+    );
+    ai.jumpOriginX = ai.x;
+    ai.jumpOriginZ = ai.z;
+    ai.jumpTargetX = vantage.x;
+    ai.jumpTargetZ = vantage.z;
+    ai.jumpY = 0.01;
+    ai.jumpShotFired = false;
+    ai.jumpCooldown = ai.bossPhase === 2 ? 2.6 : 3.8;
+    ai.facingAngle = Math.atan2(target.x - vantage.x, target.z - vantage.z);
+    ai.vx = 0;
+    ai.vz = 0;
+    setFighterAction(ai, 'jump', BOSS_JUMP_DURATION);
+    events.push({
+      type: 'boss_jump_launch',
+      fighterId: ai.id,
+      x: ai.x,
+      z: ai.z,
+      targetX: vantage.x,
+      targetZ: vantage.z,
     });
     return;
   }
@@ -3224,6 +3320,51 @@ function updateAiFighter(
     setFighterAction(ai, 'dash', DASH_DURATION * 0.85);
     ai.dashCooldown = 2.8;
     events.push({ type: 'dash', fighterId: ai.id, x: ai.x, z: ai.z, angle: Math.atan2(backX, backZ) });
+    return;
+  }
+
+  // Boss V (Shadow Gale): Swirling Wind Blasts — 3-way fan (Phase 1) / 5-way fan (Phase 2)!
+  if (ai.id === 'boss_shadow_gale' && ai.attackCooldown <= 0 && dist <= 22) {
+    ai.attackCooldown = ai.bossPhase === 2 ? 0.58 : 0.78;
+    setFighterAction(ai, 'attack', 0.28);
+    const fanOffsets = ai.bossPhase === 2 ? [-2, -1, 0, 1, 2] : [-1, 0, 1];
+    const spread = 0.16;
+    const windSpeed = ai.bossPhase === 2 ? 28 : 24;
+    for (const offset of fanOffsets) {
+      const ang = ai.facingAngle + offset * spread;
+      state.projectiles.push({
+        id: nextUid('gwind'),
+        ownerId: ai.id,
+        teamId: ai.teamId,
+        weaponId: 'bow',
+        weaponTier: 'shadow_king',
+        x: ai.x + Math.sin(ang) * 1.15,
+        y: 1.38,
+        z: ai.z + Math.cos(ang) * 1.15,
+        vx: Math.sin(ang) * windSpeed,
+        vy: 0,
+        vz: Math.cos(ang) * windSpeed,
+        age: 0,
+        maxAge: 0.95,
+        aoeRadius: 0,
+        isExplosive: false,
+        hitsDamage: 1,
+        isWindBlast: true,
+        boltColorHex: '#5eead4',
+      });
+    }
+    events.push({
+      type: 'attack',
+      attackerId: ai.id,
+      weaponId: 'bow',
+      archetype: 'ranged',
+      attackKind: 'combo_1',
+      comboStep: 0,
+      flowCount: ai.flowCount,
+      x: ai.x,
+      z: ai.z,
+      angle: ai.facingAngle,
+    });
     return;
   }
 
@@ -3723,6 +3864,19 @@ function stepProjectiles(state: MatchState, dt: number, events: CombatEvent[]): 
             radius: 5.5,
             boltTargets: [{ x: impactX, z: impactZ }],
           });
+        } else if (directHitTarget.alive && directHitTarget.hitsRemaining < hpBefore && proj.isWindBlast) {
+          // Shadow Gale Wind Blast: strong gale knockback (2.6u ground / 2.8u Jump Shot) + 0.35s staggered gust!
+          const pspeed = Math.hypot(proj.vx, proj.vz) || 1;
+          const kbDist = proj.hitsDamage >= 2 ? 2.8 : 2.6;
+          const pushed = clampToArena(
+            directHitTarget.x + (proj.vx / pspeed) * kbDist,
+            directHitTarget.z + (proj.vz / pspeed) * kbDist,
+            ARENA_RADIUS - 1.1,
+            state.pillars,
+          );
+          directHitTarget.x = pushed.x;
+          directHitTarget.z = pushed.z;
+          setFighterAction(directHitTarget, 'staggered', 0.35);
         } else if (directHitTarget.alive && directHitTarget.hitsRemaining < hpBefore && proj.isArmorLightning) {
           // Armor Lightning Bolt shock (0.45s) on surviving unguarded hits!
           setFighterAction(directHitTarget, 'staggered', 0.45);
@@ -4404,6 +4558,49 @@ export function stepMatch(
         f.x = ox + (tx - ox) * f.actionProgress;
         f.z = oz + (tz - oz) * f.actionProgress;
         f.jumpY = Math.sin(f.actionProgress * Math.PI) * BOSS_JUMP_APEX;
+
+        // Boss V (Shadow Gale) Aerial Jump Shot at apex (progress >= 0.45)!
+        if (f.id === 'boss_shadow_gale' && f.actionProgress >= 0.45 && !f.jumpShotFired) {
+          f.jumpShotFired = true;
+          const target = findNearestEnemy(f, state.fighters);
+          if (target) {
+            f.facingAngle = Math.atan2(target.x - f.x, target.z - f.z);
+          }
+          const shotY = (f.jumpY ?? 0) + 1.35;
+          events.push({
+            type: 'boss_jump_shot',
+            fighterId: f.id,
+            x: f.x,
+            y: shotY,
+            z: f.z,
+          });
+          const fanOffsets = f.bossPhase === 2 ? [-2, -1, 0, 1, 2] : [-1, 0, 1];
+          const spread = 0.16;
+          const windSpeed = f.bossPhase === 2 ? 29 : 25;
+          for (const offset of fanOffsets) {
+            const ang = f.facingAngle + offset * spread;
+            state.projectiles.push({
+              id: nextUid('jwind'),
+              ownerId: f.id,
+              teamId: f.teamId,
+              weaponId: 'bow',
+              weaponTier: 'shadow_king',
+              x: f.x + Math.sin(ang) * 1.15,
+              y: shotY,
+              z: f.z + Math.cos(ang) * 1.15,
+              vx: Math.sin(ang) * windSpeed,
+              vy: 0,
+              vz: Math.cos(ang) * windSpeed,
+              age: 0,
+              maxAge: 1.0,
+              aoeRadius: 0,
+              isExplosive: false,
+              hitsDamage: 2,
+              isWindBlast: true,
+              boltColorHex: '#5eead4',
+            });
+          }
+        }
       }
 
       if (f.actionTimer <= 0 && f.action !== 'ko' && f.action !== 'guard') {
@@ -4420,65 +4617,68 @@ export function stepMatch(
           f.x = landed.x;
           f.z = landed.z;
           f.jumpY = 0;
-          events.push({
-            type: 'boss_jump_slam',
-            fighterId: f.id,
-            x: f.x,
-            z: f.z,
-            radius: BOSS_JUMP_SLAM_RADIUS,
-          });
-          for (const target of state.fighters) {
-            if (!target.alive || target.teamId === f.teamId) continue;
-            const d = Math.hypot(target.x - f.x, target.z - f.z);
-            if (d <= BOSS_JUMP_SLAM_RADIUS) {
-              applyHitsToFighter(
-                target,
-                2,
-                f.id,
-                f.weaponId,
-                state.fighters,
-                events,
-                state,
-                f.x,
-                f.z,
-                false,
-                true,
-                false,
-                'heavy',
-              );
-            }
-          }
-          // Phase 2 Jump Slam unleashes a 4-way radial Fireball cross-burst on impact!
-          if (f.bossPhase === 2) {
-            for (let k = 0; k < 4; k += 1) {
-              const ang = k * (Math.PI * 0.5);
-              state.projectiles.push({
-                id: nextUid('slamfb'),
-                ownerId: f.id,
-                teamId: f.teamId,
-                weaponId: f.weaponId,
-                weaponTier: f.armorTier,
-                x: f.x + Math.sin(ang) * 1.2,
-                y: 1.35,
-                z: f.z + Math.cos(ang) * 1.2,
-                vx: Math.sin(ang) * 25,
-                vy: 0,
-                vz: Math.cos(ang) * 25,
-                age: 0,
-                maxAge: 0.9,
-                aoeRadius: 2.5,
-                isExplosive: false,
-                isFireball: true,
-                hitsDamage: 1,
-              });
-            }
+          f.jumpShotFired = false;
+          if (f.id !== 'boss_shadow_gale') {
             events.push({
-              type: 'boss_fireball',
-              attackerId: f.id,
+              type: 'boss_jump_slam',
+              fighterId: f.id,
               x: f.x,
               z: f.z,
-              angle: f.facingAngle,
+              radius: BOSS_JUMP_SLAM_RADIUS,
             });
+            for (const target of state.fighters) {
+              if (!target.alive || target.teamId === f.teamId) continue;
+              const d = Math.hypot(target.x - f.x, target.z - f.z);
+              if (d <= BOSS_JUMP_SLAM_RADIUS) {
+                applyHitsToFighter(
+                  target,
+                  2,
+                  f.id,
+                  f.weaponId,
+                  state.fighters,
+                  events,
+                  state,
+                  f.x,
+                  f.z,
+                  false,
+                  true,
+                  false,
+                  'heavy',
+                );
+              }
+            }
+            // Phase 2 Jump Slam unleashes a 4-way radial Fireball cross-burst on impact!
+            if (f.bossPhase === 2) {
+              for (let k = 0; k < 4; k += 1) {
+                const ang = k * (Math.PI * 0.5);
+                state.projectiles.push({
+                  id: nextUid('slamfb'),
+                  ownerId: f.id,
+                  teamId: f.teamId,
+                  weaponId: f.weaponId,
+                  weaponTier: f.armorTier,
+                  x: f.x + Math.sin(ang) * 1.2,
+                  y: 1.35,
+                  z: f.z + Math.cos(ang) * 1.2,
+                  vx: Math.sin(ang) * 25,
+                  vy: 0,
+                  vz: Math.cos(ang) * 25,
+                  age: 0,
+                  maxAge: 0.9,
+                  aoeRadius: 2.5,
+                  isExplosive: false,
+                  isFireball: true,
+                  hitsDamage: 1,
+                });
+              }
+              events.push({
+                type: 'boss_fireball',
+                attackerId: f.id,
+                x: f.x,
+                z: f.z,
+                angle: f.facingAngle,
+              });
+            }
           }
         }
         f.action = 'idle';

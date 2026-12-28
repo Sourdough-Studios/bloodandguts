@@ -930,3 +930,103 @@ export function createProjectileMesh(
     },
   };
 }
+
+interface WindBlastResourceCache {
+  outerCrescentGeo: THREE.BufferGeometry;
+  innerCrescentGeo: THREE.BufferGeometry;
+  swirlRingGeo: THREE.BufferGeometry;
+  slipstreamGeo: THREE.BufferGeometry;
+  tealMat: THREE.MeshBasicMaterial;
+  whiteMat: THREE.MeshBasicMaterial;
+  cyanMat: THREE.MeshBasicMaterial;
+  slipMat: THREE.MeshBasicMaterial;
+}
+
+let windBlastCache: WindBlastResourceCache | null = null;
+
+function getWindBlastCache(): WindBlastResourceCache {
+  if (windBlastCache) return windBlastCache;
+
+  const outerCrescentGeo = new THREE.TorusGeometry(0.62, 0.085, 6, 18, Math.PI * 1.12);
+  outerCrescentGeo.rotateX(Math.PI / 2);
+  outerCrescentGeo.rotateY(-Math.PI * 0.56);
+
+  const innerCrescentGeo = new THREE.TorusGeometry(0.46, 0.06, 6, 16, Math.PI * 1.05);
+  innerCrescentGeo.rotateX(Math.PI / 2);
+  innerCrescentGeo.rotateY(-Math.PI * 0.525);
+
+  const swirlRingGeo = new THREE.TorusGeometry(0.32, 0.036, 6, 20);
+  const slipstreamGeo = new THREE.ConeGeometry(0.28, 1.1, 8, 1, true);
+  slipstreamGeo.rotateX(-Math.PI / 2);
+
+  const tealMat = new THREE.MeshBasicMaterial({
+    color: 0x99f6e4,
+    transparent: true,
+    opacity: 0.92,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const whiteMat = new THREE.MeshBasicMaterial({
+    color: 0xe0f2fe,
+    transparent: true,
+    opacity: 0.96,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const cyanMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.86,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const slipMat = new THREE.MeshBasicMaterial({
+    color: 0x99f6e4,
+    transparent: true,
+    opacity: 0.44,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+
+  windBlastCache = {
+    outerCrescentGeo,
+    innerCrescentGeo,
+    swirlRingGeo,
+    slipstreamGeo,
+    tealMat,
+    whiteMat,
+    cyanMat,
+    slipMat,
+  };
+  return windBlastCache;
+}
+
+/**
+ * Creates a scratch-built procedural 3D swirling emerald-cyan/white Wind Blast crescent vortex
+ * for Boss V (Shadow Gale), oriented along +Z with shared GPU geometries/materials,
+ * zero PointLights, and zero black hulls.
+ */
+export function createWindBlastGroup(): THREE.Group {
+  const c = getWindBlastCache();
+  const group = new THREE.Group();
+  group.name = 'shadow_gale_wind_blast';
+  group.userData.sharedResources = true;
+
+  const outerCrescent = new THREE.Mesh(c.outerCrescentGeo, c.tealMat);
+  outerCrescent.position.z = 0.14;
+  outerCrescent.rotation.z = 0.18;
+
+  const innerCrescent = new THREE.Mesh(c.innerCrescentGeo, c.whiteMat);
+  innerCrescent.position.z = -0.1;
+  innerCrescent.rotation.z = -0.26;
+
+  const swirlRing = new THREE.Mesh(c.swirlRingGeo, c.cyanMat);
+  swirlRing.rotation.set(0.55, 0.35, 0);
+
+  const slipstream = new THREE.Mesh(c.slipstreamGeo, c.slipMat);
+  slipstream.position.z = -0.45;
+
+  group.add(outerCrescent, innerCrescent, swirlRing, slipstream);
+  return group;
+}

@@ -641,6 +641,13 @@ export const COMBAT_MODES: Record<CombatMode, CombatModeSpec> = {
     description: 'Boss IV — ultra-fast 30-hit Shadow Swordmaster unleashing blazing Fireballs!',
     rewardHint: '+15,000 Hydrobucks + Boss IV Spoils 🔥',
   },
+  shadow_gale: {
+    id: 'shadow_gale',
+    name: 'Shadow Gale Challenge',
+    shortName: 'Shadow Gale',
+    description: 'Boss V — 35-hit Shadow Marksman firing swirling Wind Blasts & aerial Jump Shots!',
+    rewardHint: '+20,000 Hydrobucks + Boss V Spoils 🌪️',
+  },
   dungeon: {
     id: 'dungeon',
     name: 'Dungeon Crawl',
@@ -658,6 +665,7 @@ export const COMBAT_MODE_LIST: readonly CombatModeSpec[] = [
   COMBAT_MODES.shadow_warlord,
   COMBAT_MODES.shadow_storm,
   COMBAT_MODES.shadow_inferno,
+  COMBAT_MODES.shadow_gale,
   COMBAT_MODES.dungeon,
 ];
 

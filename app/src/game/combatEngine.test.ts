@@ -2699,4 +2699,79 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     stepMatch(normalMatch, { ...IDLE_INPUT, dash: true, moveZ: -1 }, 0.016, makeSeededRng(998));
     expect(normalPlayer.dashCooldown).toBeGreaterThan(0);
   });
+
+  it('implements Boss V Shadow Gale (Shadow King armor, 35 HP, 3/5-way Wind Blasts, aerial Jump Shot, 20,000 HB Victory)', () => {
+    const profiles = createDefaultProfiles();
+    const match = createMatch({
+      mode: 'shadow_gale',
+      profile: profiles.normal,
+      rng: makeSeededRng(505),
+    });
+    match.phase = 'fighting';
+    match.introTimer = 0;
+
+    const player = match.fighters.find((f) => f.isPlayer)!;
+    const gale = match.fighters.find((f) => f.id === 'boss_shadow_gale')!;
+    expect(gale).toBeDefined();
+    expect(gale.isBoss).toBe(true);
+    expect(gale.armorTier).toBe('shadow_king');
+    expect(gale.weaponId).toBe('bow');
+    expect(gale.maxHits).toBe(35);
+    expect(gale.hitsRemaining).toBe(35);
+    expect(gale.potions.flame_resistance_potion).toBe(6);
+
+    // 1. Ground Wind Blast volley (3-way fan in Phase 1)
+    player.x = 0;
+    player.z = 8;
+    gale.x = 0;
+    gale.z = -4;
+    gale.jumpCooldown = 99;
+    gale.specialCooldown = 99;
+    gale.attackCooldown = 0;
+    stepMatch(match, IDLE_INPUT, 0.02, makeSeededRng(505));
+    const groundWinds = match.projectiles.filter((p) => p.isWindBlast && p.ownerId === gale.id);
+    expect(groundWinds).toHaveLength(3);
+    expect(groundWinds[0].boltColorHex).toBe('#5eead4');
+    expect(groundWinds[0].hitsDamage).toBe(1);
+
+    // 2. Aerial Jump Shot: launches into parabolic leap & fires 3-way 2-hit Wind Blast volley at mid-air apex!
+    match.projectiles = [];
+    gale.jumpCooldown = 0;
+    gale.attackCooldown = 99;
+    gale.specialCooldown = 99;
+    const launchEvs = stepMatch(match, IDLE_INPUT, 0.02, makeSeededRng(505));
+    expect(launchEvs.some((e) => e.type === 'boss_jump_launch' && e.fighterId === gale.id)).toBe(true);
+    expect(gale.action).toBe('jump');
+
+    let jumpShotFired = false;
+    let jumpShotY = 0;
+    for (let i = 0; i < 25; i += 1) {
+      match.hitstopTimer = 0;
+      const evs = stepMatch(match, IDLE_INPUT, 0.04, makeSeededRng(505));
+      const shotEv = evs.find((e) => e.type === 'boss_jump_shot' && e.fighterId === gale.id);
+      if (shotEv && shotEv.type === 'boss_jump_shot') {
+        jumpShotFired = true;
+        jumpShotY = shotEv.y;
+        break;
+      }
+    }
+    expect(jumpShotFired).toBe(true);
+    expect(jumpShotY).toBeGreaterThan(5.0);
+    const airWinds = match.projectiles.filter((p) => p.isWindBlast && p.hitsDamage === 2);
+    expect(airWinds).toHaveLength(3);
+
+    // 3. Co-op scaling (+10 hits -> 45 HP) & 20,000 HB Victory prize
+    const coopMatch = createMatch({
+      mode: 'shadow_gale',
+      profile: profiles.normal,
+      allyAcer: true,
+      rng: makeSeededRng(506),
+    });
+    const coopGale = coopMatch.fighters.find((f) => f.id === 'boss_shadow_gale')!;
+    expect(coopGale.maxHits).toBe(45);
+
+    const prize = generateVictoryPrize('shadow_gale', profiles.normal, undefined, makeSeededRng(505));
+    expect(prize.hydrobucks).toBe(20000);
+    expect(prize.headline).toBe('Shadow Gale Defeated!');
+  });
 });

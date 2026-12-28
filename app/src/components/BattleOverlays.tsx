@@ -194,6 +194,7 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
   const isShadowWarlordVictory = Boolean(isVictory && matchHud?.mode === 'shadow_warlord');
   const isShadowStormVictory = Boolean(isVictory && matchHud?.mode === 'shadow_storm');
   const isShadowInfernoVictory = Boolean(isVictory && matchHud?.mode === 'shadow_inferno');
+  const isShadowGaleVictory = Boolean(isVictory && matchHud?.mode === 'shadow_gale');
   const hasEquippablePrize = Boolean(
     isVictory &&
       lastPrize &&
@@ -219,6 +220,9 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
     }
     if (matchHud.mode === 'shadow_inferno') {
       return `${pLabel}  VS  SHADOW INFERNO`;
+    }
+    if (matchHud.mode === 'shadow_gale') {
+      return `${pLabel}  VS  SHADOW GALE`;
     }
     if (matchHud.mode === 'dungeon') {
       return `DUNGEON FLOOR ${matchHud.dungeonFloor ?? 1} · ADVANCE NORTH ▲`;
@@ -322,7 +326,8 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                     matchHud?.mode === 'shadow_king' ||
                     matchHud?.mode === 'shadow_warlord' ||
                     matchHud?.mode === 'shadow_storm' ||
-                    matchHud?.mode === 'shadow_inferno'
+                    matchHud?.mode === 'shadow_inferno' ||
+                    matchHud?.mode === 'shadow_gale'
                       ? 'text-[#f28a80]'
                       : 'text-[#f7de9c]'
                   }`}
@@ -451,7 +456,8 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                     : isShadowKingVictory ||
                         isShadowWarlordVictory ||
                         isShadowStormVictory ||
-                        isShadowInfernoVictory
+                        isShadowInfernoVictory ||
+                        isShadowGaleVictory
                       ? 'hanko-stamp'
                       : isVictory
                         ? 'border-[#e8be5a] bg-[#2a1f10] text-[#e8be5a]'
@@ -462,7 +468,8 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                 isShadowKingVictory ||
                 isShadowWarlordVictory ||
                 isShadowStormVictory ||
-                isShadowInfernoVictory ? (
+                isShadowInfernoVictory ||
+                isShadowGaleVictory ? (
                   <Crown className="h-7 w-7" />
                 ) : isVictory ? (
                   <Trophy className="h-7 w-7" />
@@ -475,19 +482,22 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                 isShadowKingVictory ||
                 isShadowWarlordVictory ||
                 isShadowStormVictory ||
-                isShadowInfernoVictory) && (
+                isShadowInfernoVictory ||
+                isShadowGaleVictory) && (
                 <div className="hanko-stamp mb-1 inline-flex -rotate-2 items-center gap-1.5 px-3 py-0.5 text-[10px] font-black uppercase tracking-[0.16em]">
                   <Trophy className="h-3 w-3" />
                   <span>
                     {isTournamentChampion
                       ? 'Grand Final Crest'
-                      : isShadowInfernoVictory
-                        ? 'Shadow Inferno Boss Slain'
-                        : isShadowStormVictory
-                          ? 'Shadow Storm Boss Slain'
-                          : isShadowWarlordVictory
-                            ? 'Shadow Warlord Boss Slain'
-                            : 'Shadow King Boss Slain'}
+                      : isShadowGaleVictory
+                        ? 'Shadow Gale Boss Slain'
+                        : isShadowInfernoVictory
+                          ? 'Shadow Inferno Boss Slain'
+                          : isShadowStormVictory
+                            ? 'Shadow Storm Boss Slain'
+                            : isShadowWarlordVictory
+                              ? 'Shadow Warlord Boss Slain'
+                              : 'Shadow King Boss Slain'}
                   </span>
                 </div>
               )}
@@ -498,7 +508,8 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
                   isShadowKingVictory ||
                   isShadowWarlordVictory ||
                   isShadowStormVictory ||
-                  isShadowInfernoVictory
+                  isShadowInfernoVictory ||
+                  isShadowGaleVictory
                     ? 'text-2xl text-[#f7de9c] sm:text-3xl'
                     : isVictory
                       ? 'text-3xl text-[#e8be5a]'
@@ -507,21 +518,23 @@ export const BattleOverlays: React.FC<BattleOverlaysProps> = ({
               >
                 {isTournamentChampion
                   ? 'Tournament Champion!'
-                  : isShadowInfernoVictory
-                    ? 'Shadow Inferno Vanquished!'
-                    : isShadowStormVictory
-                      ? 'Shadow Storm Vanquished!'
-                      : isShadowWarlordVictory
-                        ? 'Shadow Warlord Vanquished!'
-                        : isShadowKingVictory
-                          ? 'Shadow King Vanquished!'
-                          : isVictory && matchHud.mode === 'dungeon'
-                            ? 'FLOOR 100 CONQUERED!'
-                            : isVictory
-                              ? 'Victory!'
-                              : matchHud.mode === 'dungeon'
-                                ? `Dungeon Run: Floor ${matchHud.dungeonFloor ?? 1}`
-                                : 'Defeat'}
+                  : isShadowGaleVictory
+                    ? 'Shadow Gale Defeated!'
+                    : isShadowInfernoVictory
+                      ? 'Shadow Inferno Vanquished!'
+                      : isShadowStormVictory
+                        ? 'Shadow Storm Vanquished!'
+                        : isShadowWarlordVictory
+                          ? 'Shadow Warlord Vanquished!'
+                          : isShadowKingVictory
+                            ? 'Shadow King Vanquished!'
+                            : isVictory && matchHud.mode === 'dungeon'
+                              ? 'FLOOR 100 CONQUERED!'
+                              : isVictory
+                                ? 'Victory!'
+                                : matchHud.mode === 'dungeon'
+                                  ? `Dungeon Run: Floor ${matchHud.dungeonFloor ?? 1}`
+                                  : 'Defeat'}
               </h2>
 
               {matchHud.mode === 'dungeon' && (
