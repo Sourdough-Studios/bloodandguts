@@ -4446,7 +4446,7 @@ export function stepMatch(
           state.dungeonFloor = nextFloor;
           state.dungeonGateOpen = false;
 
-          // Reposition player to South entrance facing North + heal +4 Hits + refill Guard Stamina + reset Special CD + +1 Counter Potion
+          // Reposition player to South entrance facing North + heal +5 Hits + refill Guard Stamina + reset Special CD + +1 Counter Potion
           playerFighter.x = state.allyAcer ? -2.4 : 0;
           playerFighter.z = 11.5;
           playerFighter.facingAngle = Math.PI;
@@ -4455,7 +4455,7 @@ export function stepMatch(
           playerFighter.jumpY = 0;
           setFighterAction(playerFighter, 'idle', 0);
           const prevHits = playerFighter.hitsRemaining;
-          playerFighter.hitsRemaining = Math.min(playerFighter.maxHits, playerFighter.hitsRemaining + 4);
+          playerFighter.hitsRemaining = Math.min(playerFighter.maxHits, playerFighter.hitsRemaining + 5);
           const healAmount = playerFighter.hitsRemaining - prevHits;
           playerFighter.guardStamina = playerFighter.maxGuardStamina;
           playerFighter.specialCooldown = 0;
@@ -4474,7 +4474,7 @@ export function stepMatch(
             ally.vz = 0;
             ally.jumpY = 0;
             setFighterAction(ally, 'idle', 0);
-            ally.hitsRemaining = Math.min(ally.maxHits, ally.hitsRemaining + 4);
+            ally.hitsRemaining = Math.min(ally.maxHits, ally.hitsRemaining + 5);
             ally.guardStamina = ally.maxGuardStamina;
             ally.specialCooldown = 0;
           }
