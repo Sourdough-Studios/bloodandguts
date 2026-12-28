@@ -9,6 +9,8 @@ vi.mock('./three/SceneViewport', () => ({
 
 describe('Blood and Guts App Integration', () => {
   beforeEach(() => {
+    window.localStorage.removeItem('bloodandguts_creator_unlocked_v1');
+    window.localStorage.removeItem('bloodandguts_admin_unlocked_v1');
     useGameStore.getState().resetProfiles();
     useGameStore.setState({
       phase: 'title',
@@ -19,6 +21,7 @@ describe('Blood and Guts App Integration', () => {
       matchHud: null,
       banners: [],
       creatorUnlocked: false,
+      adminUnlocked: false,
     });
   });
 
@@ -84,5 +87,34 @@ describe('Blood and Guts App Integration', () => {
     const btn2d = screen.getByRole('button', { name: '2D' });
     fireEvent.click(btn2d);
     expect(useGameStore.getState().viewMode).toBe('2d');
+  });
+
+  it('gates Peter (Admin) profile behind the Admin Access modal', () => {
+    render(<App />);
+
+    // Locked by default — clicking Peter (Admin) opens Admin Access modal without switching
+    const peterBtn = screen.getByRole('button', { name: /^Peter \(Admin\)/i });
+    fireEvent.click(peterBtn);
+    expect(useGameStore.getState().getActiveProfile().id).toBe('normal');
+    expect(screen.getByRole('dialog', { name: /Admin Access/i })).toBeInTheDocument();
+
+    const codeInput = screen.getByPlaceholderText(/Enter access code/i);
+    const unlockBtn = screen.getByRole('button', { name: /^Unlock$/i });
+
+    // Wrong code shows error and stays locked
+    fireEvent.change(codeInput, { target: { value: 'WRONG' } });
+    fireEvent.click(unlockBtn);
+    expect(screen.getByRole('alert')).toHaveTextContent(/Invalid access code/i);
+    expect(useGameStore.getState().adminUnlocked).toBe(false);
+
+    // Valid code unlocks and activates Peter (Admin)
+    fireEvent.change(codeInput, { target: { value: 'PETER2026' } });
+    fireEvent.click(unlockBtn);
+
+    const profile = useGameStore.getState().getActiveProfile();
+    expect(useGameStore.getState().adminUnlocked).toBe(true);
+    expect(profile.id).toBe('peter_admin');
+    expect(profile.position).toBe('admin');
+    expect(profile.equippedArmor).toBe('infinite');
   });
 });

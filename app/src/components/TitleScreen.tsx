@@ -122,12 +122,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   const viewMode = useGameStore((s) => s.viewMode);
   const muted = useGameStore((s) => s.muted);
   const creatorUnlocked = useGameStore((s) => s.creatorUnlocked);
+  const adminUnlocked = useGameStore((s) => s.adminUnlocked);
   const hasUnseenArmoryUnlock = useGameStore(
     (s) => (s as typeof s & { hasUnseenArmoryUnlock?: boolean }).hasUnseenArmoryUnlock ?? false,
   );
 
   const switchProfile = useGameStore((s) => s.switchProfile);
   const unlockCreatorProfile = useGameStore((s) => s.unlockCreatorProfile);
+  const unlockAdminProfile = useGameStore((s) => s.unlockAdminProfile);
   const setMode = useGameStore((s) => s.setMode);
   const setAllyAcer = useGameStore((s) => s.setAllyAcer);
   const setViewMode = useGameStore((s) => s.setViewMode);
@@ -138,9 +140,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
   const [isDesktop, setIsDesktop] = useState<boolean>(getInitialIsDesktop);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [creatorModalOpen, setCreatorModalOpen] = useState(false);
-  const [creatorCodeInput, setCreatorCodeInput] = useState('');
-  const [creatorCodeError, setCreatorCodeError] = useState<string | null>(null);
+  const [accessModalTarget, setAccessModalTarget] = useState<'acer_creator' | 'peter_admin' | null>(
+    null,
+  );
+  const [accessCodeInput, setAccessCodeInput] = useState('');
+  const [accessCodeError, setAccessCodeError] = useState<string | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -155,14 +159,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   }, []);
 
   useEffect(() => {
-    if (!drawerOpen && !creatorModalOpen) return;
+    if (!drawerOpen && !accessModalTarget) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        if (creatorModalOpen) {
-          setCreatorModalOpen(false);
-          setCreatorCodeInput('');
-          setCreatorCodeError(null);
+        if (accessModalTarget) {
+          setAccessModalTarget(null);
+          setAccessCodeInput('');
+          setAccessCodeError(null);
         } else {
           setDrawerOpen(false);
         }
@@ -170,7 +174,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [drawerOpen, creatorModalOpen]);
+  }, [drawerOpen, accessModalTarget]);
 
   const profile = profiles[activeProfileId];
   const armorSpec = TIERS[profile.equippedArmor];
@@ -289,7 +293,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             const pos = POSITIONS_OF_POWER[p.position];
             const isActive = pid === activeProfileId;
             const isCreator = pid === 'acer_creator';
+            const isAdmin = pid === 'peter_admin';
             const isCreatorLocked = isCreator && !creatorUnlocked;
+            const isAdminLocked = isAdmin && !adminUnlocked;
+            const isLocked = isCreatorLocked || isAdminLocked;
             const roleBadge =
               pid === 'normal'
                 ? 'Recommended'
@@ -304,17 +311,23 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 onClick={() => {
                   handleClickSound();
                   if (isCreator && !useGameStore.getState().creatorUnlocked) {
-                    setCreatorCodeInput('');
-                    setCreatorCodeError(null);
-                    setCreatorModalOpen(true);
+                    setAccessCodeInput('');
+                    setAccessCodeError(null);
+                    setAccessModalTarget('acer_creator');
+                    return;
+                  }
+                  if (isAdmin && !useGameStore.getState().adminUnlocked) {
+                    setAccessCodeInput('');
+                    setAccessCodeError(null);
+                    setAccessModalTarget('peter_admin');
                     return;
                   }
                   switchProfile(pid);
                 }}
                 aria-pressed={isActive}
                 aria-label={
-                  isCreatorLocked
-                    ? 'Acer (Creator) — Locked, enter access code'
+                  isLocked
+                    ? `${p.label} — Locked, enter access code`
                     : `${p.label} ${pos.maxHits} Hits`
                 }
                 className={`flex min-h-[46px] cursor-pointer items-center justify-between gap-2 border-l-3 px-3 py-1.5 text-left transition-colors lg:min-h-[40px] lg:py-1 xl:min-h-[46px] xl:py-1.5 ${FOCUS_RING} ${
@@ -327,8 +340,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
-                    {isCreatorLocked ? (
-                      <Lock className="h-3.5 w-3.5 shrink-0 text-[#e8be5a]" aria-hidden="true" />
+                    {isLocked ? (
+                      <Lock
+                        className={`h-3.5 w-3.5 shrink-0 ${
+                          isAdminLocked ? 'text-[#7dd3fc]' : 'text-[#e8be5a]'
+                        }`}
+                        aria-hidden="true"
+                      />
                     ) : isCreator ? (
                       <Crown className="h-3.5 w-3.5 shrink-0 text-[#e8be5a]" aria-hidden="true" />
                     ) : null}
@@ -353,8 +371,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       : p.subtitle}
                   </div>
                 </div>
-                {isCreatorLocked ? (
-                  <span className="font-stat inline-flex shrink-0 items-center gap-1 whitespace-nowrap border border-[#d9a438]/55 bg-[#261a10] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#e8be5a]">
+                {isLocked ? (
+                  <span
+                    className={`font-stat inline-flex shrink-0 items-center gap-1 whitespace-nowrap border px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${
+                      isAdminLocked
+                        ? 'border-[#58a4c9]/60 bg-[#11222c] text-[#a5dcf5]'
+                        : 'border-[#d9a438]/55 bg-[#261a10] text-[#e8be5a]'
+                    }`}
+                  >
                     <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
                     <span>LOCKED</span>
                   </span>
@@ -968,8 +992,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </div>
       )}
 
-      {/* Secret Creator Access Code Modal (Acer Creator Gate) */}
-      {creatorModalOpen && (
+      {/* Secret Access Code Modal (Acer Creator & Peter Admin Gate) */}
+      {accessModalTarget && (
         <div
           className="fixed inset-x-0 top-0 z-50 flex h-[100dvh] max-h-[100dvh] items-center justify-center bg-[#0c0907]/90 p-3 sm:p-4"
           style={{
@@ -980,36 +1004,51 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           }}
           role="dialog"
           aria-modal="true"
-          aria-label="Creator Access"
+          aria-label={accessModalTarget === 'peter_admin' ? 'Admin Access' : 'Creator Access'}
         >
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              const ok = unlockCreatorProfile(creatorCodeInput);
+              const ok =
+                accessModalTarget === 'peter_admin'
+                  ? unlockAdminProfile(accessCodeInput)
+                  : unlockCreatorProfile(accessCodeInput);
               if (ok) {
                 if (!muted) soundEngine.playSpiritSurge();
-                setCreatorCodeInput('');
-                setCreatorCodeError(null);
-                setCreatorModalOpen(false);
+                setAccessCodeInput('');
+                setAccessCodeError(null);
+                setAccessModalTarget(null);
                 setDrawerOpen(false);
               } else {
                 if (!muted) soundEngine.playDenied();
-                setCreatorCodeError('Invalid access code.');
+                setAccessCodeError('Invalid access code.');
               }
             }}
             className="woodblock-panel flex w-full max-w-sm flex-col overflow-hidden p-4 sm:p-5"
           >
             <div className="mb-3 flex items-center justify-between gap-2 border-b border-[#d9a438]/25 pb-2.5">
               <div className="flex min-w-0 items-center gap-2">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center border border-[#d9a438]/60 bg-[#261a10] text-[#e8be5a]">
+                <span
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center border ${
+                    accessModalTarget === 'peter_admin'
+                      ? 'border-[#58a4c9]/65 bg-[#11222c] text-[#7dd3fc]'
+                      : 'border-[#d9a438]/60 bg-[#261a10] text-[#e8be5a]'
+                  }`}
+                >
                   <Lock className="h-4 w-4" aria-hidden="true" />
                 </span>
                 <div className="min-w-0">
-                  <h2 className="font-brush whitespace-nowrap text-base uppercase tracking-[0.1em] text-[#e8be5a] sm:text-lg">
-                    Creator Access
+                  <h2
+                    className={`font-brush whitespace-nowrap text-base uppercase tracking-[0.1em] sm:text-lg ${
+                      accessModalTarget === 'peter_admin' ? 'text-[#7dd3fc]' : 'text-[#e8be5a]'
+                    }`}
+                  >
+                    {accessModalTarget === 'peter_admin' ? 'Admin Access' : 'Creator Access'}
                   </h2>
                   <p className="font-stat text-[11px] leading-snug text-[#c4b59c]">
-                    Enter the secret code to unlock Acer (Creator).
+                    {accessModalTarget === 'peter_admin'
+                      ? 'Enter the secret code to unlock Peter (Admin).'
+                      : 'Enter the secret code to unlock Acer (Creator).'}
                   </p>
                 </div>
               </div>
@@ -1017,43 +1056,47 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 type="button"
                 onClick={() => {
                   handleClickSound();
-                  setCreatorModalOpen(false);
-                  setCreatorCodeInput('');
-                  setCreatorCodeError(null);
+                  setAccessModalTarget(null);
+                  setAccessCodeInput('');
+                  setAccessCodeError(null);
                 }}
-                aria-label="Close Creator Access dialog"
+                aria-label={
+                  accessModalTarget === 'peter_admin'
+                    ? 'Close Admin Access dialog'
+                    : 'Close Creator Access dialog'
+                }
                 className={`flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center border border-[#d9a438]/30 bg-[#221914] text-[#f4ead5] hover:border-[#cf2a1e] hover:text-[#f27a72] ${FOCUS_RING}`}
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <label className="sr-only" htmlFor="creator-access-code-input">
-              Creator Access Code
+            <label className="sr-only" htmlFor="profile-access-code-input">
+              {accessModalTarget === 'peter_admin' ? 'Admin Access Code' : 'Creator Access Code'}
             </label>
             <input
-              id="creator-access-code-input"
+              id="profile-access-code-input"
               type="password"
               autoFocus
               autoComplete="off"
               autoCapitalize="characters"
               placeholder="Enter access code..."
-              value={creatorCodeInput}
+              value={accessCodeInput}
               onChange={(e) => {
-                setCreatorCodeInput(e.target.value);
-                if (creatorCodeError) setCreatorCodeError(null);
+                setAccessCodeInput(e.target.value);
+                if (accessCodeError) setAccessCodeError(null);
               }}
               className={`font-stat min-h-[44px] w-full border bg-[#120e0c] px-3 py-2 text-sm font-bold tracking-wider text-[#f4ead5] placeholder:text-[#7c7061] ${
-                creatorCodeError ? 'border-[#e0382b]' : 'border-[#d9a438]/45 focus:border-[#e8be5a]'
+                accessCodeError ? 'border-[#e0382b]' : 'border-[#d9a438]/45 focus:border-[#e8be5a]'
               } ${FOCUS_RING}`}
             />
 
-            {creatorCodeError && (
+            {accessCodeError && (
               <p
                 role="alert"
                 className="font-stat mt-1.5 text-xs font-extrabold text-[#f28a80]"
               >
-                {creatorCodeError}
+                {accessCodeError}
               </p>
             )}
 
@@ -1062,9 +1105,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 type="button"
                 onClick={() => {
                   handleClickSound();
-                  setCreatorModalOpen(false);
-                  setCreatorCodeInput('');
-                  setCreatorCodeError(null);
+                  setAccessModalTarget(null);
+                  setAccessCodeInput('');
+                  setAccessCodeError(null);
                 }}
                 className={`font-stat flex min-h-[44px] cursor-pointer items-center justify-center whitespace-nowrap border border-[#d9a438]/35 bg-[#1b1511] px-3 text-xs font-extrabold uppercase tracking-wider text-[#e5dac6] hover:border-[#e8be5a] ${FOCUS_RING}`}
               >

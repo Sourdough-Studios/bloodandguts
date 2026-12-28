@@ -46,16 +46,25 @@ export { calculateWinStreakBonus, getSamuraiMasteryTitle } from '../game/catalog
 
 const STORAGE_KEY = 'bloodandguts_save_v1';
 const CREATOR_UNLOCK_STORAGE_KEY = 'bloodandguts_creator_unlocked_v1';
+const ADMIN_UNLOCK_STORAGE_KEY = 'bloodandguts_admin_unlocked_v1';
 const CREATOR_CODE_HASH = 0x40621064;
+const ADMIN_CODE_HASH = 0x41c6ce6f;
 
-export function verifyCreatorAccessCode(input: string): boolean {
-  const norm = input.trim().toUpperCase();
+function fnv1a32(norm: string): number {
   let h = 0x811c9dc5;
   for (let i = 0; i < norm.length; i += 1) {
     h ^= norm.charCodeAt(i);
     h = Math.imul(h, 0x01000193);
   }
-  return (h >>> 0) === CREATOR_CODE_HASH;
+  return h >>> 0;
+}
+
+export function verifyCreatorAccessCode(input: string): boolean {
+  return fnv1a32(input.trim().toUpperCase()) === CREATOR_CODE_HASH;
+}
+
+export function verifyAdminAccessCode(input: string): boolean {
+  return fnv1a32(input.trim().toUpperCase()) === ADMIN_CODE_HASH;
 }
 
 function loadCreatorUnlocked(): boolean {
@@ -74,6 +83,28 @@ function saveCreatorUnlocked(unlocked: boolean): void {
       window.localStorage.setItem(CREATOR_UNLOCK_STORAGE_KEY, '1');
     } else {
       window.localStorage.removeItem(CREATOR_UNLOCK_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function loadAdminUnlocked(): boolean {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return false;
+    return window.localStorage.getItem(ADMIN_UNLOCK_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function saveAdminUnlocked(unlocked: boolean): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    if (unlocked) {
+      window.localStorage.setItem(ADMIN_UNLOCK_STORAGE_KEY, '1');
+    } else {
+      window.localStorage.removeItem(ADMIN_UNLOCK_STORAGE_KEY);
     }
   } catch {
     // Ignore storage errors
@@ -427,6 +458,7 @@ export interface GameState {
   phase: GamePhase;
   activeProfileId: ProfileId;
   creatorUnlocked: boolean;
+  adminUnlocked: boolean;
   profiles: Record<ProfileId, ProfileState>;
   selectedMode: CombatMode;
   allyAcer: boolean;
@@ -483,6 +515,7 @@ export interface GameState {
   // Profile & Mode
   switchProfile: (profileId: ProfileId) => void;
   unlockCreatorProfile: (code: string) => boolean;
+  unlockAdminProfile: (code: string) => boolean;
   setMode: (mode: CombatMode) => void;
   setAllyAcer: (enabled: boolean) => void;
   resetProfiles: () => void;
@@ -524,10 +557,14 @@ export interface GameState {
 
 const initialPersisted = loadPersistedSave();
 const initialCreatorUnlocked = loadCreatorUnlocked();
+const initialAdminUnlocked = loadAdminUnlocked();
 const initialProfiles = initialPersisted?.profiles ?? createDefaultProfiles();
 const rawInitialProfileId: ProfileId = initialPersisted?.activeProfileId ?? 'normal';
 const initialProfileId: ProfileId =
-  rawInitialProfileId === 'acer_creator' && !initialCreatorUnlocked ? 'normal' : rawInitialProfileId;
+  (rawInitialProfileId === 'acer_creator' && !initialCreatorUnlocked) ||
+  (rawInitialProfileId === 'peter_admin' && !initialAdminUnlocked)
+    ? 'normal'
+    : rawInitialProfileId;
 const initialMode: CombatMode = initialPersisted?.selectedMode ?? '1v1';
 const initialAllyAcer = initialPersisted?.allyAcer ?? false;
 const initialMuted = initialPersisted?.muted ?? false;
@@ -560,6 +597,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   phase: 'title',
   activeProfileId: initialProfileId,
   creatorUnlocked: initialCreatorUnlocked,
+  adminUnlocked: initialAdminUnlocked,
   profiles: initialProfiles,
   selectedMode: initialMode,
   allyAcer: initialAllyAcer,
@@ -651,6 +689,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (profileId === 'acer_creator' && !get().creatorUnlocked) {
       return;
     }
+    if (profileId === 'peter_admin' && !get().adminUnlocked) {
+      return;
+    }
     set((s) => ({
       activeProfileId: profileId,
       allyAcer: profileId === 'acer_creator' ? false : s.allyAcer,
@@ -671,6 +712,23 @@ export const useGameStore = create<GameState>((set, get) => ({
       creatorUnlocked: true,
       activeProfileId: 'acer_creator',
       allyAcer: false,
+      tournament: null,
+      armoryPreviewArmor: null,
+      armoryPreviewWeapon: null,
+      hasUnseenArmoryUnlock: false,
+    });
+    persistFromState(get());
+    return true;
+  },
+
+  unlockAdminProfile: (code) => {
+    if (!verifyAdminAccessCode(code)) {
+      return false;
+    }
+    saveAdminUnlocked(true);
+    set({
+      adminUnlocked: true,
+      activeProfileId: 'peter_admin',
       tournament: null,
       armoryPreviewArmor: null,
       armoryPreviewWeapon: null,

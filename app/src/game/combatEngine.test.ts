@@ -815,6 +815,7 @@ describe('Game Store Shop & Profile Integrity', () => {
     expect(useGameStore.getState().buyWeapon('grenade').ok).toBe(false);
 
     // Switch to Peter Admin (10 hits, Infinite Armor, 5000 HB, shop weapons already unlocked -> can equip Grenade directly & buy potions!)
+    useGameStore.setState({ adminUnlocked: true });
     useGameStore.getState().switchProfile('peter_admin');
     expect(useGameStore.getState().getActiveProfile().position).toBe('admin');
     expect(useGameStore.getState().getActiveProfile().equippedArmor).toBe('infinite');
@@ -1127,7 +1128,7 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     expect(useGameStore.getState().hasUnseenArmoryUnlock).toBe(false);
 
     // Switching profile also clears the badge
-    useGameStore.setState({ hasUnseenArmoryUnlock: true });
+    useGameStore.setState({ hasUnseenArmoryUnlock: true, adminUnlocked: true });
     useGameStore.getState().switchProfile('peter_admin');
     expect(useGameStore.getState().hasUnseenArmoryUnlock).toBe(false);
   });

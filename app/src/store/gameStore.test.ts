@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { TIERS, createDefaultProfiles } from '../game/catalog';
-import { hydrateProfile, useGameStore, verifyCreatorAccessCode } from './gameStore';
+import {
+  hydrateProfile,
+  useGameStore,
+  verifyAdminAccessCode,
+  verifyCreatorAccessCode,
+} from './gameStore';
 
 describe('Creator Access Code Gate', () => {
   beforeEach(() => {
@@ -130,5 +135,37 @@ describe('Creator Access Code Gate', () => {
     expect(updated.hydrobucks).toBe(startHb + 180); // 60 * 3 cleared floors
     expect(updated.bestDungeonFloor).toBe(4);
     expect(useGameStore.getState().lastPrize?.hydrobucks).toBe(180);
+  });
+
+  it('gates Peter (Admin) profile behind secret access code (blocks while locked, rejects wrong codes, unlocks on PETER2026)', () => {
+    window.localStorage.removeItem('bloodandguts_admin_unlocked_v1');
+    useGameStore.setState({ adminUnlocked: false, activeProfileId: 'normal' });
+
+    // Blocked while locked
+    useGameStore.getState().switchProfile('peter_admin');
+    expect(useGameStore.getState().activeProfileId).toBe('normal');
+    expect(useGameStore.getState().adminUnlocked).toBe(false);
+
+    // Wrong / empty codes fail
+    expect(verifyAdminAccessCode('')).toBe(false);
+    expect(verifyAdminAccessCode('WRONG')).toBe(false);
+    expect(useGameStore.getState().unlockAdminProfile('')).toBe(false);
+    expect(useGameStore.getState().unlockAdminProfile('WRONG')).toBe(false);
+    expect(useGameStore.getState().adminUnlocked).toBe(false);
+
+    // Valid code (case-insensitive & trimmed) unlocks, persists & switches to peter_admin
+    expect(verifyAdminAccessCode('PETER2026')).toBe(true);
+    expect(verifyAdminAccessCode(' peter2026 ')).toBe(true);
+    const ok = useGameStore.getState().unlockAdminProfile(' peter2026 ');
+    expect(ok).toBe(true);
+    expect(useGameStore.getState().adminUnlocked).toBe(true);
+    expect(useGameStore.getState().activeProfileId).toBe('peter_admin');
+    expect(window.localStorage.getItem('bloodandguts_admin_unlocked_v1')).toBe('1');
+
+    // Subsequent switching works freely
+    useGameStore.getState().switchProfile('normal');
+    expect(useGameStore.getState().activeProfileId).toBe('normal');
+    useGameStore.getState().switchProfile('peter_admin');
+    expect(useGameStore.getState().activeProfileId).toBe('peter_admin');
   });
 });
