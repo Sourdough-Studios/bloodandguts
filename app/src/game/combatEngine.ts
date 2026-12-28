@@ -1656,6 +1656,14 @@ function applyHitsToFighter(
   else if (attackKind === 'parry_riposte') kb = Math.max(2.4, kb * 1.6);
   else if (attackKind === 'dash_strike') kb = Math.max(1.6, kb * 1.25);
   if (isSpearTipper) kb *= 1.5;
+  if (
+    attacker?.isPlayer &&
+    attacker.positionRank === 'admin' &&
+    (isHeavyStrike || attackKind === 'combo_3' || attackKind === 'parry_riposte')
+  ) {
+    // Peter (Admin) 3.5x Wonkified Knockback sends rivals flying into Wall/Pillar Slams!
+    kb *= 1.85;
+  }
 
   let didWallSlam = false;
   if (dist > 0.001 && kb > 0 && !axePoiseAbsorbed) {
@@ -2279,8 +2287,14 @@ function executeAttack(
         continue;
       }
 
+      const isAdminPowerStrike =
+        attacker.isPlayer &&
+        attacker.positionRank === 'admin' &&
+        (isHeavyStrike || attackKind === 'combo_3' || attackKind === 'parry_riposte');
       const strikeHits =
-        isHeavyStrike && attacker.id === 'boss_shadow_inferno' ? 2 : weapon.hitsPerStrike;
+        (isHeavyStrike && attacker.id === 'boss_shadow_inferno') || isAdminPowerStrike
+          ? Math.max(2, weapon.hitsPerStrike)
+          : weapon.hitsPerStrike;
       applyHitsToFighter(
         target,
         strikeHits,
@@ -2516,40 +2530,82 @@ function executeAttack(
     (attackKind === 'heavy' || attackKind === 'combo_3' || attackKind === 'parry_riposte')
   ) {
     const boltAngle = attacker.facingAngle;
-    const dirX = Math.sin(boltAngle);
-    const dirZ = Math.cos(boltAngle);
     attacker.armorLightningCooldown = 1.4;
-    projectiles.push({
-      id: nextUid('bolt'),
-      ownerId: attacker.id,
-      teamId: attacker.teamId,
-      weaponId: attacker.weaponId,
-      weaponTier: attacker.armorTier,
-      x: attacker.x + dirX * 1.15,
-      y: 1.38,
-      z: attacker.z + dirZ * 1.15,
-      vx: dirX * 34,
-      vy: 0,
-      vz: dirZ * 34,
-      age: 0,
-      maxAge: 0.56,
-      aoeRadius: 0,
-      isExplosive: false,
-      hitsDamage: 1,
-      piercing: effectiveLightning.piercing,
-      isArmorLightning: true,
-      boltColorHex: effectiveLightning.boltHex,
-      hitTargetIds: effectiveLightning.piercing ? [] : undefined,
-    });
-    events.push({
-      type: 'armor_lightning',
-      attackerId: attacker.id,
-      armorTier: attacker.armorTier,
-      x: attacker.x,
-      z: attacker.z,
-      angle: boltAngle,
-      colorHex: effectiveLightning.boltHex,
-    });
+    if (attacker.isPlayer && attacker.positionRank === 'admin') {
+      // Peter (Admin) 3.5x Wonky Cosmic Lightning Fan: 3 vibrant bolts!
+      const fanOffsets = [-0.22, 0, 0.22] as const;
+      const fanColors = ['#67e8f9', '#f472b6', '#ffd700'] as const;
+      for (let i = 0; i < fanOffsets.length; i += 1) {
+        const ang = boltAngle + fanOffsets[i];
+        const dirX = Math.sin(ang);
+        const dirZ = Math.cos(ang);
+        projectiles.push({
+          id: nextUid('bolt'),
+          ownerId: attacker.id,
+          teamId: attacker.teamId,
+          weaponId: attacker.weaponId,
+          weaponTier: attacker.armorTier,
+          x: attacker.x + dirX * 1.15,
+          y: 1.38,
+          z: attacker.z + dirZ * 1.15,
+          vx: dirX * 34,
+          vy: 0,
+          vz: dirZ * 34,
+          age: 0,
+          maxAge: 0.56,
+          aoeRadius: 0,
+          isExplosive: false,
+          hitsDamage: 1,
+          piercing: effectiveLightning.piercing,
+          isArmorLightning: true,
+          boltColorHex: fanColors[i],
+          hitTargetIds: effectiveLightning.piercing ? [] : undefined,
+        });
+      }
+      events.push({
+        type: 'armor_lightning',
+        attackerId: attacker.id,
+        armorTier: attacker.armorTier,
+        x: attacker.x,
+        z: attacker.z,
+        angle: boltAngle,
+        colorHex: '#f472b6',
+      });
+    } else {
+      const dirX = Math.sin(boltAngle);
+      const dirZ = Math.cos(boltAngle);
+      projectiles.push({
+        id: nextUid('bolt'),
+        ownerId: attacker.id,
+        teamId: attacker.teamId,
+        weaponId: attacker.weaponId,
+        weaponTier: attacker.armorTier,
+        x: attacker.x + dirX * 1.15,
+        y: 1.38,
+        z: attacker.z + dirZ * 1.15,
+        vx: dirX * 34,
+        vy: 0,
+        vz: dirZ * 34,
+        age: 0,
+        maxAge: 0.56,
+        aoeRadius: 0,
+        isExplosive: false,
+        hitsDamage: 1,
+        piercing: effectiveLightning.piercing,
+        isArmorLightning: true,
+        boltColorHex: effectiveLightning.boltHex,
+        hitTargetIds: effectiveLightning.piercing ? [] : undefined,
+      });
+      events.push({
+        type: 'armor_lightning',
+        attackerId: attacker.id,
+        armorTier: attacker.armorTier,
+        x: attacker.x,
+        z: attacker.z,
+        angle: boltAngle,
+        colorHex: effectiveLightning.boltHex,
+      });
+    }
   }
 
   // Unlocked Fireballs (won from Boss III Shadow Storm!) on heavy, combo_3, or parry_riposte!
@@ -3513,11 +3569,12 @@ function stepProjectiles(state: MatchState, dt: number, events: CombatEvent[]): 
       }
     }
 
-    // Perfect-Parry Projectile Deflect-Back! (Zero new buttons — uses existing 240ms Guard/Parry window!)
+    // Perfect-Parry Projectile Deflect-Back! (Zero new buttons — uses existing 240ms Guard/Parry window; Storm Shurikens bypass Guard/Parry!)
     if (
       hitSomething &&
       directHitTarget &&
       !proj.isExplosive &&
+      !proj.isLightningShuriken &&
       directHitTarget.guardActive &&
       directHitTarget.parryWindowTimer > 0
     ) {
@@ -3602,9 +3659,14 @@ function stepProjectiles(state: MatchState, dt: number, events: CombatEvent[]): 
         continue;
       } else if (directHitTarget) {
         const hpBefore = directHitTarget.hitsRemaining;
+        const impactX = directHitTarget.x;
+        const impactZ = directHitTarget.z;
+        const strikeHits = proj.isLightningShuriken
+          ? Math.max(proj.hitsDamage, directHitTarget.hitsRemaining, directHitTarget.maxHits)
+          : proj.hitsDamage;
         applyHitsToFighter(
           directHitTarget,
-          proj.hitsDamage,
+          strikeHits,
           proj.ownerId,
           proj.weaponId,
           state.fighters,
@@ -3614,14 +3676,41 @@ function stepProjectiles(state: MatchState, dt: number, events: CombatEvent[]): 
           proj.z,
           false,
           Boolean(proj.isPowerShot),
+          Boolean(proj.isLightningShuriken),
         );
-        // Armor Lightning Bolt shock (0.45s) & Lightning Shuriken shock (0.35s) on surviving unguarded hits!
-        if (directHitTarget.alive && directHitTarget.hitsRemaining < hpBefore) {
-          if (proj.isArmorLightning) {
-            setFighterAction(directHitTarget, 'staggered', 0.45);
-          } else if (proj.isLightningShuriken) {
-            setFighterAction(directHitTarget, 'staggered', 0.35);
+        if (proj.isLightningShuriken) {
+          const caster = state.fighters.find((f) => f.id === proj.ownerId);
+          // 3.0u outward Storm knockback + 0.65s staggered shock if still alive (e.g. Sparring Dojo reset)
+          if (directHitTarget.alive) {
+            const sx = caster?.x ?? proj.x;
+            const sz = caster?.z ?? proj.z;
+            const kdx = directHitTarget.x - sx;
+            const kdz = directHitTarget.z - sz;
+            const kdist = Math.hypot(kdx, kdz);
+            const nx = kdist > 0.001 ? kdx / kdist : 0;
+            const nz = kdist > 0.001 ? kdz / kdist : -1;
+            const pushed = clampToArena(
+              directHitTarget.x + nx * 3.0,
+              directHitTarget.z + nz * 3.0,
+              ARENA_RADIUS - 1.1,
+              state.pillars,
+            );
+            directHitTarget.x = pushed.x;
+            directHitTarget.z = pushed.z;
+            setFighterAction(directHitTarget, 'staggered', 0.65);
           }
+          events.push({
+            type: 'storm_cast',
+            casterId: proj.ownerId,
+            casterName: caster?.displayName ?? 'Acer',
+            x: impactX,
+            z: impactZ,
+            radius: 5.5,
+            boltTargets: [{ x: impactX, z: impactZ }],
+          });
+        } else if (directHitTarget.alive && directHitTarget.hitsRemaining < hpBefore && proj.isArmorLightning) {
+          // Armor Lightning Bolt shock (0.45s) on surviving unguarded hits!
+          setFighterAction(directHitTarget, 'staggered', 0.45);
         }
         if (proj.piercing) {
           proj.hitTargetIds?.push(directHitTarget.id);

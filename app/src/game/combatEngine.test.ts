@@ -2028,10 +2028,11 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     expect(fbMatch.projectiles.some((p) => p.isFireball && p.aoeRadius === 2.5)).toBe(true);
   });
 
-  it('fires 10 lightning shurikens for Acer Creator on attack (5 hits per star) and applies 0.35s shock stagger on hit', () => {
+  it('fires 10 Storm Shurikens for Acer Creator on attack and triggers one-shot Storm effect even on a 30-HP guarding boss', () => {
     const profiles = createDefaultProfiles();
     expect(WEAPONS.shurikens.projectileCount).toBe(10);
     expect(WEAPONS.shurikens.hitsPerStrike).toBe(5);
+    expect(WEAPONS.shurikens.signatureMove).toContain('Storm Shurikens');
 
     const match = createMatch({ mode: '1v1', profile: profiles.acer_creator, rng: makeSeededRng(808) });
     match.phase = 'fighting';
@@ -2043,9 +2044,11 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     acer.z = 6;
     enemy.x = 0;
     enemy.z = 0;
-    enemy.hitsRemaining = 10;
-    enemy.maxHits = 10;
-    enemy.guardStamina = 0;
+    enemy.hitsRemaining = 30;
+    enemy.maxHits = 30;
+    enemy.guardActive = true; // Storm Shuriken bypasses Guard!
+    enemy.guardStamina = 3;
+    enemy.invulnTimer = 0;
     enemy.dashCooldown = 99;
     enemy.attackCooldown = 99;
     enemy.specialCooldown = 99;
@@ -2055,16 +2058,20 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     expect(stars).toHaveLength(10);
     expect(stars.every((s) => s.boltColorHex === '#ffd700' && s.hitsDamage === 5)).toBe(true);
 
-    // Isolate a single center star to verify exact 5-hit impact decrement (10 -> 5)
+    // Isolate a single center star -> triggers storm_cast and one-shots the 30-HP guarding boss!
     match.projectiles = [stars[5]];
+    let stormEvFound = false;
     for (let i = 0; i < 15; i += 1) {
       match.hitstopTimer = 0;
-      stepMatch(match, IDLE_INPUT, 0.025, makeSeededRng(808));
-      if (enemy.hitsRemaining < 10) break;
+      const evs = stepMatch(match, IDLE_INPUT, 0.025, makeSeededRng(808));
+      if (evs.some((e) => e.type === 'storm_cast' && e.casterId === acer.id && e.radius === 5.5)) {
+        stormEvFound = true;
+        break;
+      }
     }
-    expect(enemy.hitsRemaining).toBe(5);
-    expect(enemy.action).toBe('staggered');
-    expect(enemy.actionTimer).toBeGreaterThan(0.25);
+    expect(stormEvFound).toBe(true);
+    expect(enemy.hitsRemaining).toBe(0);
+    expect(enemy.alive).toBe(false);
   });
 
   it('implements Boss IV Shadow Inferno (ultra-fast 30-hit Shadow Swordmaster, Fireballs + Phase 2 3-Fireball Fan, 15,000 HB Victory)', () => {
@@ -2479,5 +2486,53 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     expect(hardcoreIq.guardChance).toBeGreaterThan(dojoIq.guardChance);
     expect(hardcoreIq.parryRatio).toBeGreaterThan(dojoIq.parryRatio);
     expect(hardcoreIq.dodgeChance).toBeGreaterThan(dojoIq.dodgeChance);
+  });
+
+  it('gives Peter (Admin) 3.5x Wonky 3-bolt Cosmic Lightning Fan and 2-hit 1.85x knockback on Heavy/Finisher strikes', () => {
+    const profiles = createDefaultProfiles();
+    const match = createMatch({
+      mode: '1v1',
+      profile: profiles.peter_admin,
+      rng: makeSeededRng(350),
+    });
+    match.phase = 'fighting';
+    match.introTimer = 0;
+
+    const peter = match.fighters.find((f) => f.isPlayer)!;
+    const rival = match.fighters.find((f) => !f.isPlayer)!;
+    expect(peter.positionRank).toBe('admin');
+    expect(peter.armorTier).toBe('infinite');
+
+    // Position Peter in front of Rival and trigger 3rd-hit Finisher (combo_3)
+    peter.x = 0;
+    peter.z = 2.0;
+    peter.facingAngle = Math.PI;
+    peter.comboStep = 1;
+    peter.comboWindowTimer = 0.8;
+    peter.attackCooldown = 0;
+    peter.armorLightningCooldown = 0;
+
+    rival.x = 0;
+    rival.z = 0;
+    rival.maxHits = 10;
+    rival.hitsRemaining = 10;
+    rival.guardActive = false;
+    rival.guardStamina = 0;
+    rival.invulnTimer = 0;
+    rival.attackCooldown = 99;
+    rival.specialCooldown = 99;
+    rival.dashCooldown = 99;
+
+    const evs = stepMatch(match, { ...IDLE_INPUT, attack: true, aimAngle: Math.PI }, 0.016, makeSeededRng(350));
+    expect(evs.some((e) => e.type === 'armor_lightning' && e.attackerId === peter.id)).toBe(true);
+
+    // 1. 3-Bolt Wonky Cosmic Lightning Fan (#67e8f9, #f472b6, #ffd700)
+    const bolts = match.projectiles.filter((p) => p.isArmorLightning && p.ownerId === peter.id);
+    expect(bolts).toHaveLength(3);
+    expect(bolts.map((b) => b.boltColorHex)).toEqual(['#67e8f9', '#f472b6', '#ffd700']);
+
+    // 2. 2-hit Finisher damage (10 -> 8) & massive 1.85x wonkified knockback (rival launched far north: z < -3.5)
+    expect(rival.hitsRemaining).toBe(8);
+    expect(rival.z).toBeLessThan(-3.5);
   });
 });

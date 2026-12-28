@@ -358,12 +358,17 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                         pid === 'normal'
                           ? 'border border-[#479c73]/50 bg-[#12261d] text-[#9de3be]'
                           : pid === 'peter_admin'
-                            ? 'border border-[#58a4c9]/50 bg-[#11222c] text-[#a5dcf5]'
+                            ? 'hidden border border-[#58a4c9]/50 bg-[#11222c] text-[#a5dcf5] sm:inline-block'
                             : 'hanko-stamp -rotate-2'
                       }`}
                     >
                       {roleBadge}
                     </span>
+                    {isAdmin && (
+                      <span className="font-stat shrink-0 whitespace-nowrap border border-[#f472b6]/80 bg-gradient-to-r from-[#0e3247] via-[#3b123b] to-[#0e3247] px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-[#f9a8d4]">
+                        WONK ×3.5
+                      </span>
+                    )}
                   </div>
                   <div className="font-stat truncate text-[11px] text-[#b4a68e]">
                     {isCreator

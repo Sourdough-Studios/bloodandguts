@@ -79,6 +79,8 @@ export interface SamuraiRig {
   weapon: WeaponModel;
   secondaryWeapon: WeaponModel | null;
   crownGroup: THREE.Group | null;
+  creatorCosmicHaloGroup: THREE.Group | null;
+  adminWonkGroup: THREE.Group | null;
   auraRing: THREE.Mesh | null;
   roleRing: THREE.Mesh;
   zenAuraRing: THREE.Mesh;
@@ -308,6 +310,8 @@ export function createSamuraiRig(
   let statureScale = 1.0;
   if (resolvedTier === 'shadow_king') {
     statureScale = 1.35;
+  } else if (normalizedRank === 'admin') {
+    statureScale = 1.12;
   } else if (normalizedRank === 'creator' || normalizedRank === 'acer') {
     statureScale = 1.08;
   } else if (normalizedRank === 'god') {
@@ -872,6 +876,120 @@ export function createSamuraiRig(
     head.add(crownGroup);
   }
 
+  // --- ACER (CREATOR) FLOATING COSMIC HALO (frames Golden Crown at y=0.64 with zero clipping, 0 PointLights) ---
+  let creatorCosmicHaloGroup: THREE.Group | null = null;
+  if (normalizedRank === 'creator' || normalizedRank === 'acer') {
+    creatorCosmicHaloGroup = new THREE.Group();
+    creatorCosmicHaloGroup.name = 'creator_cosmic_halo';
+    creatorCosmicHaloGroup.position.set(0, 0.64, -0.01);
+
+    const primaryHaloMat = new THREE.MeshBasicMaterial({
+      color: 0x7dd3fc,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const outerGoldHaloMat = new THREE.MeshBasicMaterial({
+      color: 0xffd700,
+      transparent: true,
+      opacity: 0.88,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    extraMaterials.push(primaryHaloMat, outerGoldHaloMat);
+
+    const primaryHalo = new THREE.Mesh(
+      trackGeo(geometries, new THREE.TorusGeometry(0.34, 0.024, 8, 32)),
+      primaryHaloMat
+    );
+    primaryHalo.rotation.set(Math.PI / 2 + 0.22, 0, 0.14);
+    primaryHalo.castShadow = false;
+    primaryHalo.receiveShadow = false;
+    creatorCosmicHaloGroup.add(primaryHalo);
+
+    const outerGoldHalo = new THREE.Mesh(
+      trackGeo(geometries, new THREE.TorusGeometry(0.42, 0.011, 8, 32)),
+      outerGoldHaloMat
+    );
+    outerGoldHalo.rotation.set(Math.PI / 2 - 0.24, 0, -0.18);
+    outerGoldHalo.castShadow = false;
+    outerGoldHalo.receiveShadow = false;
+    creatorCosmicHaloGroup.add(outerGoldHalo);
+
+    const cosmicPrismColors = [0xffd700, 0x38bdf8, 0xe879f9];
+    const cosmicPrismGeo = trackGeo(geometries, new THREE.OctahedronGeometry(0.078, 0));
+    cosmicPrismGeo.scale(0.85, 1.4, 0.85);
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      const pMat = new THREE.MeshStandardMaterial({
+        color: cosmicPrismColors[i],
+        emissive: cosmicPrismColors[i],
+        emissiveIntensity: 2.2,
+        metalness: 0.72,
+        roughness: 0.16,
+      });
+      extraMaterials.push(pMat);
+      const prism = new THREE.Mesh(cosmicPrismGeo, pMat);
+      prism.position.set(Math.cos(a) * 0.42, 0, Math.sin(a) * 0.42);
+      prism.rotation.set(0.35 * (i + 1), a, -0.25 * (i + 1));
+      prism.castShadow = false;
+      prism.receiveShadow = false;
+      creatorCosmicHaloGroup.add(prism);
+    }
+
+    head.add(creatorCosmicHaloGroup);
+  }
+
+  // --- PETER (ADMIN) 3.5x WONKY COSMIC HALO & 3 TILTED ORBITING PRISMS (0 PointLights, 0 black hulls) ---
+  let adminWonkGroup: THREE.Group | null = null;
+  if (normalizedRank === 'admin') {
+    adminWonkGroup = new THREE.Group();
+    adminWonkGroup.name = 'admin_wonky_cosmic_halo';
+    adminWonkGroup.position.set(0, 0.58, -0.01);
+
+    const haloMat = new THREE.MeshBasicMaterial({
+      color: 0x67e8f9,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    extraMaterials.push(haloMat);
+
+    const haloRing = new THREE.Mesh(
+      trackGeo(geometries, new THREE.TorusGeometry(0.28, 0.024, 8, 28)),
+      haloMat
+    );
+    haloRing.rotation.set(Math.PI / 2 + 0.24, 0, 0.18);
+    haloRing.castShadow = false;
+    haloRing.receiveShadow = false;
+    adminWonkGroup.add(haloRing);
+
+    const prismColors = [0x67e8f9, 0xf472b6, 0xffd700];
+    const prismGeo = trackGeo(geometries, new THREE.OctahedronGeometry(0.088, 0));
+    prismGeo.scale(0.85, 1.45, 0.85);
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      const pMat = new THREE.MeshStandardMaterial({
+        color: prismColors[i],
+        emissive: prismColors[i],
+        emissiveIntensity: 2.2,
+        metalness: 0.7,
+        roughness: 0.18,
+      });
+      extraMaterials.push(pMat);
+      const prism = new THREE.Mesh(prismGeo, pMat);
+      prism.position.set(Math.cos(a) * 0.36, 0, Math.sin(a) * 0.36);
+      prism.rotation.set(0.45 * (i + 1), a, -0.35 * (i + 1));
+      prism.castShadow = false;
+      prism.receiveShadow = false;
+      adminWonkGroup.add(prism);
+    }
+
+    head.add(adminWonkGroup);
+  }
+
   // --- ARTICULATED ARMS WITH ELBOW FOREARM PIVOTS (0 extra draw calls!) ---
   function buildArm(side: -1 | 1): { armPivot: THREE.Group; forearmPivot: THREE.Group } {
     const armPivot = new THREE.Group();
@@ -1076,6 +1194,8 @@ export function createSamuraiRig(
     leftLeg, rightLeg, leftShin, rightShin, weaponMount, backWeaponMount, capeUpper, capeLower,
   ]);
   if (crownGroup) preservePivots.add(crownGroup);
+  if (creatorCosmicHaloGroup) preservePivots.add(creatorCosmicHaloGroup);
+  if (adminWonkGroup) preservePivots.add(adminWonkGroup);
   if (upperEyelidLeft) preservePivots.add(upperEyelidLeft);
   if (upperEyelidRight) preservePivots.add(upperEyelidRight);
 
@@ -1341,6 +1461,8 @@ export function createSamuraiRig(
     weapon,
     secondaryWeapon,
     crownGroup,
+    creatorCosmicHaloGroup,
+    adminWonkGroup,
     auraRing,
     roleRing,
     zenAuraRing,
@@ -2354,6 +2476,21 @@ export function updateSamuraiAnimation(
     }
   }
 
+  // Peter (Admin) 3.5x super-cool swagger lean & buoyant bounce on idle, run, and victory!
+  if (rig.positionRank === 'admin') {
+    if (nextState === 'idle') {
+      hipsY += Math.abs(Math.sin(t * 3.5)) * 0.038;
+      torsoRotZ += Math.sin(t * 2.4) * 0.085;
+      headRotY += Math.sin(t * 1.9) * 0.1;
+    } else if (nextState === 'run') {
+      hipsY += Math.abs(Math.sin(t * 10.5)) * 0.042;
+      torsoRotZ += Math.sin(t * 7.0) * 0.1;
+    } else if (nextState === 'victory') {
+      hipsY += Math.abs(Math.sin(t * 6.2)) * 0.085;
+      torsoRotZ += Math.sin(t * 4.5) * 0.14;
+    }
+  }
+
   p.hips.position.y = damp(p.hips.position.y, hipsY, blend, safeDt);
   p.hips.position.z = damp(p.hips.position.z, hipsZ, blend, safeDt);
   p.hips.rotation.x = damp(p.hips.rotation.x, hipsRotX, blend, safeDt);
@@ -2414,6 +2551,45 @@ export function updateSamuraiAnimation(
   if (rig.crownGroup) {
     rig.crownGroup.position.y = 0.56 + Math.sin(t * 3.1) * 0.04;
     rig.crownGroup.rotation.y = t * 1.4;
+  }
+
+  // Acer (Creator) regal Cosmic Halo counter-rotation & hover bob (hides cleanly on 'ko', 0 allocations!)
+  if (rig.creatorCosmicHaloGroup) {
+    const showCreatorHalo = nextState !== 'ko';
+    rig.creatorCosmicHaloGroup.visible = showCreatorHalo;
+    if (showCreatorHalo) {
+      rig.creatorCosmicHaloGroup.position.y = 0.64 + Math.sin(t * 2.8) * 0.045;
+      rig.creatorCosmicHaloGroup.rotation.y = -t * 1.15;
+      const children = rig.creatorCosmicHaloGroup.children;
+      if (children.length > 1) {
+        children[1].rotation.z = t * 1.9;
+      }
+      for (let i = 2; i < children.length; i++) {
+        const prism = children[i];
+        prism.rotation.y += safeDt * 2.4;
+        prism.rotation.x += safeDt * 1.5;
+        prism.position.y = Math.sin(t * 3.6 + i * 2.09) * 0.055;
+      }
+    }
+  }
+
+  // Peter (Admin) 3.5x wonky cosmic halo spin + playful 3-prism wobble (0 allocations!)
+  if (rig.adminWonkGroup) {
+    const showWonk = nextState !== 'ko';
+    rig.adminWonkGroup.visible = showWonk;
+    if (showWonk) {
+      rig.adminWonkGroup.position.y = 0.58 + Math.sin(t * 5.2) * 0.065;
+      rig.adminWonkGroup.rotation.y = t * 3.5;
+      rig.adminWonkGroup.rotation.x = Math.sin(t * 4.2) * 0.28;
+      rig.adminWonkGroup.rotation.z = Math.cos(t * 3.1) * 0.24;
+      const children = rig.adminWonkGroup.children;
+      for (let i = 1; i < children.length; i++) {
+        const prism = children[i];
+        prism.rotation.x += safeDt * (4.2 + i * 0.7);
+        prism.rotation.z += safeDt * (3.2 + i * 0.6);
+        prism.position.y = Math.sin(t * 6.5 + i * 2.1) * 0.075;
+      }
+    }
   }
 
   // Natural periodic human samurai blink (~120ms every ~3.8s while alive, closed peacefully on 'ko', 0 allocations!)

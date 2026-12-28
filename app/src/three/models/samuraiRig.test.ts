@@ -173,8 +173,16 @@ describe('samuraiRig — Articulated Samurai Warrior & Animations', () => {
   it('adds floating golden crown for golden_crown tier and imposing aura for shadow_king', () => {
     const creatorRig = createSamuraiRig('golden_crown', 'shurikens', 'creator');
     expect(creatorRig.crownGroup).not.toBeNull();
+    expect(creatorRig.creatorCosmicHaloGroup).not.toBeNull();
+    expect(creatorRig.creatorCosmicHaloGroup!.name).toBe('creator_cosmic_halo');
+    expect(creatorRig.creatorCosmicHaloGroup!.children.length).toBe(5);
     expect(creatorRig.auraRing).not.toBeNull();
     expect(creatorRig.root.scale.x).toBeGreaterThan(1);
+    expect(countPointLights(creatorRig.root)).toBe(0);
+    updateSamuraiAnimation(creatorRig, 'idle', 0.05);
+    expect(creatorRig.creatorCosmicHaloGroup!.visible).toBe(true);
+    updateSamuraiAnimation(creatorRig, 'ko', 0.05);
+    expect(creatorRig.creatorCosmicHaloGroup!.visible).toBe(false);
     creatorRig.dispose();
 
     const bossRig = createSamuraiRig('shadow_king', 'axe', 'god');
@@ -198,6 +206,19 @@ describe('samuraiRig — Articulated Samurai Warrior & Animations', () => {
     warlordRig.setSecondaryWeapon('bow');
     expect(warlordRig.secondaryWeaponId).toBe('bow');
     expect(() => warlordRig.dispose()).not.toThrow();
+
+    // Peter (Admin) 3.5x Wonkification: 1.12 stature + cosmic halo + 3 orbiting wonky prisms
+    const adminRig = createSamuraiRig('infinite', 'sword', 'admin');
+    expect(adminRig.root.scale.x).toBeCloseTo(1.12, 2);
+    expect(adminRig.adminWonkGroup).not.toBeNull();
+    expect(adminRig.adminWonkGroup!.children.length).toBe(4);
+    expect(countPointLights(adminRig.root)).toBe(0);
+    updateSamuraiAnimation(adminRig, 'idle', 0.05);
+    expect(adminRig.adminWonkGroup!.visible).toBe(true);
+    expect(adminRig.adminWonkGroup!.rotation.y).toBeGreaterThan(0);
+    updateSamuraiAnimation(adminRig, 'ko', 0.05);
+    expect(adminRig.adminWonkGroup!.visible).toBe(false);
+    expect(() => adminRig.dispose()).not.toThrow();
   });
 
   it('animates smoothly across all 11 animation states including KO tumble and victory pose', () => {

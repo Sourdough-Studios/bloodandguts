@@ -581,7 +581,13 @@ export function SceneViewport({
           f.positionRank,
           f.secondaryWeaponId,
         );
-        const scale = f.isBoss ? 1.35 : f.positionRank === 'creator' ? 1.08 : 1.0;
+        const scale = f.isBoss
+          ? 1.35
+          : f.positionRank === 'admin'
+            ? 1.12
+            : f.positionRank === 'creator'
+              ? 1.08
+              : 1.0;
         rig.root.scale.setScalar(scale);
         rig.root.userData.baseEmissive = rig.materials.primary.emissiveIntensity;
         rig.root.userData.baseBladeEmissive = rig.materials.blade.emissiveIntensity;
@@ -959,6 +965,7 @@ export function SceneViewport({
     let koThudX = 0;
     let koThudZ = 0;
     let koEmberTimer = 0;
+    let lastStormFeedbackTime = -1;
     const koMidVec = new THREE.Vector3();
     let rafId = 0;
     let lastTime = performance.now();
@@ -1515,16 +1522,19 @@ export function SceneViewport({
             );
           }
         } else if (ev.type === 'storm_cast') {
-          soundEngine.playStormCast();
-          hapticsEngine.stormCast();
           vfx.spawnStormTempest(ev.x, ev.z, ev.radius, ev.boltTargets);
-          weather.triggerLightningFlash(0x7dd3fc);
           arena.addBlastImpulse(ev.x, ev.z, ev.radius, 2.5);
-          triggerImpactFlash('rgba(56, 189, 248, 0.58)', 0.95);
-          cameraPunch = 1.0;
-          postImpactFlash = Math.max(postImpactFlash, 1.0);
-          shakeTrauma = Math.min(1, shakeTrauma + 0.85);
-          spawnPopup(ev.x, 2.5, ev.z, 'STORM!', '#7dd3fc', '#facc15', 1.42, 1.1);
+          if (elapsed - lastStormFeedbackTime >= 0.18) {
+            lastStormFeedbackTime = elapsed;
+            soundEngine.playStormCast();
+            hapticsEngine.stormCast();
+            weather.triggerLightningFlash(0x7dd3fc);
+            triggerImpactFlash('rgba(56, 189, 248, 0.58)', 0.95);
+            cameraPunch = 1.0;
+            postImpactFlash = Math.max(postImpactFlash, 1.0);
+            shakeTrauma = Math.min(1, shakeTrauma + 0.85);
+            spawnPopup(ev.x, 2.5, ev.z, 'STORM!', '#7dd3fc', '#facc15', 1.42, 1.1);
+          }
         } else if (ev.type === 'potion_drink') {
           soundEngine.playPotionDrink();
           vfxOriginA.x = ev.x;
@@ -2090,7 +2100,13 @@ export function SceneViewport({
               rig.root.position.set(f.x, f.jumpY ?? 0, f.z);
               rig.root.rotation.y = f.facingAngle;
 
-              const baseScale = f.isBoss ? 1.35 : f.positionRank === 'creator' ? 1.08 : 1.0;
+              const baseScale = f.isBoss
+                ? 1.35
+                : f.positionRank === 'admin'
+                  ? 1.12
+                  : f.positionRank === 'creator'
+                    ? 1.08
+                    : 1.0;
               const baseEmissive =
                 typeof rig.root.userData.baseEmissive === 'number'
                   ? rig.root.userData.baseEmissive
