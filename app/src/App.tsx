@@ -37,6 +37,7 @@ export default function App() {
   const hudActionRef = useRef<HudActionQueue>({
     specialQueued: false,
     stormQueued: false,
+    smokeBombQueued: false,
     potionQueued: null,
   });
   const [interplayCallout, setInterplayCallout] = useState<InterplayCallout | null>(null);
@@ -192,6 +193,11 @@ export default function App() {
     hudActionRef.current.stormQueued = true;
   }, []);
 
+  const handleTriggerSmokeBomb = useCallback(() => {
+    soundEngine.unlock();
+    hudActionRef.current.smokeBombQueued = true;
+  }, []);
+
   const handleDrinkPotion = useCallback((potionId: PotionId) => {
     soundEngine.unlock();
     hudActionRef.current.potionQueued = potionId;
@@ -250,6 +256,7 @@ export default function App() {
           <BattleHud
             onTriggerSpecial={handleTriggerSpecial}
             onTriggerStorm={handleTriggerStorm}
+            onTriggerSmokeBomb={handleTriggerSmokeBomb}
             onDrinkPotion={handleDrinkPotion}
             onExitBattle={handleExitBattle}
             onPauseChange={handlePauseChange}

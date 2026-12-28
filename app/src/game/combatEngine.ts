@@ -33,6 +33,7 @@ import type {
   PrizeDrop,
   ProfileState,
   ProjectileState,
+  SmokeCloudState,
   SpecialAbilityId,
   TierId,
   TournamentBracketState,
@@ -90,6 +91,10 @@ export const DUNGEON_HB_PER_FLOOR = 60;
 export const DUNGEON_MAX_FLOOR = 100;
 export const STORM_COOLDOWN_SECONDS = 14.0;
 export const STORM_RADIUS = 13.5;
+export const SMOKE_BOMB_COOLDOWN = 8.0;
+export const SMOKE_CLOUD_RADIUS = 4.2;
+export const SMOKE_CLOUD_DURATION = 4.0;
+export const SMOKE_STEALTH_DURATION = 2.4;
 
 export function hasZeroRecharge(
   fighter: Pick<FighterState, 'isPlayer' | 'positionRank'>,
@@ -293,13 +298,13 @@ export function getAiDefensiveIq(
   const rank = TIERS[tierId]?.rank ?? 1; // 1..12
   const tierNorm = Math.min(1, Math.max(0, (rank - 1) / 10)); // 0.0 (Emerald) -> 1.0 (Shadow King/Golden Crown)
 
-  // Hardcore 1v1 Duelist IQ (non-practice 1v1 rivals fight sharp; Sparring Dojo practiceMode stays welcoming!)
+  // Hardcore 1v1 Duelist IQ (non-practice 1v1 rivals fight razor-sharp; Sparring Dojo practiceMode stays welcoming!)
   if (mode === '1v1' && !practiceMode) {
     return {
-      guardChance: Number((0.52 + tierNorm * 0.16).toFixed(3)), // 0.52 -> 0.68
-      parryRatio: Number((0.78 + tierNorm * 0.14).toFixed(3)),  // 0.78 -> 0.92
-      dodgeChance: Number((0.68 + tierNorm * 0.16).toFixed(3)), // 0.68 -> 0.84
-      heavyChance: Number((0.36 + tierNorm * 0.12).toFixed(3)), // 0.36 -> 0.48
+      guardChance: Number((0.64 + tierNorm * 0.16).toFixed(3)), // 0.64 -> 0.80
+      parryRatio: Number((0.84 + tierNorm * 0.12).toFixed(3)),  // 0.84 -> 0.96
+      dodgeChance: Number((0.78 + tierNorm * 0.14).toFixed(3)), // 0.78 -> 0.92
+      heavyChance: Number((0.45 + tierNorm * 0.13).toFixed(3)), // 0.45 -> 0.58
     };
   }
 
@@ -446,6 +451,8 @@ function createFighter(params: {
     specialCooldown: params.isPlayer ? 0 : 4.2,
     stormCooldown: 0,
     canUseStorm: hasStormArmor(params.armorTier),
+    smokeBombCooldown: params.isPlayer ? 0 : 5.5,
+    smokeStealthTimer: 0,
     armorLightningCooldown: 0,
     fireballCooldown: 0,
     hitFlashTimer: 0,
@@ -923,31 +930,29 @@ export function createMatch(options: CreateMatchOptions): MatchState {
     const duelistWeapons: readonly WeaponId[] = [...AI_WEAPONS, 'trident'];
     const rivalPool = duelistWeapons.filter((w) => w !== profile.equippedWeapon);
     const enemyWeapon = pickRandom(rivalPool.length > 0 ? rivalPool : duelistWeapons, rng);
-    const enemyTier = pickRandom(
-      ['electric', 'amber', 'obsidian', 'adventurene', 'creative', 'god', 'infinite'] as const,
-      rng,
-    );
+    const enemyTier = pickRandom(['adventurene', 'creative', 'god', 'infinite'] as const, rng);
     const enemySpecial = pickRandom(SPECIAL_ABILITY_ORDER, rng);
-    fighters.push(
-      createFighter({
-        id: 'enemy_1',
-        isPlayer: false,
-        teamId: 'enemy_1',
-        weaponId: enemyWeapon,
-        weaponTier: enemyTier,
-        armorTier: enemyTier,
-        specialAbility: enemySpecial,
-        positionRank: 'admin',
-        x: 0,
-        z: -10,
-        facingAngle: 0,
-        potions: {
-          flame_resistance_potion: 3,
-          water_bottle: 3,
-          gold_resistance_potion: 3,
-        },
-      }),
-    );
+    const rival = createFighter({
+      id: 'enemy_1',
+      isPlayer: false,
+      teamId: 'enemy_1',
+      weaponId: enemyWeapon,
+      weaponTier: enemyTier,
+      armorTier: enemyTier,
+      specialAbility: enemySpecial,
+      positionRank: 'god',
+      x: 0,
+      z: -10,
+      facingAngle: 0,
+      potions: {
+        flame_resistance_potion: 4,
+        water_bottle: 4,
+        gold_resistance_potion: 4,
+      },
+    });
+    rival.specialCooldown = 2.2;
+    rival.smokeBombCooldown = 2.8;
+    fighters.push(rival);
   } else if (mode === 'ffa') {
     const ffaCount = 4;
     const ffaTiers = shuffleCopy(
@@ -1186,6 +1191,7 @@ export function createMatch(options: CreateMatchOptions): MatchState {
     specialCasts: [],
     hazardZones: [],
     bossRings: [],
+    smokeClouds: [],
     spiritOrb: {
       active: false,
       x: 0,
@@ -1199,6 +1205,7 @@ export function createMatch(options: CreateMatchOptions): MatchState {
       guard: 0,
       useSpecial: 0,
       useStorm: 0,
+      useSmokeBomb: 0,
       drinkPotion: null,
       drinkPotionTimer: 0,
     },
@@ -2031,6 +2038,7 @@ function executeAttack(
   overrideKind?: 'dash_strike' | 'parry_riposte',
 ): void {
   const weapon = WEAPONS[attacker.weaponId];
+  attacker.smokeStealthTimer = 0; // Attacking breaks Smoke Bomb stealth!
   const tierScale = TIERS[attacker.weaponTier].cooldownScale;
   const allyTempoScale = attacker.isAllyAcer ? 1.35 : 1.0;
   const isHardcore1v1Rival =
@@ -2354,8 +2362,12 @@ function executeAttack(
         attacker.isPlayer &&
         attacker.positionRank === 'admin' &&
         (isHeavyStrike || attackKind === 'combo_3' || attackKind === 'parry_riposte');
+      const is1v1ElitePowerStrike =
+        isHardcore1v1Rival && (isHeavyStrike || attackKind === 'combo_3');
       const strikeHits =
-        (isHeavyStrike && attacker.id === 'boss_shadow_inferno') || isAdminPowerStrike
+        (isHeavyStrike && attacker.id === 'boss_shadow_inferno') ||
+        isAdminPowerStrike ||
+        is1v1ElitePowerStrike
           ? Math.max(2, weapon.hitsPerStrike)
           : weapon.hitsPerStrike;
       applyHitsToFighter(
@@ -2883,7 +2895,7 @@ function updateAiFighter(
               : ai.id === 'boss_shadow_storm'
                 ? 0.78
               : isHardcore1v1Rival
-                ? 0.68
+                ? 0.84
                 : ai.isBoss || ai.isAllyAcer
                   ? 0.55
                   : 0.25;
@@ -2907,7 +2919,28 @@ function updateAiFighter(
   const dx = target.x - ai.x;
   const dz = target.z - ai.z;
   const dist = Math.hypot(dx, dz) || 0.001;
-  ai.facingAngle = Math.atan2(dx, dz);
+
+  // Check if target is obscured by Smoke Bomb stealth or standing inside a friendly Smoke Cloud
+  const targetInSmoke =
+    target.smokeStealthTimer > 0 ||
+    state.smokeClouds.some(
+      (c) =>
+        c.teamId === target.teamId &&
+        Math.hypot(target.x - c.x, target.z - c.z) <= c.radius,
+    );
+  const smokeAimScatter = targetInSmoke ? (rng() - 0.5) * 0.72 : 0;
+  ai.facingAngle = Math.atan2(dx, dz) + smokeAimScatter;
+
+  // Tactical AI Smoke Bomb when pressured at close range (every character has a rechargeable Smoke Bomb!)
+  if (
+    ai.smokeBombCooldown <= 0 &&
+    dist <= 4.6 &&
+    ai.hitsRemaining <= Math.ceil(ai.maxHits * (isHardcore1v1Rival ? 0.75 : 0.65)) &&
+    rng() < (isHardcore1v1Rival ? 1.15 : 0.75) * dt
+  ) {
+    triggerSmokeBomb(ai, state, events);
+    return;
+  }
 
   const baseIq = getAiDefensiveIq(ai.armorTier, state.mode, state.tournamentRound, state.practiceMode);
   const aiIq: AiDefensiveIq =
@@ -2951,7 +2984,7 @@ function updateAiFighter(
       ai.vx = dodgeX * DASH_SPEED * 0.85;
       ai.vz = dodgeZ * DASH_SPEED * 0.85;
       setFighterAction(ai, 'dash', DASH_DURATION * 0.9);
-      ai.dashCooldown = isHardcore1v1Rival ? 1.65 : 2.4;
+      ai.dashCooldown = isHardcore1v1Rival ? 1.15 : 2.4;
       events.push({
         type: 'dash',
         fighterId: ai.id,
@@ -3025,13 +3058,15 @@ function updateAiFighter(
           ? 1.48
           : 1.32
         : isHardcore1v1Rival
-          ? 1.18
+          ? 1.38
           : 1.0;
+  const smokeStealthMult = ai.smokeStealthTimer > 0 ? 1.22 : 1.0;
   const speed =
     (BASE_MOVE_SPEED * 0.84 + TIERS[ai.armorTier].speedBonus) *
     surgeMult *
     lastBreathMult *
-    infernoSpeedMult;
+    infernoSpeedMult *
+    smokeStealthMult;
   // Readable weapon-aware AI spacing archetypes:
   // Dagger circles/flanks close, Spear holds outer tipper sweetspot, Axe advances steadily, Ranged kites cleanly
   const preferredDist =
@@ -3165,22 +3200,22 @@ function updateAiFighter(
     return;
   }
 
-  // Hardcore 1v1 Duelist aggressive flank/gap-closing dash (1.65s CD)
+  // Hardcore 1v1 Duelist aggressive flank/gap-closing dash (1.15s CD, 1.08x speed)
   if (
     isHardcore1v1Rival &&
     ai.dashCooldown <= 0 &&
     dist > 3.6 &&
     dist < 11.5 &&
-    rng() < 0.65 * dt
+    rng() < 1.25 * dt
   ) {
     const dashDirX = dirX * 0.72 + strafeX * 0.69;
     const dashDirZ = dirZ * 0.72 + strafeZ * 0.69;
     const dMag = Math.hypot(dashDirX, dashDirZ) || 1;
     ai.facingAngle = Math.atan2(dashDirX, dashDirZ);
-    ai.vx = (dashDirX / dMag) * DASH_SPEED * 0.95;
-    ai.vz = (dashDirZ / dMag) * DASH_SPEED * 0.95;
+    ai.vx = (dashDirX / dMag) * DASH_SPEED * 1.08;
+    ai.vz = (dashDirZ / dMag) * DASH_SPEED * 1.08;
     setFighterAction(ai, 'dash', DASH_DURATION * 0.9);
-    ai.dashCooldown = 1.65;
+    ai.dashCooldown = 1.15;
     events.push({
       type: 'dash',
       fighterId: ai.id,
@@ -4302,6 +4337,55 @@ export function triggerStorm(
   return true;
 }
 
+export function triggerSmokeBomb(
+  caster: FighterState,
+  state: MatchState,
+  events: CombatEvent[],
+): boolean {
+  if (!caster.alive || caster.smokeBombCooldown > 0) {
+    return false;
+  }
+
+  caster.smokeBombCooldown = hasZeroRecharge(caster) ? 0 : SMOKE_BOMB_COOLDOWN;
+  caster.invulnTimer = Math.max(caster.invulnTimer, 0.45);
+  caster.smokeStealthTimer = SMOKE_STEALTH_DURATION;
+
+  const cloud: SmokeCloudState = {
+    id: nextUid('smoke'),
+    ownerId: caster.id,
+    teamId: caster.teamId,
+    x: caster.x,
+    z: caster.z,
+    radius: SMOKE_CLOUD_RADIUS,
+    elapsed: 0,
+    duration: SMOKE_CLOUD_DURATION,
+  };
+  state.smokeClouds.push(cloud);
+
+  // Stagger / blind nearby enemies within SMOKE_CLOUD_RADIUS and interrupt enemy windups!
+  for (const target of state.fighters) {
+    if (!target.alive || target.id === caster.id || target.teamId === caster.teamId) continue;
+    const dist = Math.hypot(target.x - caster.x, target.z - caster.z);
+    if (dist <= SMOKE_CLOUD_RADIUS && target.invulnTimer <= 0) {
+      target.heavyPending = false;
+      target.heavyWindupTimer = 0;
+      target.guardActive = false;
+      setFighterAction(target, 'staggered', 0.55);
+    }
+  }
+
+  events.push({
+    type: 'smoke_bomb',
+    fighterId: caster.id,
+    x: caster.x,
+    z: caster.z,
+    radius: SMOKE_CLOUD_RADIUS,
+    duration: SMOKE_CLOUD_DURATION,
+  });
+
+  return true;
+}
+
 function checkMatchBounty(state: MatchState, events: CombatEvent[]): void {
   const bounty = state.bounty;
   if (!bounty || bounty.completed) return;
@@ -4424,6 +4508,7 @@ export function stepMatch(
   if (input.guard) buf.guard = INPUT_BUFFER_SECONDS;
   if (input.useSpecial) buf.useSpecial = INPUT_BUFFER_SECONDS;
   if (input.useStorm) buf.useStorm = INPUT_BUFFER_SECONDS;
+  if (input.useSmokeBomb) buf.useSmokeBomb = INPUT_BUFFER_SECONDS;
   if (input.drinkPotion) {
     buf.drinkPotion = input.drinkPotion;
     buf.drinkPotionTimer = INPUT_BUFFER_SECONDS;
@@ -4447,6 +4532,7 @@ export function stepMatch(
   buf.guard = Math.max(0, buf.guard - dt);
   buf.useSpecial = Math.max(0, buf.useSpecial - dt);
   buf.useStorm = Math.max(0, buf.useStorm - dt);
+  buf.useSmokeBomb = Math.max(0, buf.useSmokeBomb - dt);
   if (buf.drinkPotionTimer > 0) {
     buf.drinkPotionTimer = Math.max(0, buf.drinkPotionTimer - dt);
     if (buf.drinkPotionTimer <= 0) {
@@ -4462,6 +4548,7 @@ export function stepMatch(
       f.dashCooldown = 0;
       f.specialCooldown = 0;
       f.stormCooldown = 0;
+      f.smokeBombCooldown = 0;
       f.armorLightningCooldown = 0;
       f.fireballCooldown = 0;
       f.guardStamina = f.maxGuardStamina;
@@ -4469,12 +4556,14 @@ export function stepMatch(
       f.attackCooldown = Math.max(0, f.attackCooldown - dt);
       f.dashCooldown = Math.max(0, f.dashCooldown - dt);
       f.stormCooldown = Math.max(0, f.stormCooldown - dt);
+      f.smokeBombCooldown = Math.max(0, f.smokeBombCooldown - dt);
       f.armorLightningCooldown = Math.max(0, f.armorLightningCooldown - dt);
       f.fireballCooldown = Math.max(0, f.fireballCooldown - dt);
       // Samurai Flow accelerates Special Ability recharge (up to 1.9x faster at 6+ Flow!)
       const flowSpecialRate = f.flowCount >= 2 ? 1 + Math.min(f.flowCount, 6) * 0.15 : 1;
       f.specialCooldown = Math.max(0, f.specialCooldown - dt * flowSpecialRate);
     }
+    f.smokeStealthTimer = Math.max(0, f.smokeStealthTimer - dt);
     if (typeof f.bossRingCooldown === 'number') {
       f.bossRingCooldown = Math.max(0, f.bossRingCooldown - dt);
     }
@@ -4767,11 +4856,13 @@ export function stepMatch(
       const guardSpeedScale = player.guardActive ? 0.35 : 1.0;
       const surgeScale = player.spiritSurgeTimer > 0 ? 1.2 : 1.0;
       const lastBreathScale = player.hitsRemaining === 1 ? 1.1 : 1.0;
+      const smokeStealthScale = player.smokeStealthTimer > 0 ? 1.22 : 1.0;
       const speed =
         (BASE_MOVE_SPEED + TIERS[player.armorTier].speedBonus) *
         guardSpeedScale *
         surgeScale *
-        lastBreathScale;
+        lastBreathScale *
+        smokeStealthScale;
       player.vx = normX * speed;
       player.vz = normZ * speed;
       const nextPos = clampToArena(player.x + player.vx * dt, player.z + player.vz * dt, ARENA_RADIUS - 1.1, state.pillars);
@@ -4789,12 +4880,16 @@ export function stepMatch(
       player.facingAngle = input.aimAngle;
     }
 
+    const wantsSmokeBomb = Boolean(input.useSmokeBomb) || buf.useSmokeBomb > 0;
     const wantsStorm = Boolean(input.useStorm) || buf.useStorm > 0;
     const wantsSpecial = Boolean(input.useSpecial) || buf.useSpecial > 0;
     const wantsHeavy = Boolean(input.heavyAttack) || buf.heavyAttack > 0;
     const wantsAttack = Boolean(input.attack) || buf.attack > 0;
 
-    if (!playerLocked && !player.guardActive) {
+    if (wantsSmokeBomb && !playerLocked && player.smokeBombCooldown <= 0) {
+      buf.useSmokeBomb = 0;
+      triggerSmokeBomb(player, state, events);
+    } else if (!playerLocked && !player.guardActive) {
       if (wantsStorm && hasStormArmor(player.armorTier) && player.stormCooldown <= 0) {
         buf.useStorm = 0;
         triggerStorm(player, state.fighters, events, state);
@@ -4876,6 +4971,16 @@ export function stepMatch(
   stepHazardZones(state, dt);
   stepBossRings(state, dt, events);
   stepFfaStorm(state, dt, events);
+  if (state.smokeClouds.length > 0) {
+    const activeClouds: SmokeCloudState[] = [];
+    for (const c of state.smokeClouds) {
+      c.elapsed += dt;
+      if (c.elapsed < c.duration) {
+        activeClouds.push(c);
+      }
+    }
+    state.smokeClouds = activeClouds;
+  }
   checkMatchBounty(state, events);
 
   // Contested Center-Ring Spirit Orbs (FFA, Tournament, Shadow King): +1 Guard Stamina & +40% Special Charge!
@@ -4981,11 +5086,12 @@ export function stepMatch(
             ally.specialCooldown = 0;
           }
 
-          // Clear old room projectiles, specials, hazards, rings & reset Spirit Orb
+          // Clear old room projectiles, specials, hazards, rings, smoke clouds & reset Spirit Orb
           state.projectiles = [];
           state.specialCasts = [];
           state.hazardZones = [];
           state.bossRings = [];
+          state.smokeClouds = [];
           state.incomingAlert = null;
           state.spiritOrb = { active: false, x: 0, z: 0, spawnTimer: 7.5 };
 

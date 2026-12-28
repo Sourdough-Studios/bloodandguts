@@ -50,6 +50,7 @@ import { createWeatherSystem, LIGHTING_PRESETS, type WeatherMood } from './weath
 export interface HudActionQueue {
   specialQueued: boolean;
   stormQueued?: boolean;
+  smokeBombQueued?: boolean;
   potionQueued: PotionId | null;
 }
 
@@ -656,6 +657,7 @@ export function SceneViewport({
     let queuedDash = false;
     let queuedSpecial = false;
     let queuedStorm = false;
+    let queuedSmokeBomb = false;
     let queuedPotion: PotionId | null = null;
     let calloutSeq = 1;
 
@@ -732,6 +734,8 @@ export function SceneViewport({
         queuedSpecial = true;
       } else if ((code === 'KeyQ' || key === 'q' || key === 'Q') && !e.repeat) {
         queuedStorm = true;
+      } else if ((code === 'KeyC' || key === 'c' || key === 'C') && !e.repeat) {
+        queuedSmokeBomb = true;
       } else if ((code === 'Digit1' || key === '1') && !e.repeat) {
         queuedPotion = 'flame_resistance_potion';
       } else if ((code === 'Digit2' || key === '2') && !e.repeat) {
@@ -1573,6 +1577,15 @@ export function SceneViewport({
             shakeTrauma = Math.min(1, shakeTrauma + 0.85);
             spawnPopup(ev.x, 2.5, ev.z, 'STORM!', '#7dd3fc', '#facc15', 1.42, 1.1);
           }
+        } else if (ev.type === 'smoke_bomb') {
+          soundEngine.playSmokeBomb();
+          if (ev.fighterId === 'player') {
+            hapticsEngine.dash();
+          }
+          vfx.spawnSmokeCloud(ev.x, ev.z, ev.radius, ev.duration);
+          arena.addBlastImpulse(ev.x, ev.z, ev.radius + 1.5, 1.0);
+          spawnPopup(ev.x, 2.1, ev.z, 'SMOKE!', '#e2e8f0', '#475569', 1.18, 0.85);
+          shakeTrauma = Math.min(1, shakeTrauma + 0.18);
         } else if (ev.type === 'potion_drink') {
           soundEngine.playPotionDrink();
           vfxOriginA.x = ev.x;
@@ -2056,6 +2069,8 @@ export function SceneViewport({
           playerInput.dash = queuedDash || touch.dashQueued;
           playerInput.useSpecial = queuedSpecial || touch.specialQueued || hudQ.specialQueued;
           playerInput.useStorm = queuedStorm || Boolean(hudQ.stormQueued);
+          playerInput.useSmokeBomb =
+            queuedSmokeBomb || Boolean(touch.smokeBombQueued) || Boolean(hudQ.smokeBombQueued);
           playerInput.drinkPotion = queuedPotion ?? touch.potionQueued ?? hudQ.potionQueued;
 
           // Clear one-shot input latches
@@ -2064,14 +2079,17 @@ export function SceneViewport({
           queuedDash = false;
           queuedSpecial = false;
           queuedStorm = false;
+          queuedSmokeBomb = false;
           queuedPotion = null;
           touch.attackQueued = false;
           touch.heavyQueued = false;
           touch.dashQueued = false;
           touch.specialQueued = false;
+          touch.smokeBombQueued = false;
           touch.potionQueued = null;
           hudQ.specialQueued = false;
           hudQ.stormQueued = false;
+          hudQ.smokeBombQueued = false;
           hudQ.potionQueued = null;
 
           // Step combat simulation

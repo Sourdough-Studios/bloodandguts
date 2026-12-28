@@ -121,6 +121,8 @@ export interface CombatVfxManager {
     colorHex?: number,
     tierId?: string
   ) => void;
+  /** Rechargeable Smoke Bomb: billowing 3D multi-puff sumi-e smoke cloud (0 PointLights, 0 allocations) */
+  spawnSmokeCloud: (x: number, z: number, radius?: number, duration?: number) => void;
   /** 16-slot pooled polygonOffset ground decals (scorch / crack / molten fissure) */
   spawnGroundDecal: (origin: Vec3Like, kind?: GroundDecalKind, scale?: number) => void;
   update: (dt: number) => void;
@@ -1114,6 +1116,116 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
       baseHist: new Float32Array(RIBBON_RAW_SAMPLES * 3),
       tipHist: new Float32Array(RIBBON_RAW_SAMPLES * 3),
     });
+  }
+
+  // --- 4-SLOT POOLED SMOKE BOMB CLOUDS (billowing sumi-e puffs, 0 PointLights, 0 allocations) ---
+  interface SmokeCloudSlot {
+    active: boolean;
+    age: number;
+    duration: number;
+    radius: number;
+    root: THREE.Group;
+    puffs: THREE.Mesh[];
+    mats: THREE.MeshBasicMaterial[];
+    baseRing: THREE.Mesh;
+    ringMat: THREE.MeshBasicMaterial;
+  }
+  const smokePuffGeo = trackGeo(new THREE.DodecahedronGeometry(1.0, 1));
+  const smokeColors = [0x334155, 0x475569, 0x94a3b8, 0x475569, 0x334155, 0x64748b];
+  const smokeOffsets: ReadonlyArray<readonly [number, number, number, number]> = [
+    [0.0, 0.95, 0.0, 0.56],
+    [0.42, 0.72, 0.24, 0.44],
+    [-0.44, 0.78, 0.18, 0.46],
+    [0.14, 0.68, -0.44, 0.43],
+    [-0.28, 0.85, -0.36, 0.41],
+    [0.04, 1.38, 0.08, 0.39],
+  ];
+  const smokeCloudPool: SmokeCloudSlot[] = [];
+  for (let s = 0; s < 4; s++) {
+    const root = new THREE.Group();
+    root.visible = false;
+    const puffs: THREE.Mesh[] = [];
+    const mats: THREE.MeshBasicMaterial[] = [];
+    for (let k = 0; k < smokeOffsets.length; k++) {
+      const m = trackMat(
+        new THREE.MeshBasicMaterial({
+          color: smokeColors[k % smokeColors.length],
+          transparent: true,
+          opacity: 0.62,
+          depthWrite: false,
+        })
+      );
+      const puff = new THREE.Mesh(smokePuffGeo, m);
+      const [ox, oy, oz, sc] = smokeOffsets[k];
+      puff.position.set(ox, oy, oz);
+      puff.scale.set(sc, sc * 0.82, sc);
+      root.add(puff);
+      puffs.push(puff);
+      mats.push(m);
+    }
+    const ringMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0x64748b,
+        transparent: true,
+        opacity: 0.46,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    const baseRing = new THREE.Mesh(ringGeo, ringMat);
+    baseRing.rotation.x = -Math.PI / 2;
+    baseRing.position.y = 0.05;
+    root.add(baseRing);
+    group.add(root);
+    smokeCloudPool.push({
+      active: false,
+      age: 0,
+      duration: 4.0,
+      radius: 4.2,
+      root,
+      puffs,
+      mats,
+      baseRing,
+      ringMat,
+    });
+  }
+  let smokeCloudCursor = 0;
+
+  function spawnSmokeCloud(x: number, z: number, radius = 4.2, duration = 4.0): void {
+    const slot = smokeCloudPool[smokeCloudCursor];
+    smokeCloudCursor = (smokeCloudCursor + 1) % smokeCloudPool.length;
+    slot.active = true;
+    slot.age = 0;
+    slot.duration = Math.max(0.5, duration);
+    slot.radius = Math.max(1.5, radius);
+    slot.root.visible = true;
+    slot.root.position.set(x, 0, z);
+    slot.root.rotation.y = nextRand() * Math.PI * 2;
+    slot.root.scale.setScalar(slot.radius * 0.45);
+    for (let k = 0; k < slot.mats.length; k++) {
+      slot.mats[k].opacity = 0.64;
+    }
+    slot.ringMat.opacity = 0.48;
+
+    // Instant ninja POOF! burst of swirling sumi-e smoke puffs
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2 + nextRand() * 0.25;
+      const spd = 2.4 + nextRand() * 3.8;
+      const col = i % 3 === 0 ? 0x334155 : i % 3 === 1 ? 0x475569 : 0x94a3b8;
+      emitAlpha(
+        x + Math.cos(a) * 0.35,
+        0.55 + nextRand() * 0.85,
+        z + Math.sin(a) * 0.35,
+        Math.cos(a) * spd,
+        1.1 + nextRand() * 1.9,
+        Math.sin(a) * spd,
+        0.65 + nextRand() * 0.45,
+        1.35 + nextRand() * 0.85,
+        -1.6,
+        0.92,
+        col
+      );
+    }
   }
 
   // --- 16-SLOT POOLED GROUND DECALS (scorch / crack / molten fissure, polygonOffset, 6-9s fade) ---
@@ -4267,6 +4379,30 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
       s.ring.scale.setScalar(0.5 + (1 - fade * fade) * 3.8);
       s.ringMat.opacity = fade * 0.94;
     }
+
+    // Rechargeable Smoke Bomb Clouds (slow swirl + gentle expansion + clean fade-out)
+    for (let i = 0; i < smokeCloudPool.length; i++) {
+      const s = smokeCloudPool[i];
+      if (!s.active) continue;
+      s.age += safeDt;
+      const p = s.age / s.duration;
+      if (p >= 1) { s.active = false; s.root.visible = false; continue; }
+      const expandT = Math.min(1, s.age / 0.42);
+      const easedExpand = 1 - (1 - expandT) * (1 - expandT);
+      const cloudScale = s.radius * (0.45 + 0.55 * easedExpand) * (1 + p * 0.14);
+      s.root.scale.set(cloudScale, cloudScale * 0.58, cloudScale);
+      s.root.rotation.y += safeDt * 0.42;
+      const fadeOut = p > 0.7 ? (1 - p) / 0.3 : 1.0;
+      for (let k = 0; k < s.puffs.length; k++) {
+        const puff = s.puffs[k];
+        const [, oy] = smokeOffsets[k];
+        puff.position.y = oy + Math.sin(s.age * 2.1 + k * 1.3) * 0.08;
+        puff.rotation.y += safeDt * (k % 2 === 0 ? 0.5 : -0.45);
+        s.mats[k].opacity = (k === 5 ? 0.5 : 0.62) * fadeOut;
+      }
+      s.baseRing.scale.setScalar(0.95 + Math.sin(s.age * 3.2) * 0.05);
+      s.ringMat.opacity = 0.42 * fadeOut;
+    }
   }
 
   function clear(): void {
@@ -4286,6 +4422,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
 
     for (const r of ribbonPool) { r.entityId = ''; r.sampleCount = 0; r.fadeTimer = 0; r.mesh.visible = false; }
     for (const d of decalPool) { d.active = false; d.mesh.visible = false; }
+    for (const s of smokeCloudPool) { s.active = false; s.root.visible = false; }
     for (const s of crossFlashPool) { s.active = false; s.root.visible = false; }
     for (const s of lavaPool) { s.active = false; s.root.visible = false; }
     for (const s of goldShotPool) { s.active = false; s.root.visible = false; }
@@ -4358,6 +4495,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     spawnAnimeCrossFlash,
     updateBladeTrail,
     spawnGroundDecal,
+    spawnSmokeCloud,
     update,
     clear,
     dispose,

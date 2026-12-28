@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  Cloud,
   CloudLightning,
   Crown,
   Droplets,
@@ -45,6 +46,7 @@ export interface InterplayCallout {
 export interface BattleHudProps {
   onTriggerSpecial?: () => void;
   onTriggerStorm?: () => void;
+  onTriggerSmokeBomb?: () => void;
   onDrinkPotion?: (potionId: PotionId) => void;
   onExitBattle?: () => void;
   onPauseChange?: (paused: boolean) => void;
@@ -250,6 +252,7 @@ const EnemyCard: React.FC<{
 export const BattleHud: React.FC<BattleHudProps> = ({
   onTriggerSpecial,
   onTriggerStorm,
+  onTriggerSmokeBomb,
   onDrinkPotion,
   onExitBattle,
   onPauseChange,
@@ -381,6 +384,9 @@ export const BattleHud: React.FC<BattleHudProps> = ({
   const specialReady = player.specialCooldown <= 0.05 && player.alive;
   const stormReady = Boolean(player.canUseStorm && player.stormCooldown <= 0.05 && player.alive);
   const dashReady = player.dashCooldown <= 0.05 && player.alive;
+  const smokeBombCooldown = player.smokeBombCooldown ?? 0;
+  const smokeReady = Boolean(smokeBombCooldown <= 0.05 && player.alive);
+  const smokeActive = Boolean(player.smokeStealthActive && player.alive);
   const attackReady = player.attackCooldown <= 0.05 && player.alive;
   const viewLabel = viewMode.toUpperCase();
 
@@ -955,6 +961,46 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                   </div>
                 </div>
 
+                {/* Rechargeable Smoke Bomb Button */}
+                <button
+                  type="button"
+                  disabled={!smokeReady}
+                  onClick={() => onTriggerSmokeBomb?.()}
+                  aria-label="Throw Smoke Bomb"
+                  className={`woodblock-panel font-stat flex min-h-[50px] min-w-[98px] items-center gap-1.5 px-2.5 py-2 text-left transition-colors ${FOCUS_RING} ${
+                    smokeActive
+                      ? 'cursor-default border-[#cbd5e1] bg-[#1e293b] text-[#f1f5f9] shadow-[0_0_12px_rgba(148,163,184,0.45)]'
+                      : smokeReady
+                        ? 'cursor-pointer border-[#94a3b8]/75 bg-[#1a222d] text-[#e2e8f0] hover:border-[#e2e8f0]'
+                        : 'cursor-not-allowed border-[#d9a438]/15 text-[#8d8070]'
+                  }`}
+                >
+                  <Cloud
+                    className={`h-4 w-4 shrink-0 ${
+                      smokeActive
+                        ? 'text-[#f8fafc]'
+                        : smokeReady
+                          ? 'text-[#cbd5e1]'
+                          : 'text-[#6e6459]'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0">
+                    <div className="whitespace-nowrap text-[10px] font-extrabold uppercase tracking-wider">
+                      [C] Smoke
+                    </div>
+                    <div className="text-[10px] font-bold">
+                      {smokeActive ? (
+                        <span className="text-[#f8fafc]">STEALTH</span>
+                      ) : smokeReady ? (
+                        <span className="text-[#cbd5e1]">READY</span>
+                      ) : (
+                        <span>{smokeBombCooldown.toFixed(1)}s</span>
+                      )}
+                    </div>
+                  </div>
+                </button>
+
                 {/* Special Ability Button */}
                 <button
                   type="button"
@@ -1104,6 +1150,8 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                 <span>R Heavy Break</span>
                 <span>·</span>
                 <span>Shift Dash</span>
+                <span>·</span>
+                <span>C Smoke</span>
                 <span>·</span>
                 <span>E Special</span>
                 {player.canUseStorm && (

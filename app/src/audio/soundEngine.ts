@@ -132,6 +132,8 @@ export interface SoundEngine {
   playDungeonAdvance(): void;
   /** Massive rolling thunderclap + multi-bolt electric crackle + tempest gale for the Ultimate Storm move. */
   playStormCast(): void;
+  /** Crisp ninja Smoke Bomb POOF! (percussive pop + billowing bandpass noise hiss decay). */
+  playSmokeBomb(): void;
   /** Sparkling Hydrobucks coin cascade for shop purchases. */
   playPurchase(): void;
   /** Releases event listeners and closes the AudioContext cleanly. */
@@ -263,6 +265,7 @@ const THROTTLE_WINDOWS_SEC: Record<string, number> = {
   dungeon_gate: 0.25,
   dungeon_advance: 0.25,
   storm_cast: 0.25,
+  smoke_bomb: 0.15,
   last_hit: 0.75,
   ko_thud: 0.16,
   ui_click: 0.065,
@@ -3716,6 +3719,57 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     }, 'storm_cast');
   };
 
+  const playSmokeBomb = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      const j = pitchJitter(0.06);
+      // Hollow ninja smoke-shell pop
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 192 * j,
+        endFreq: 56 * j,
+        startTime: now,
+        duration: 0.13,
+        peakGain: 0.42,
+        attack: 0.002,
+      });
+      // Crisp shell-crack transient
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now,
+        duration: 0.045,
+        peakGain: 0.28,
+        attack: 0.001,
+        filterType: 'bandpass',
+        startFreq: 1650 * j,
+        endFreq: 520 * j,
+        q: 1.4,
+      });
+      // Billowing smoke-cloud bandpass hiss decay
+      playNoise(audioCtx, bus, {
+        buffer: rumbleNoise ?? whiteNoise,
+        startTime: now + 0.008,
+        duration: 0.58,
+        peakGain: 0.36,
+        attack: 0.012,
+        filterType: 'bandpass',
+        startFreq: 1280 * j,
+        endFreq: 320 * j,
+        q: 1.1,
+      });
+      // Airy ninja vanish whisper tail
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now + 0.014,
+        duration: 0.34,
+        peakGain: 0.14,
+        attack: 0.012,
+        filterType: 'highpass',
+        startFreq: 2800 * j,
+        endFreq: 1250 * j,
+      });
+    }, 'smoke_bomb');
+  };
+
   const playVictory = (): void => {
     withAudio((audioCtx, bus, now) => {
       // Respect the 0.8s KO hit-stop/slow-mo impact beat before launching the Victory fanfare
@@ -4000,6 +4054,7 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     playDungeonGateOpen,
     playDungeonAdvance,
     playStormCast,
+    playSmokeBomb,
     playVictory,
     playDefeat,
     playUiClick,

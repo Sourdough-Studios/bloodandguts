@@ -12,6 +12,7 @@ import {
 } from '../game/catalog';
 import {
   DASH_COOLDOWN,
+  SMOKE_BOMB_COOLDOWN,
   STORM_COOLDOWN_SECONDS,
   advanceTournamentBracket,
   createMatch,
@@ -133,6 +134,9 @@ export interface FighterHudSummary {
   stormCooldown: number;
   stormMaxCooldown: number;
   canUseStorm: boolean;
+  smokeBombCooldown: number;
+  smokeBombMaxCooldown: number;
+  smokeStealthActive: boolean;
   dashCooldown: number;
   dashMaxCooldown: number;
   activeCounterPotion: PotionId | null;
@@ -387,6 +391,9 @@ export function buildMatchHudSnapshot(match: MatchState): MatchHudSnapshot {
       stormCooldown: f.stormCooldown,
       stormMaxCooldown: STORM_COOLDOWN_SECONDS,
       canUseStorm: f.canUseStorm,
+      smokeBombCooldown: f.smokeBombCooldown,
+      smokeBombMaxCooldown: SMOKE_BOMB_COOLDOWN,
+      smokeStealthActive: f.smokeStealthTimer > 0,
       dashCooldown: f.dashCooldown,
       dashMaxCooldown: DASH_COOLDOWN,
       activeCounterPotion: f.activeCounterPotion,

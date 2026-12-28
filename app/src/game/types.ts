@@ -250,6 +250,8 @@ export interface FighterState {
   specialCooldown: number;
   stormCooldown: number;
   canUseStorm: boolean;
+  smokeBombCooldown: number;
+  smokeStealthTimer: number;
   armorLightningCooldown: number;
   fireballCooldown: number;
   hitFlashTimer: number;
@@ -357,6 +359,17 @@ export interface ActiveBossRing {
   hitFighterIds: string[];
 }
 
+export interface SmokeCloudState {
+  id: string;
+  ownerId: string;
+  teamId: string;
+  x: number;
+  z: number;
+  radius: number;
+  elapsed: number;
+  duration: number;
+}
+
 export interface IncomingSpecialAlert {
   castId: string;
   abilityId: SpecialAbilityId;
@@ -425,6 +438,7 @@ export interface PlayerInput {
   dash: boolean;
   useSpecial: boolean;
   useStorm?: boolean;
+  useSmokeBomb?: boolean;
   drinkPotion: PotionId | null;
 }
 
@@ -457,6 +471,7 @@ export interface InputBufferState {
   guard: number;
   useSpecial: number;
   useStorm: number;
+  useSmokeBomb: number;
   drinkPotion: PotionId | null;
   drinkPotionTimer: number;
 }
@@ -715,6 +730,14 @@ export type CombatEvent =
       boltTargets: Array<{ x: number; z: number }>;
     }
   | {
+      type: 'smoke_bomb';
+      fighterId: string;
+      x: number;
+      z: number;
+      radius: number;
+      duration: number;
+    }
+  | {
       type: 'attack';
       attackerId: string;
       weaponId: WeaponId;
@@ -848,6 +871,7 @@ export interface MatchState {
   specialCasts: ActiveSpecialCast[];
   hazardZones: ActiveHazardZone[];
   bossRings: ActiveBossRing[];
+  smokeClouds: SmokeCloudState[];
   spiritOrb: SpiritOrbState;
   inputBuffer: InputBufferState;
   incomingAlert: IncomingSpecialAlert | null;

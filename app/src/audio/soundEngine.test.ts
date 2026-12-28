@@ -191,6 +191,7 @@ describe('soundEngine', () => {
       engine.playDungeonGateOpen();
       engine.playDungeonAdvance();
       engine.playStormCast();
+      engine.playSmokeBomb();
       engine.playHit(true);
       engine.playExplosion();
       engine.playSpecialCast('lava_rise');
@@ -272,6 +273,7 @@ describe('soundEngine', () => {
     expect(typeof soundEngine.playDungeonGateOpen).toBe('function');
     expect(typeof soundEngine.playDungeonAdvance).toBe('function');
     expect(typeof soundEngine.playStormCast).toBe('function');
+    expect(typeof soundEngine.playSmokeBomb).toBe('function');
     expect(typeof soundEngine.playHit).toBe('function');
     expect(typeof soundEngine.playExplosion).toBe('function');
     expect(typeof soundEngine.playSpecialCast).toBe('function');
@@ -503,6 +505,7 @@ describe('soundEngine', () => {
       ['playDungeonGateOpen', () => engine.playDungeonGateOpen()],
       ['playDungeonAdvance', () => engine.playDungeonAdvance()],
       ['playStormCast', () => engine.playStormCast()],
+      ['playSmokeBomb', () => engine.playSmokeBomb()],
       ['playHit(true)', () => engine.playHit(true)],
       ['playExplosion', () => engine.playExplosion()],
       ['playSpecialWarning', () => engine.playSpecialWarning()],

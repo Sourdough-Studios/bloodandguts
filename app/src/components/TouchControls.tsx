@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CloudLightning, Droplets, Flame, Shield, Swords, Wind } from 'lucide-react';
+import { Cloud, CloudLightning, Droplets, Flame, Shield, Swords, Wind } from 'lucide-react';
 import { POTION_LIST } from '../game/catalog';
 import type { PotionId } from '../game/types';
 import { useGameStore } from '../store/gameStore';
@@ -16,6 +16,7 @@ export interface TouchInputState {
   dashQueued: boolean;
   specialQueued: boolean;
   stormQueued?: boolean;
+  smokeBombQueued?: boolean;
   potionQueued: PotionId | null;
 }
 
@@ -30,6 +31,7 @@ export function createEmptyTouchInput(): TouchInputState {
     dashQueued: false,
     specialQueued: false,
     stormQueued: false,
+    smokeBombQueued: false,
     potionQueued: null,
   };
 }
@@ -184,6 +186,9 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   const alert = matchHud.incomingAlert;
   const specialReady = Boolean(player && player.specialCooldown <= 0.05 && player.alive);
   const dashReady = Boolean(player && player.dashCooldown <= 0.05 && player.alive);
+  const smokeBombCooldown =
+    (player as (typeof player & { smokeBombCooldown?: number }) | null)?.smokeBombCooldown ?? 0;
+  const smokeReady = Boolean(player && smokeBombCooldown <= 0.05 && player.alive);
   const effectiveCanUseStorm = canUseStorm ?? Boolean(player?.canUseStorm);
   const effectiveStormCooldown = stormCooldown ?? player?.stormCooldown ?? 0;
   const stormReady = Boolean(effectiveCanUseStorm && effectiveStormCooldown <= 0.05 && player?.alive);
@@ -466,8 +471,29 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
           </button>
         </div>
 
-        {/* Lower Primary Row: DASH + ATK (Tap = Quick/Combo, Hold = Heavy Guard-Break!) */}
-        <div className="flex items-end gap-2.5">
+        {/* Lower Primary Row: SMOKE + DASH + ATK (Tap = Quick/Combo, Hold = Heavy Guard-Break!) */}
+        <div className={`flex items-end ${isNarrowViewport ? 'gap-1.5' : 'gap-2.5'}`}>
+          <button
+            type="button"
+            disabled={!smokeReady}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              if (!smokeReady) return;
+              inputRef.current.smokeBombQueued = true;
+            }}
+            aria-label="Throw Smoke Bomb"
+            className={`font-stat mb-1 flex min-h-[44px] min-w-[44px] flex-col items-center justify-center rounded-full border-2 text-[9px] font-extrabold uppercase transition-[transform,filter] duration-75 active:scale-[0.92] active:brightness-125 active:ring-2 active:ring-[#f4ead5]/85 ${
+              isShortViewport || isNarrowViewport ? 'h-[44px] w-[44px]' : 'h-[48px] w-[48px]'
+            } ${
+              smokeReady
+                ? 'border-[#94a3b8]/85 bg-[#1e293b]/94 text-[#e2e8f0] shadow-md'
+                : 'border-[#94a3b8]/20 bg-[#16181c]/88 text-[#7c8591]'
+            }`}
+          >
+            <Cloud className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{smokeReady ? 'Smoke' : `${Math.ceil(smokeBombCooldown)}s`}</span>
+          </button>
+
           <button
             type="button"
             disabled={!dashReady}

@@ -22,6 +22,10 @@ import {
   FFA_STORM_MIN_RADIUS,
   FFA_STORM_START_SECONDS,
   RANGED_VOLLEY_BREATH_SECONDS,
+  SMOKE_BOMB_COOLDOWN,
+  SMOKE_CLOUD_DURATION,
+  SMOKE_CLOUD_RADIUS,
+  SMOKE_STEALTH_DURATION,
   STORM_RADIUS,
   advanceTournamentBracket,
   calculateStyleRank,
@@ -191,9 +195,9 @@ describe('Combat Engine Simulation', () => {
     const player = match.fighters.find((f) => f.isPlayer)!;
     const enemy = match.fighters.find((f) => !f.isPlayer)!;
     expect(player.maxHits).toBe(5);
-    expect(enemy.maxHits).toBe(10);
+    expect(enemy.maxHits).toBe(15);
 
-    // Place player right next to enemy and swing sword 10 times (Hardcore 1v1 rival is Admin = 10 HP)
+    // Place player right next to enemy and swing sword 15 times (Elite 1v1 rival is God = 15 HP)
     player.x = 0;
     player.z = 0;
     enemy.x = 0;
@@ -202,7 +206,7 @@ describe('Combat Engine Simulation', () => {
     enemy.attackCooldown = 99;
 
     const allEvents: CombatEvent[] = [];
-    for (let strike = 0; strike < 10; strike += 1) {
+    for (let strike = 0; strike < 15; strike += 1) {
       match.hitstopTimer = 0;
       enemy.invulnTimer = 0;
       enemy.guardActive = false;
@@ -383,7 +387,7 @@ describe('Combat Engine Simulation', () => {
     enemy.x = 0;
     enemy.z = -1.8;
     stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(11));
-    expect(enemy.hitsRemaining).toBe(9);
+    expect(enemy.hitsRemaining).toBe(14);
     expect(enemy.invulnTimer).toBeGreaterThan(0.18);
     expect(enemy.invulnTimer).toBeLessThanOrEqual(0.25);
 
@@ -393,7 +397,7 @@ describe('Combat Engine Simulation', () => {
     enemy.x = 0;
     enemy.z = -1.8;
     stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(11));
-    expect(enemy.hitsRemaining).toBe(9);
+    expect(enemy.hitsRemaining).toBe(14);
 
     // 2. Guard Block absorbs normal strike (0 HP lost, -1 guardStamina)
     enemy.invulnTimer = 0;
@@ -406,7 +410,7 @@ describe('Combat Engine Simulation', () => {
     enemy.x = 0;
     enemy.z = -1.8;
     const blockEvents = stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(11));
-    expect(enemy.hitsRemaining).toBe(9);
+    expect(enemy.hitsRemaining).toBe(14);
     expect(enemy.guardStamina).toBe(2);
     expect(blockEvents.some((e) => e.type === 'guard_block')).toBe(true);
 
@@ -433,7 +437,7 @@ describe('Combat Engine Simulation', () => {
     }
     expect(heavyEvents.some((e) => e.type === 'guard_break')).toBe(true);
     expect(enemy.guardStamina).toBe(0);
-    expect(enemy.hitsRemaining).toBe(8);
+    expect(enemy.hitsRemaining).toBe(13);
     expect(match.combatStats.guardBreaks).toBe(1);
 
     // 4. Perfect Parry (240ms window): 0 HP lost, 95ms hitstop, staggers attacker, +35% Special refund, +2 Flow
@@ -478,7 +482,7 @@ describe('Combat Engine Simulation', () => {
     enemy.z = -1.8;
     const clashEvents = stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(11));
     expect(clashEvents.some((e) => e.type === 'weapon_clash')).toBe(true);
-    expect(enemy.hitsRemaining).toBe(8);
+    expect(enemy.hitsRemaining).toBe(13);
     expect(match.combatStats.clashes).toBe(1);
   });
 
@@ -1773,12 +1777,12 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     expect(iqBoss.guardChance).toBeGreaterThan(iqMid.guardChance);
     expect(iqBoss.parryRatio).toBeGreaterThan(iqMid.parryRatio);
 
-    // Non-practice 1v1 Duelist IQ is hardcore (guardChance 0.52..0.68, parryRatio 0.78..0.92, dodgeChance 0.68..0.84)
-    const iq1v1 = getAiDefensiveIq('electric', '1v1', undefined, false);
-    expect(iq1v1.guardChance).toBeGreaterThanOrEqual(0.52);
-    expect(iq1v1.parryRatio).toBeGreaterThanOrEqual(0.78);
-    expect(iq1v1.dodgeChance).toBeGreaterThanOrEqual(0.68);
-    expect(iq1v1.heavyChance).toBeGreaterThanOrEqual(0.36);
+    // Non-practice 1v1 Duelist IQ is elite (guardChance 0.64..0.80, parryRatio 0.84..0.96, dodgeChance 0.78..0.92, heavyChance 0.45..0.58)
+    const iq1v1 = getAiDefensiveIq('god', '1v1', undefined, false);
+    expect(iq1v1.guardChance).toBeGreaterThanOrEqual(0.64);
+    expect(iq1v1.parryRatio).toBeGreaterThanOrEqual(0.84);
+    expect(iq1v1.dodgeChance).toBeGreaterThanOrEqual(0.78);
+    expect(iq1v1.heavyChance).toBeGreaterThanOrEqual(0.45);
   });
 
   it('fires armor-enabled lightning bolts for electric, god, infinite, and golden_crown on heavy/combo_3/parry_riposte with 1.4s cooldown and 0.45s shock stagger', () => {
@@ -2462,21 +2466,44 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     expect(creatorPrize.isCreatorProfile).toBe(true);
   });
 
-  it('spawns Hardcore 1v1 Duel rivals at Admin (10 HP), high-tier gear, 3 potions each, and boosted Duelist IQ while keeping Sparring Dojo welcoming', () => {
+  it('spawns Elite God-rank 1v1 Duel rivals (15 HP, elite gear, 4 potions each, 2-hit Heavy, sharper IQ) while keeping Sparring Dojo welcoming', () => {
     const profiles = createDefaultProfiles();
-    const highTiers = new Set(['electric', 'amber', 'obsidian', 'adventurene', 'creative', 'god', 'infinite']);
+    const eliteTiers = new Set(['adventurene', 'creative', 'god', 'infinite']);
 
     for (let seed = 1; seed <= 8; seed += 1) {
       const match = createMatch({ mode: '1v1', profile: profiles.normal, rng: makeSeededRng(seed) });
       const rival = match.fighters.find((f) => !f.isPlayer)!;
-      expect(rival.positionRank).toBe('admin');
-      expect(rival.maxHits).toBe(10);
-      expect(rival.hitsRemaining).toBe(10);
-      expect(highTiers.has(rival.armorTier)).toBe(true);
-      expect(rival.potions.flame_resistance_potion).toBe(3);
-      expect(rival.potions.water_bottle).toBe(3);
-      expect(rival.potions.gold_resistance_potion).toBe(3);
+      expect(rival.positionRank).toBe('god');
+      expect(rival.maxHits).toBe(15);
+      expect(rival.hitsRemaining).toBe(15);
+      expect(eliteTiers.has(rival.armorTier)).toBe(true);
+      expect(rival.potions.flame_resistance_potion).toBe(4);
+      expect(rival.potions.water_bottle).toBe(4);
+      expect(rival.potions.gold_resistance_potion).toBe(4);
+      expect(rival.specialCooldown).toBe(2.2);
+      expect(rival.smokeBombCooldown).toBe(2.8);
     }
+
+    // Verify 2-hit Heavy strike damage from Elite 1v1 rival
+    const heavyMatch = createMatch({ mode: '1v1', profile: profiles.normal, rng: makeSeededRng(10) });
+    heavyMatch.phase = 'fighting';
+    heavyMatch.introTimer = 0;
+    const p = heavyMatch.fighters.find((f) => f.isPlayer)!;
+    const r = heavyMatch.fighters.find((f) => !f.isPlayer)!;
+    p.x = 0;
+    p.z = 0;
+    p.maxHits = 10;
+    p.hitsRemaining = 10;
+    p.guardActive = false;
+    p.invulnTimer = 0;
+    r.weaponId = 'sword';
+    r.x = 0;
+    r.z = -2.0;
+    r.facingAngle = 0;
+    r.heavyPending = true;
+    r.heavyWindupTimer = 0.01;
+    stepMatch(heavyMatch, IDLE_INPUT, 0.02, makeSeededRng(10));
+    expect(p.hitsRemaining).toBe(8); // 2-hit Heavy strike!
 
     // Practice / Sparring Dojo remains welcoming (Normal 5 HP, Gold armor, low defensive IQ)
     const dojo = createMatch({ mode: '1v1', profile: profiles.normal, practiceMode: true, rng: makeSeededRng(1) });
@@ -2484,10 +2511,10 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     expect(sparring.positionRank).toBe('normal');
     expect(sparring.maxHits).toBe(5);
     const dojoIq = getAiDefensiveIq(sparring.armorTier, '1v1', undefined, true);
-    const hardcoreIq = getAiDefensiveIq('electric', '1v1', undefined, false);
-    expect(hardcoreIq.guardChance).toBeGreaterThan(dojoIq.guardChance);
-    expect(hardcoreIq.parryRatio).toBeGreaterThan(dojoIq.parryRatio);
-    expect(hardcoreIq.dodgeChance).toBeGreaterThan(dojoIq.dodgeChance);
+    const eliteIq = getAiDefensiveIq('god', '1v1', undefined, false);
+    expect(eliteIq.guardChance).toBeGreaterThan(dojoIq.guardChance);
+    expect(eliteIq.parryRatio).toBeGreaterThan(dojoIq.parryRatio);
+    expect(eliteIq.dodgeChance).toBeGreaterThan(dojoIq.dodgeChance);
   });
 
   it('gives Peter (Admin) 3.5x Wonky 3-bolt Cosmic Lightning Fan and 2-hit 1.85x knockback on Heavy/Finisher strikes', () => {
@@ -2773,5 +2800,76 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     const prize = generateVictoryPrize('shadow_gale', profiles.normal, undefined, makeSeededRng(505));
     expect(prize.hydrobucks).toBe(20000);
     expect(prize.headline).toBe('Shadow Gale Defeated!');
+  });
+
+  it('gives every character a rechargeable Smoke Bomb (spawns cloud, staggers & interrupts nearby foes, 8s CD / 0s for Acer Creator, AI uses under pressure)', () => {
+    const profiles = createDefaultProfiles();
+    const match = createMatch({ mode: '1v1', profile: profiles.normal, rng: makeSeededRng(747) });
+    match.phase = 'fighting';
+    match.introTimer = 0;
+
+    const player = match.fighters.find((f) => f.isPlayer)!;
+    const enemy = match.fighters.find((f) => !f.isPlayer)!;
+    expect(player.smokeBombCooldown).toBe(0);
+    expect(enemy.smokeBombCooldown).toBe(2.8);
+    expect(match.smokeClouds).toHaveLength(0);
+
+    // Place enemy right next to player winding up a Heavy Attack
+    player.x = 0;
+    player.z = 0;
+    enemy.x = 0;
+    enemy.z = -2.5;
+    enemy.invulnTimer = 0;
+    enemy.heavyPending = true;
+    enemy.heavyWindupTimer = 0.3;
+    enemy.action = 'heavy_windup';
+    enemy.actionTimer = 0.3;
+
+    // 1. Player triggers Smoke Bomb -> cloud spawned, enemy staggered & windup interrupted, 8.0s CD, 0.45s i-frames, 2.4s stealth
+    const evs = stepMatch(match, { ...IDLE_INPUT, useSmokeBomb: true }, 0.016, makeSeededRng(747));
+    expect(
+      evs.some(
+        (e) =>
+          e.type === 'smoke_bomb' &&
+          e.fighterId === player.id &&
+          e.radius === SMOKE_CLOUD_RADIUS &&
+          e.duration === SMOKE_CLOUD_DURATION,
+      ),
+    ).toBe(true);
+    expect(match.smokeClouds).toHaveLength(1);
+    expect(player.smokeBombCooldown).toBeCloseTo(SMOKE_BOMB_COOLDOWN, 2);
+    expect(player.invulnTimer).toBeGreaterThanOrEqual(0.4);
+    expect(player.smokeStealthTimer).toBeCloseTo(SMOKE_STEALTH_DURATION, 2);
+    expect(enemy.heavyPending).toBe(false);
+    expect(enemy.action).toBe('staggered');
+
+    // Attacking cancels stealth
+    stepMatch(match, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(747));
+    expect(player.smokeStealthTimer).toBe(0);
+
+    // 2. Acer (Creator) has 0s Smoke Bomb recharge!
+    const acerMatch = createMatch({ mode: '1v1', profile: profiles.acer_creator, rng: makeSeededRng(748) });
+    acerMatch.phase = 'fighting';
+    acerMatch.introTimer = 0;
+    const acer = acerMatch.fighters.find((f) => f.isPlayer)!;
+    stepMatch(acerMatch, { ...IDLE_INPUT, useSmokeBomb: true }, 0.016, makeSeededRng(748));
+    expect(acer.smokeBombCooldown).toBe(0);
+    expect(acerMatch.smokeClouds).toHaveLength(1);
+
+    // 3. AI triggers its rechargeable Smoke Bomb when pressured at close range & <= 65% HP
+    const aiMatch = createMatch({ mode: '1v1', profile: profiles.normal, rng: makeSeededRng(749) });
+    aiMatch.phase = 'fighting';
+    aiMatch.introTimer = 0;
+    const p2 = aiMatch.fighters.find((f) => f.isPlayer)!;
+    const ai = aiMatch.fighters.find((f) => !f.isPlayer)!;
+    p2.x = 0;
+    p2.z = 0;
+    ai.x = 0;
+    ai.z = -3.0;
+    ai.smokeBombCooldown = 0;
+    ai.hitsRemaining = Math.floor(ai.maxHits * 0.5);
+    const aiEvs = stepMatch(aiMatch, IDLE_INPUT, 0.04, () => 0.001);
+    expect(aiEvs.some((e) => e.type === 'smoke_bomb' && e.fighterId === ai.id)).toBe(true);
+    expect(ai.smokeBombCooldown).toBeCloseTo(SMOKE_BOMB_COOLDOWN, 2);
   });
 });
