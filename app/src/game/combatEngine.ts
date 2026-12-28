@@ -90,6 +90,12 @@ export const DUNGEON_HB_PER_FLOOR = 60;
 export const DUNGEON_MAX_FLOOR = 100;
 export const STORM_COOLDOWN_SECONDS = 14.0;
 export const STORM_RADIUS = 13.5;
+
+export function hasZeroRecharge(
+  fighter: Pick<FighterState, 'isPlayer' | 'positionRank'>,
+): boolean {
+  return fighter.isPlayer && fighter.positionRank === 'creator';
+}
 export const FFA_STORM_START_SECONDS = 45;
 export const FFA_STORM_SHRINK_DURATION = 35;
 export const FFA_STORM_MIN_RADIUS = 8.5;
@@ -1494,7 +1500,9 @@ function applyHitsToFighter(
         attacker.heavyPending = false;
         attacker.heavyWindupTimer = 0;
         setFighterAction(attacker, 'staggered', 1.0);
-        attacker.attackCooldown = Math.max(attacker.attackCooldown, 1.0);
+        if (!hasZeroRecharge(attacker)) {
+          attacker.attackCooldown = Math.max(attacker.attackCooldown, 1.0);
+        }
         const adx = attacker.x - target.x;
         const adz = attacker.z - target.z;
         const adist = Math.hypot(adx, adz);
@@ -1541,8 +1549,10 @@ function applyHitsToFighter(
       });
       // Fall through to apply the Guard-Break hit & massive knockback!
     } else if (target.guardStamina >= 1) {
-      // Standard Guard Block: 0 HP lost, consumes 1 Guard Stamina pip
-      target.guardStamina = Math.max(0, target.guardStamina - 1);
+      // Standard Guard Block: 0 HP lost, consumes 1 Guard Stamina pip (Creator has zero recharge / infinite guard stamina)
+      if (!hasZeroRecharge(target)) {
+        target.guardStamina = Math.max(0, target.guardStamina - 1);
+      }
       if (target.guardStamina < 1) {
         target.guardActive = false;
         target.aiGuardHoldTimer = 0;
@@ -2105,14 +2115,15 @@ function executeAttack(
           : 1.0;
   const isRangedVolleyFinisher =
     weapon.archetype !== 'melee' && weapon.id !== 'trident' && attackKind === 'combo_3';
-  attacker.attackCooldown =
-    weapon.cooldown *
-      tierScale *
-      allyTempoScale *
-      bossRageScale *
-      comboCdScale *
-      (clashAdvantage ? 0.78 : 1.0) +
-    (isRangedVolleyFinisher ? RANGED_VOLLEY_BREATH_SECONDS : 0);
+  attacker.attackCooldown = hasZeroRecharge(attacker)
+    ? 0
+    : weapon.cooldown *
+        tierScale *
+        allyTempoScale *
+        bossRageScale *
+        comboCdScale *
+        (clashAdvantage ? 0.78 : 1.0) +
+      (isRangedVolleyFinisher ? RANGED_VOLLEY_BREATH_SECONDS : 0);
 
   const animAction: FighterState['action'] =
     attackKind === 'parry_riposte'
@@ -2533,7 +2544,7 @@ function executeAttack(
     (attackKind === 'heavy' || attackKind === 'combo_3' || attackKind === 'parry_riposte')
   ) {
     const boltAngle = attacker.facingAngle;
-    attacker.armorLightningCooldown = 1.4;
+    attacker.armorLightningCooldown = hasZeroRecharge(attacker) ? 0 : 1.4;
     if (attacker.isPlayer && attacker.positionRank === 'admin') {
       // Peter (Admin) 3.5x Wonky Cosmic Lightning Fan: 3 vibrant bolts!
       const fanOffsets = [-0.22, 0, 0.22] as const;
@@ -2620,7 +2631,7 @@ function executeAttack(
     const fbAngle = attacker.facingAngle;
     const dirX = Math.sin(fbAngle);
     const dirZ = Math.cos(fbAngle);
-    attacker.fireballCooldown = 1.6;
+    attacker.fireballCooldown = hasZeroRecharge(attacker) ? 0 : 1.6;
     projectiles.push({
       id: nextUid('fball'),
       ownerId: attacker.id,
@@ -2735,8 +2746,9 @@ export function triggerSpecialAbility(
         : caster.id === 'enemy_1'
           ? 0.75
           : 1.0;
-  caster.specialCooldown =
-    spec.cooldown * tierScale * bossSpecialScale * (caster.bossPhase === 2 ? 0.78 : 1.0);
+  caster.specialCooldown = hasZeroRecharge(caster)
+    ? 0
+    : spec.cooldown * tierScale * bossSpecialScale * (caster.bossPhase === 2 ? 0.78 : 1.0);
   setFighterAction(caster, 'casting_special', 0.55);
 
   const telegraphDuration = caster.zenOverdrive
@@ -4059,7 +4071,7 @@ export function triggerStorm(
     return false;
   }
 
-  caster.stormCooldown = STORM_COOLDOWN_SECONDS;
+  caster.stormCooldown = hasZeroRecharge(caster) ? 0 : STORM_COOLDOWN_SECONDS;
   caster.canUseStorm = true;
   setFighterAction(caster, 'casting_special', 0.42);
   bumpFlow(caster, 2, events, state);
@@ -4291,21 +4303,30 @@ export function stepMatch(
   // Tick fighter cooldowns, timers, Flow combo, Guard Stamina, Combo/Dash-Strike/Riposte windows, and Heavy Windup releases
   for (const f of state.fighters) {
     if (!f.alive) continue;
-    f.attackCooldown = Math.max(0, f.attackCooldown - dt);
-    f.dashCooldown = Math.max(0, f.dashCooldown - dt);
-    f.stormCooldown = Math.max(0, f.stormCooldown - dt);
-    f.armorLightningCooldown = Math.max(0, f.armorLightningCooldown - dt);
-    f.fireballCooldown = Math.max(0, f.fireballCooldown - dt);
+    if (hasZeroRecharge(f)) {
+      f.attackCooldown = 0;
+      f.dashCooldown = 0;
+      f.specialCooldown = 0;
+      f.stormCooldown = 0;
+      f.armorLightningCooldown = 0;
+      f.fireballCooldown = 0;
+      f.guardStamina = f.maxGuardStamina;
+    } else {
+      f.attackCooldown = Math.max(0, f.attackCooldown - dt);
+      f.dashCooldown = Math.max(0, f.dashCooldown - dt);
+      f.stormCooldown = Math.max(0, f.stormCooldown - dt);
+      f.armorLightningCooldown = Math.max(0, f.armorLightningCooldown - dt);
+      f.fireballCooldown = Math.max(0, f.fireballCooldown - dt);
+      // Samurai Flow accelerates Special Ability recharge (up to 1.9x faster at 6+ Flow!)
+      const flowSpecialRate = f.flowCount >= 2 ? 1 + Math.min(f.flowCount, 6) * 0.15 : 1;
+      f.specialCooldown = Math.max(0, f.specialCooldown - dt * flowSpecialRate);
+    }
     if (typeof f.bossRingCooldown === 'number') {
       f.bossRingCooldown = Math.max(0, f.bossRingCooldown - dt);
     }
     if (typeof f.jumpCooldown === 'number') {
       f.jumpCooldown = Math.max(0, f.jumpCooldown - dt);
     }
-
-    // Samurai Flow accelerates Special Ability recharge (up to 1.9x faster at 6+ Flow!)
-    const flowSpecialRate = f.flowCount >= 2 ? 1 + Math.min(f.flowCount, 6) * 0.15 : 1;
-    f.specialCooldown = Math.max(0, f.specialCooldown - dt * flowSpecialRate);
 
     f.hitFlashTimer = Math.max(0, f.hitFlashTimer - dt);
     f.invulnTimer = Math.max(0, f.invulnTimer - dt);
@@ -4514,7 +4535,7 @@ export function stepMatch(
       player.vx = dashDirX * DASH_SPEED * zenDashMult;
       player.vz = dashDirZ * DASH_SPEED * zenDashMult;
       setFighterAction(player, 'dash', DASH_DURATION);
-      player.dashCooldown = DASH_COOLDOWN;
+      player.dashCooldown = hasZeroRecharge(player) ? 0 : DASH_COOLDOWN;
       // Dash cancels ranged volley re-stance breath (and Crossbow Dash-Reload) for stylish kite-and-punish movement!
       if (WEAPONS[player.weaponId].archetype !== 'melee' && player.weaponId !== 'trident') {
         player.attackCooldown = 0;

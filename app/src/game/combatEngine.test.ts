@@ -30,6 +30,7 @@ import {
   generateVictoryPrize,
   getAiDefensiveIq,
   getArenaPillarsForMode,
+  hasZeroRecharge,
   stepMatch,
   triggerDrinkPotion,
   triggerSpecialAbility,
@@ -2606,5 +2607,96 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     expect(stormHit).toBe(true);
     expect(nearEnemy.hitsRemaining).toBe(0);
     expect(nearEnemy.alive).toBe(false);
+  });
+
+  it('gives player-controlled Acer (Creator) zero recharge period for everything while preserving cooldowns for non-Creators & AI Ally Acer', () => {
+    const profiles = createDefaultProfiles();
+    const match = createMatch({
+      mode: '1v1',
+      profile: profiles.acer_creator,
+      rng: makeSeededRng(999),
+    });
+    match.phase = 'fighting';
+    match.introTimer = 0;
+
+    const acer = match.fighters.find((f) => f.isPlayer)!;
+    const enemy = match.fighters.find((f) => !f.isPlayer)!;
+    expect(hasZeroRecharge(acer)).toBe(true);
+    expect(hasZeroRecharge({ isPlayer: false, positionRank: 'creator' })).toBe(false); // AI Ally Acer still has normal cooldowns!
+    expect(hasZeroRecharge({ isPlayer: true, positionRank: 'admin' })).toBe(false);
+    expect(hasZeroRecharge({ isPlayer: true, positionRank: 'normal' })).toBe(false);
+
+    // Keep enemy out of range so match doesn't end while testing all actions back-to-back
+    acer.x = 0;
+    acer.z = 10;
+    enemy.x = 0;
+    enemy.z = -18;
+    enemy.attackCooldown = 99;
+    enemy.specialCooldown = 99;
+
+    // 1. Attack (Combo 3 triggers Armor Lightning + Fireball too) -> ALL cooldowns remain 0!
+    acer.comboStep = 1;
+    acer.comboWindowTimer = 0.8;
+    stepMatch(match, { ...IDLE_INPUT, attack: true, aimAngle: Math.PI }, 0.016, makeSeededRng(999));
+    expect(acer.attackCooldown).toBe(0);
+    expect(acer.armorLightningCooldown).toBe(0);
+    expect(acer.fireballCooldown).toBe(0);
+
+    // 2. Dash -> dashCooldown remains 0!
+    match.hitstopTimer = 0;
+    stepMatch(match, { ...IDLE_INPUT, dash: true, moveZ: -1 }, 0.016, makeSeededRng(999));
+    expect(acer.dashCooldown).toBe(0);
+
+    // 3. Special Ability (Gold Shot) -> specialCooldown remains 0 and can cast back-to-back!
+    acer.action = 'idle';
+    acer.actionTimer = 0;
+    const specEv1 = stepMatch(match, { ...IDLE_INPUT, useSpecial: true, aimX: 0, aimZ: 0 }, 0.016, makeSeededRng(999));
+    expect(specEv1.some((e) => e.type === 'special_telegraph' && e.casterId === acer.id)).toBe(true);
+    expect(acer.specialCooldown).toBe(0);
+    acer.action = 'idle';
+    acer.actionTimer = 0;
+    const specEv2 = stepMatch(match, { ...IDLE_INPUT, useSpecial: true, aimX: 0, aimZ: 0 }, 0.016, makeSeededRng(999));
+    expect(specEv2.some((e) => e.type === 'special_telegraph' && e.casterId === acer.id)).toBe(true);
+    expect(acer.specialCooldown).toBe(0);
+
+    // 4. Ultimate Move (Storm) -> stormCooldown remains 0 and can cast back-to-back!
+    acer.action = 'idle';
+    acer.actionTimer = 0;
+    match.hitstopTimer = 0;
+    const stormEv1 = stepMatch(match, { ...IDLE_INPUT, useStorm: true }, 0.016, makeSeededRng(999));
+    expect(stormEv1.some((e) => e.type === 'storm_cast' && e.casterId === acer.id)).toBe(true);
+    expect(acer.stormCooldown).toBe(0);
+    acer.action = 'idle';
+    acer.actionTimer = 0;
+    match.hitstopTimer = 0;
+    const stormEv2 = stepMatch(match, { ...IDLE_INPUT, useStorm: true }, 0.016, makeSeededRng(999));
+    expect(stormEv2.some((e) => e.type === 'storm_cast' && e.casterId === acer.id)).toBe(true);
+    expect(acer.stormCooldown).toBe(0);
+
+    // 5. Blocking an enemy strike does NOT drain Acer's guardStamina
+    acer.guardActive = true;
+    acer.parryWindowTimer = 0;
+    acer.guardStamina = acer.maxGuardStamina;
+    acer.x = 0;
+    acer.z = 0;
+    enemy.x = 0;
+    enemy.z = -1.8;
+    enemy.weaponId = 'sword';
+    enemy.facingAngle = 0;
+    enemy.attackCooldown = 0;
+    match.hitstopTimer = 0;
+    // Trigger enemy melee attack directly via stepMatch with Acer guarding
+    stepMatch(match, { ...IDLE_INPUT, guard: true }, 0.016, makeSeededRng(999));
+    expect(acer.guardStamina).toBe(acer.maxGuardStamina);
+
+    // 6. Non-Creator player (Normal) still has normal cooldowns
+    const normalMatch = createMatch({ mode: '1v1', profile: profiles.normal, rng: makeSeededRng(998) });
+    normalMatch.phase = 'fighting';
+    normalMatch.introTimer = 0;
+    const normalPlayer = normalMatch.fighters.find((f) => f.isPlayer)!;
+    stepMatch(normalMatch, { ...IDLE_INPUT, attack: true }, 0.016, makeSeededRng(998));
+    expect(normalPlayer.attackCooldown).toBeGreaterThan(0);
+    stepMatch(normalMatch, { ...IDLE_INPUT, dash: true, moveZ: -1 }, 0.016, makeSeededRng(998));
+    expect(normalPlayer.dashCooldown).toBeGreaterThan(0);
   });
 });
