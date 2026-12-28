@@ -77,6 +77,7 @@ export interface TierSpec {
   price: number;
   starter?: boolean;
   winOnly?: boolean;
+  creatorOnly?: boolean;
   cooldownScale: number;
   speedBonus: number;
   material: TierMaterialDescriptor;

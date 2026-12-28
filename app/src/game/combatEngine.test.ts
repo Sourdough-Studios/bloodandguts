@@ -72,7 +72,8 @@ describe('Blood and Guts Catalog & Rules', () => {
     expect(TIER_ORDER).toHaveLength(12);
     expect(TIERS.emerald.starter).toBe(true);
     expect(TIERS.emerald.price).toBe(0);
-    expect(TIERS.golden_crown.winOnly).toBe(true);
+    expect(TIERS.golden_crown.creatorOnly).toBe(true);
+    expect(TIERS.golden_crown.winOnly).toBeUndefined();
 
     // Non-win-only shop tiers increase strictly in Hydrobucks price
     const shopTiers = TIER_ORDER.slice(1, 11);
@@ -324,7 +325,8 @@ describe('Combat Engine Simulation', () => {
 
     const bossPrize = generateVictoryPrize('shadow_king', profiles.normal, undefined, makeSeededRng(5));
     expect(bossPrize.hydrobucks).toBe(500);
-    expect(bossPrize.unlockedArmors).toContain('golden_crown');
+    expect(bossPrize.unlockedArmors).toContain('shadow_king');
+    expect(bossPrize.unlockedArmors).not.toContain('golden_crown');
   });
 
   it('assigns distinct weapon names to every fighter in FFA and 1v1 so every KO banner is unmistakable', () => {
@@ -1407,12 +1409,12 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
       skMatch,
     );
     expect(useGameStore.getState().hasUnseenArmoryUnlock).toBe(true);
-    expect(useGameStore.getState().lastPrize?.unlockedArmors).toContain('golden_crown');
+    expect(useGameStore.getState().lastPrize?.unlockedArmors).toContain('shadow_king');
 
     useGameStore.getState().equipPrizeAndRematch();
     const after = useGameStore.getState();
-    expect(after.getActiveProfile().equippedArmor).toBe('golden_crown');
-    expect(after.getActiveProfile().equippedWeaponTier).toBe('golden_crown');
+    expect(after.getActiveProfile().equippedArmor).toBe('shadow_king');
+    expect(after.getActiveProfile().equippedWeaponTier).toBe('shadow_king');
     expect(after.hasUnseenArmoryUnlock).toBe(false);
     expect(after.phase).toBe('battle');
     expect(after.matchNonce).toBe(prevNonce + 1);
@@ -2440,7 +2442,7 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     expect(normalPrize.potions.flame_resistance_potion).toBe(3);
     expect(normalPrize.potions.water_bottle).toBe(3);
     expect(normalPrize.potions.gold_resistance_potion).toBe(3);
-    expect(normalPrize.unlockedArmors).toContain('golden_crown');
+    expect(normalPrize.unlockedArmors).not.toContain('golden_crown');
     expect(normalPrize.unlockedArmors).toContain('shadow_king');
     expect(normalPrize.unlockedWeapons).toContain('trident');
     expect(normalPrize.unlockedLightning).toBe(true);

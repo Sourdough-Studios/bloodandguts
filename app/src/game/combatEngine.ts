@@ -1223,7 +1223,7 @@ export function generateVictoryPrize(
   potions[randomPotion] = 1;
 
   const lockedStandardTiers = TIER_ORDER.filter(
-    (t) => !TIERS[t].winOnly && !profile.unlockedArmors.includes(t),
+    (t) => !TIERS[t].winOnly && !TIERS[t].creatorOnly && !profile.unlockedArmors.includes(t),
   );
 
   if (mode === '1v1') {
@@ -1248,9 +1248,9 @@ export function generateVictoryPrize(
       potions.gold_resistance_potion = 1;
       if (!profile.unlockedWeapons.includes('trident')) {
         unlockedWeapons.push('trident');
-      } else if (!profile.unlockedArmors.includes('golden_crown')) {
-        unlockedArmors.push('golden_crown');
-        unlockedWeaponTiers.push('golden_crown');
+      } else if (!profile.unlockedArmors.includes('shadow_king')) {
+        unlockedArmors.push('shadow_king');
+        unlockedWeaponTiers.push('shadow_king');
       } else if (lockedStandardTiers.length > 0) {
         unlockedArmors.push(lockedStandardTiers[0]);
       }
@@ -1267,14 +1267,11 @@ export function generateVictoryPrize(
     potions.flame_resistance_potion = 2;
     potions.water_bottle = 2;
     potions.gold_resistance_potion = 2;
-    if (!profile.unlockedArmors.includes('golden_crown')) {
-      unlockedArmors.push('golden_crown');
-      unlockedWeaponTiers.push('golden_crown');
-    } else if (!profile.unlockedWeapons.includes('trident')) {
-      unlockedWeapons.push('trident');
-    } else if (!profile.unlockedArmors.includes('shadow_king')) {
+    if (!profile.unlockedArmors.includes('shadow_king')) {
       unlockedArmors.push('shadow_king');
       unlockedWeaponTiers.push('shadow_king');
+    } else if (!profile.unlockedWeapons.includes('trident')) {
+      unlockedWeapons.push('trident');
     } else if (lockedStandardTiers.length > 0) {
       unlockedArmors.push(lockedStandardTiers[lockedStandardTiers.length - 1]);
     }
@@ -1322,10 +1319,6 @@ export function generateVictoryPrize(
     potions.flame_resistance_potion = 3;
     potions.water_bottle = 3;
     potions.gold_resistance_potion = 3;
-    if (!profile.unlockedArmors.includes('golden_crown')) {
-      unlockedArmors.push('golden_crown');
-      unlockedWeaponTiers.push('golden_crown');
-    }
     if (!profile.unlockedArmors.includes('shadow_king')) {
       unlockedArmors.push('shadow_king');
       unlockedWeaponTiers.push('shadow_king');

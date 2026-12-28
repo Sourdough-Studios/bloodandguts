@@ -168,4 +168,33 @@ describe('Creator Access Code Gate', () => {
     useGameStore.getState().switchProfile('peter_admin');
     expect(useGameStore.getState().activeProfileId).toBe('peter_admin');
   });
+
+  it('enforces Creator-only Golden Crown armor: blocks non-Creator buy/equip, strips legacy saves, and preserves on acer_creator', () => {
+    const store = useGameStore.getState();
+    store.resetProfiles();
+    store.switchProfile('normal');
+
+    // Non-Creator cannot buy or equip Golden Crown
+    expect(store.buyArmor('golden_crown').ok).toBe(false);
+    store.equipArmor('golden_crown');
+    expect(useGameStore.getState().getActiveProfile().equippedArmor).toBe('emerald');
+
+    // Legacy save hydration strips golden_crown from non-Creators and falls back cleanly
+    const defaults = createDefaultProfiles();
+    const stripped = hydrateProfile(defaults.normal, {
+      unlockedArmors: ['emerald', 'shadow_king', 'golden_crown'],
+      unlockedWeaponTiers: ['emerald', 'shadow_king', 'golden_crown'],
+      equippedArmor: 'golden_crown',
+      equippedWeaponTier: 'golden_crown',
+    });
+    expect(stripped.unlockedArmors).not.toContain('golden_crown');
+    expect(stripped.unlockedWeaponTiers).not.toContain('golden_crown');
+    expect(stripped.equippedArmor).toBe('shadow_king');
+    expect(stripped.equippedWeaponTier).toBe('shadow_king');
+
+    // Acer (Creator) retains Golden Crown
+    const acerHydrated = hydrateProfile(defaults.acer_creator, defaults.acer_creator);
+    expect(acerHydrated.unlockedArmors).toContain('golden_crown');
+    expect(acerHydrated.equippedArmor).toBe('golden_crown');
+  });
 });

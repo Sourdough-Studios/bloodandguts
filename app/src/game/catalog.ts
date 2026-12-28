@@ -247,7 +247,7 @@ export const TIERS: Record<TierId, TierSpec> = {
     rank: 12,
     name: 'Golden Crown',
     price: 0,
-    winOnly: true,
+    creatorOnly: true,
     cooldownScale: 0.7,
     speedBonus: 1.3,
     material: {
@@ -795,7 +795,7 @@ export function getCounterPotionForAbility(abilityId: SpecialAbilityId): PotionI
 
 export function isTierShopBuyable(tierId: TierId): boolean {
   const tier = TIERS[tierId];
-  return !tier.starter && !tier.winOnly;
+  return !tier.starter && !tier.winOnly && !tier.creatorOnly;
 }
 
 export function isWeaponShopBuyable(weaponId: WeaponId): boolean {

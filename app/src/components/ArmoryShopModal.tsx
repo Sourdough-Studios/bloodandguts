@@ -395,7 +395,9 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                 <strong className="text-[#9c1d13]">Legend:</strong> Rarer tiers grant faster
                 movement &amp; shorter cooldowns ·{' '}
                 <span className="font-extrabold text-[#9c1d13]">* Win Only</span> = Unlock by
-                winning Tournament or Shadow King battles.
+                winning Tournament or Shadow King ·{' '}
+                <span className="font-extrabold text-[#7a520a]">● Creator Only</span> = Acer
+                (Creator) Profile Exclusive.
               </div>
 
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
@@ -438,6 +440,11 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                           {tier.winOnly && (
                             <span className="hanko-stamp shrink-0 -rotate-2 whitespace-nowrap px-1.5 py-0.5 text-[9px] font-black uppercase">
                               * Win Only
+                            </span>
+                          )}
+                          {tier.creatorOnly && (
+                            <span className="font-stat shrink-0 whitespace-nowrap border border-[#e8be5a]/70 bg-[#2e230d] px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-[#f7de88]">
+                              ● Creator Only
                             </span>
                           )}
                         </div>
@@ -522,6 +529,15 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                           >
                             Equip
                           </button>
+                        ) : tier.creatorOnly ? (
+                          <div className="font-stat flex min-h-[44px] flex-col items-center justify-center border border-[#e8be5a]/40 bg-[#1f1a10] px-2 text-center text-[11px] font-bold text-[#f7de88]">
+                            <span className="flex items-center gap-1 whitespace-nowrap">
+                              <Crown className="h-3.5 w-3.5 shrink-0" />● Creator Exclusive
+                            </span>
+                            <span className="text-[9px] text-[#c4b59c]">
+                              Acer (Creator) Profile Only
+                            </span>
+                          </div>
                         ) : tier.winOnly ? (
                           <div className="font-stat flex min-h-[44px] flex-col items-center justify-center border border-[#d9a438]/35 bg-[#1d1610] px-2 text-center text-[11px] font-bold text-[#e8be5a]/90">
                             <span className="flex items-center gap-1">

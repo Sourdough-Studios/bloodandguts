@@ -287,6 +287,20 @@ export function hydrateProfile(
   // Always keep acer_creator subtitle in sync with current Creator maxHits (30 Hits)
   if (defaults.id === 'acer_creator') {
     merged.subtitle = defaults.subtitle;
+  } else {
+    // Golden Crown is Creator-only: strip from non-Creator persisted saves and fall back safely if equipped
+    merged.unlockedArmors = merged.unlockedArmors.filter((t) => !TIERS[t]?.creatorOnly);
+    merged.unlockedWeaponTiers = merged.unlockedWeaponTiers.filter((t) => !TIERS[t]?.creatorOnly);
+    if (TIERS[merged.equippedArmor]?.creatorOnly) {
+      merged.equippedArmor = merged.unlockedArmors.includes('shadow_king')
+        ? 'shadow_king'
+        : defaults.equippedArmor;
+    }
+    if (TIERS[merged.equippedWeaponTier]?.creatorOnly) {
+      merged.equippedWeaponTier = merged.unlockedWeaponTiers.includes('shadow_king')
+        ? 'shadow_king'
+        : defaults.equippedWeaponTier;
+    }
   }
 
   return merged;
@@ -772,8 +786,11 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (profile.unlockedArmors.includes(tierId)) {
       return { ok: false, reason: 'Already unlocked.' };
     }
+    if (spec.creatorOnly && profile.position !== 'creator') {
+      return { ok: false, reason: 'Golden Crown is exclusive to Creator (Acer)!' };
+    }
     if (spec.winOnly) {
-      return { ok: false, reason: 'Golden Crown can only be won in battle!' };
+      return { ok: false, reason: 'This armor can only be won in battle!' };
     }
     if (!profile.infiniteHydrobucks && profile.hydrobucks < spec.price) {
       return { ok: false, reason: 'Not enough Hydrobucks.' };
@@ -862,6 +879,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   equipArmor: (tierId) => {
     const s = get();
     const profile = s.profiles[s.activeProfileId];
+    if (TIERS[tierId]?.creatorOnly && profile.position !== 'creator') return;
     if (!profile.unlockedArmors.includes(tierId)) return;
     const updated: ProfileState = {
       ...profile,
@@ -897,6 +915,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   equipWeaponTier: (tierId) => {
     const s = get();
     const profile = s.profiles[s.activeProfileId];
+    if (TIERS[tierId]?.creatorOnly && profile.position !== 'creator') return;
     if (!profile.unlockedWeaponTiers.includes(tierId)) return;
     const updated: ProfileState = {
       ...profile,
