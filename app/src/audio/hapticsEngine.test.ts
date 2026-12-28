@@ -58,6 +58,7 @@ describe('hapticsEngine', () => {
       engine.explosion();
       engine.specialTelegraph();
       engine.specialEruption();
+      engine.stormCast();
       engine.bossRage();
       engine.bossShockwaveRing();
       engine.lastHitHeartbeat();
@@ -114,21 +115,22 @@ describe('hapticsEngine', () => {
     engine.multiKill(4);
     expect(vibrateSpy).toHaveBeenCalledTimes(18);
 
-    // Wall-Slam, Zen Overdrive, Last Breath, Boss Shockwave Ring, Armor Lightning
+    // Wall-Slam, Zen Overdrive, Last Breath, Boss Shockwave Ring, Armor Lightning, Storm Cast
     nowSpy.mockReturnValue(4_000);
     engine.wallSlam();
     engine.zenOverdrive();
     engine.lastBreath();
     engine.bossShockwaveRing();
     engine.armorLightning();
-    expect(vibrateSpy).toHaveBeenCalledTimes(23);
+    engine.stormCast();
+    expect(vibrateSpy).toHaveBeenCalledTimes(24);
 
     // Disabled state blocks all triggers
     engine.setEnabled(false);
     expect(engine.isEnabled()).toBe(false);
     nowSpy.mockReturnValue(10_000);
     engine.ko();
-    expect(vibrateSpy).toHaveBeenCalledTimes(23);
+    expect(vibrateSpy).toHaveBeenCalledTimes(24);
   });
 
   it('routes to Capacitor Haptics plugin when available in native iOS/iPadOS shell', () => {
@@ -191,6 +193,7 @@ describe('hapticsEngine', () => {
     expect(typeof hapticsEngine.explosion).toBe('function');
     expect(typeof hapticsEngine.specialTelegraph).toBe('function');
     expect(typeof hapticsEngine.specialEruption).toBe('function');
+    expect(typeof hapticsEngine.stormCast).toBe('function');
     expect(typeof hapticsEngine.bossRage).toBe('function');
     expect(typeof hapticsEngine.bossShockwaveRing).toBe('function');
     expect(typeof hapticsEngine.ko).toBe('function');

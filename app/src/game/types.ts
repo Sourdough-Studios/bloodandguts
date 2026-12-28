@@ -245,6 +245,8 @@ export interface FighterState {
   attackCooldown: number;
   dashCooldown: number;
   specialCooldown: number;
+  stormCooldown: number;
+  canUseStorm: boolean;
   armorLightningCooldown: number;
   fireballCooldown: number;
   hitFlashTimer: number;
@@ -418,6 +420,7 @@ export interface PlayerInput {
   guard?: boolean;
   dash: boolean;
   useSpecial: boolean;
+  useStorm?: boolean;
   drinkPotion: PotionId | null;
 }
 
@@ -449,6 +452,7 @@ export interface InputBufferState {
   dash: number;
   guard: number;
   useSpecial: number;
+  useStorm: number;
   drinkPotion: PotionId | null;
   drinkPotionTimer: number;
 }
@@ -689,6 +693,15 @@ export type CombatEvent =
       floor: number;
       healAmount: number;
       bonusHb: number;
+    }
+  | {
+      type: 'storm_cast';
+      casterId: string;
+      casterName: string;
+      x: number;
+      z: number;
+      radius: number;
+      boltTargets: Array<{ x: number; z: number }>;
     }
   | {
       type: 'attack';

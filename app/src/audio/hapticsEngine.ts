@@ -31,6 +31,7 @@ export type HapticPatternName =
   | 'explosion'
   | 'specialTelegraph'
   | 'specialEruption'
+  | 'stormCast'
   | 'bossRage'
   | 'bossShockwaveRing'
   | 'lastHitHeartbeat'
@@ -90,6 +91,8 @@ export interface HapticsEngine {
   specialTelegraph(): void;
   /** Escalating Special Ability eruption pulse. */
   specialEruption(): void;
+  /** Massive rolling thunderclap rumble for the Ultimate Storm move. */
+  stormCast(): void;
   /** Ominous Shadow King Phase 2 Rage rumble. */
   bossRage(): void;
   /** Expanding obsidian pulse wave for Shadow King Phase 2 Shockwave Ring. */
@@ -231,6 +234,11 @@ const PATTERNS: Record<HapticPatternName, PatternDef> = {
     web: [20, 18, 30, 18, 52],
     cap: { kind: 'impact', style: 'HEAVY' },
     cooldownMs: 120,
+  },
+  stormCast: {
+    web: [60, 22, 42, 18, 56, 20, 80],
+    cap: { kind: 'vibrate', duration: 240 },
+    cooldownMs: 250,
   },
   bossRage: {
     web: [40, 30, 55, 25, 70],
@@ -416,6 +424,7 @@ export function createHapticsEngine(): HapticsEngine {
     explosion: () => trigger('explosion'),
     specialTelegraph: () => trigger('specialTelegraph'),
     specialEruption: () => trigger('specialEruption'),
+    stormCast: () => trigger('stormCast'),
     bossRage: () => trigger('bossRage'),
     bossShockwaveRing: () => trigger('bossShockwaveRing'),
     lastHitHeartbeat: () => trigger('lastHitHeartbeat'),

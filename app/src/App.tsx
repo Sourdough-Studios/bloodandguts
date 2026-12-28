@@ -36,6 +36,7 @@ export default function App() {
   const touchInputRef = useRef<TouchInputState>(createEmptyTouchInput());
   const hudActionRef = useRef<HudActionQueue>({
     specialQueued: false,
+    stormQueued: false,
     potionQueued: null,
   });
   const [interplayCallout, setInterplayCallout] = useState<InterplayCallout | null>(null);
@@ -185,6 +186,11 @@ export default function App() {
     hudActionRef.current.specialQueued = true;
   }, []);
 
+  const handleTriggerStorm = useCallback(() => {
+    soundEngine.unlock();
+    hudActionRef.current.stormQueued = true;
+  }, []);
+
   const handleDrinkPotion = useCallback((potionId: PotionId) => {
     soundEngine.unlock();
     hudActionRef.current.potionQueued = potionId;
@@ -242,12 +248,18 @@ export default function App() {
         <>
           <BattleHud
             onTriggerSpecial={handleTriggerSpecial}
+            onTriggerStorm={handleTriggerStorm}
             onDrinkPotion={handleDrinkPotion}
             onExitBattle={handleExitBattle}
             onPauseChange={handlePauseChange}
             interplayCallout={interplayCallout}
           />
-          <TouchControls inputRef={touchInputRef} />
+          <TouchControls
+            inputRef={touchInputRef}
+            onStormPress={handleTriggerStorm}
+            canUseStorm={Boolean(matchHud?.player?.canUseStorm)}
+            stormCooldown={matchHud?.player?.stormCooldown ?? 0}
+          />
           <BattleOverlays
             onNextRound={handleNextRound}
             onRematch={handleRematch}

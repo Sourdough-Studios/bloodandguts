@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Droplets, Flame, Shield, Swords, Wind } from 'lucide-react';
+import { CloudLightning, Droplets, Flame, Shield, Swords, Wind } from 'lucide-react';
 import { POTION_LIST } from '../game/catalog';
 import type { PotionId } from '../game/types';
 import { useGameStore } from '../store/gameStore';
@@ -15,6 +15,7 @@ export interface TouchInputState {
   heavyQueued: boolean;
   dashQueued: boolean;
   specialQueued: boolean;
+  stormQueued?: boolean;
   potionQueued: PotionId | null;
 }
 
@@ -28,6 +29,7 @@ export function createEmptyTouchInput(): TouchInputState {
     heavyQueued: false,
     dashQueued: false,
     specialQueued: false,
+    stormQueued: false,
     potionQueued: null,
   };
 }
@@ -35,6 +37,9 @@ export function createEmptyTouchInput(): TouchInputState {
 export interface TouchControlsProps {
   inputRef: React.MutableRefObject<TouchInputState>;
   forceVisible?: boolean;
+  onStormPress?: () => void;
+  canUseStorm?: boolean;
+  stormCooldown?: number;
 }
 
 const JOYSTICK_RADIUS = 50;
@@ -69,6 +74,9 @@ function getPotionIcon(potionId: PotionId) {
 export const TouchControls: React.FC<TouchControlsProps> = ({
   inputRef,
   forceVisible = false,
+  onStormPress,
+  canUseStorm,
+  stormCooldown,
 }) => {
   const showTouchControls = useGameStore((s) => s.showTouchControls);
   const matchHud = useGameStore((s) => s.matchHud);
@@ -176,6 +184,9 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   const alert = matchHud.incomingAlert;
   const specialReady = Boolean(player && player.specialCooldown <= 0.05 && player.alive);
   const dashReady = Boolean(player && player.dashCooldown <= 0.05 && player.alive);
+  const effectiveCanUseStorm = canUseStorm ?? Boolean(player?.canUseStorm);
+  const effectiveStormCooldown = stormCooldown ?? player?.stormCooldown ?? 0;
+  const stormReady = Boolean(effectiveCanUseStorm && effectiveStormCooldown <= 0.05 && player?.alive);
   const hasUrgentUnarmed = Boolean(
     alert && player?.alive && player.activeCounterPotion !== alert.requiredPotion,
   );
@@ -371,8 +382,39 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
           })}
         </div>
 
-        {/* Upper Row: BLK (Guard/Parry) + SPEC */}
-        <div className={`${isShortViewport ? 'mb-1.5' : 'mb-2'} flex items-center gap-2.5`}>
+        {/* Upper Row: [STORM] + BLK (Guard/Parry) + SPEC */}
+        <div
+          className={`${isShortViewport ? 'mb-1.5' : 'mb-2'} flex items-center ${
+            effectiveCanUseStorm && isNarrowViewport ? 'gap-1.5' : 'gap-2.5'
+          }`}
+        >
+          {effectiveCanUseStorm && (
+            <button
+              type="button"
+              disabled={!stormReady}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                if (!stormReady) return;
+                inputRef.current.stormQueued = true;
+                onStormPress?.();
+              }}
+              aria-label="Ultimate Storm Move"
+              className={`font-stat flex min-h-[48px] min-w-[48px] flex-col items-center justify-center rounded-full border-2 text-[9px] font-extrabold uppercase transition-[transform,filter] duration-75 active:scale-[0.92] active:brightness-125 active:ring-2 active:ring-[#f4ead5]/85 ${
+                isShortViewport || isNarrowViewport ? 'h-[48px] w-[48px]' : 'h-[54px] w-[54px]'
+              } ${
+                stormReady
+                  ? 'border-[#67e8f9] bg-gradient-to-b from-[#0e4a63] to-[#1a2840] text-[#e6fbff] shadow-[0_0_14px_rgba(103,232,249,0.55)] ring-1 ring-[#f7de88]/70'
+                  : 'border-[#67e8f9]/25 bg-[#121a20]/88 text-[#7c949e]'
+              }`}
+            >
+              <CloudLightning
+                className={`h-4 w-4 ${stormReady ? 'text-[#67e8f9]' : 'text-[#5b717a]'}`}
+                aria-hidden="true"
+              />
+              <span>{stormReady ? 'Storm' : `${Math.ceil(effectiveStormCooldown)}s`}</span>
+            </button>
+          )}
+
           <button
             type="button"
             onPointerDown={(e) => {

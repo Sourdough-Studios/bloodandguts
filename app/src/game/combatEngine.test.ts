@@ -14,6 +14,7 @@ import {
   getMaxHitsForPosition,
   getSamuraiMasteryTitle,
   getWeaponDisplayName,
+  hasStormArmor,
 } from './catalog';
 import {
   ARENA_PILLARS,
@@ -2300,5 +2301,79 @@ describe('Chaos & Edge-Case Stress Hardening', () => {
     expect(overlord).toBeDefined();
     expect(overlord?.armorTier).toBe('shadow_king');
     expect(overlord?.maxHits).toBe(10);
+  });
+
+  it('grants Ultimate Move Storm to Shadow King & Golden Crown armor (3 hits bypassing guard, 14s CD, +2 Flow) and rejects lower tiers', () => {
+    // 1. Armor tier eligibility
+    expect(hasStormArmor('shadow_king')).toBe(true);
+    expect(hasStormArmor('golden_crown')).toBe(true);
+    expect(hasStormArmor('infinite')).toBe(false);
+    expect(hasStormArmor('emerald')).toBe(false);
+
+    // 2. Rejected on Emerald and Infinite armor
+    const profiles = createDefaultProfiles();
+    for (const lowTier of ['emerald', 'infinite'] as const) {
+      const lowMatch = createMatch({
+        mode: '1v1',
+        profile: { ...profiles.normal, equippedArmor: lowTier },
+        rng: makeSeededRng(42),
+      });
+      lowMatch.phase = 'fighting';
+      lowMatch.introTimer = 0;
+      const p = lowMatch.fighters.find((f) => f.isPlayer)!;
+      const e = lowMatch.fighters.find((f) => !f.isPlayer)!;
+      expect(p.canUseStorm).toBe(false);
+      p.x = 0;
+      p.z = 4;
+      e.x = 0;
+      e.z = 0;
+      const evs = stepMatch(lowMatch, { ...IDLE_INPUT, useStorm: true }, 0.02, makeSeededRng(42));
+      expect(evs.some((ev) => ev.type === 'storm_cast')).toBe(false);
+      expect(e.hitsRemaining).toBe(e.maxHits);
+      expect(p.stormCooldown).toBe(0);
+    }
+
+    // 3. Succeeds on Shadow King & Golden Crown armor: 3 hits bypassing Guard, 3.0u outward knockback, 0.65s stagger, 14s CD, +2 Flow
+    for (const highTier of ['shadow_king', 'golden_crown'] as const) {
+      const highMatch = createMatch({
+        mode: '1v1',
+        profile: { ...profiles.normal, equippedArmor: highTier },
+        rng: makeSeededRng(43),
+      });
+      highMatch.phase = 'fighting';
+      highMatch.introTimer = 0;
+      const p = highMatch.fighters.find((f) => f.isPlayer)!;
+      const e = highMatch.fighters.find((f) => !f.isPlayer)!;
+      expect(p.canUseStorm).toBe(true);
+      p.x = 0;
+      p.z = 5;
+      e.x = 0;
+      e.z = 0;
+      e.maxHits = 10;
+      e.hitsRemaining = 10;
+      e.guardActive = true; // Must bypass Guard!
+      e.guardStamina = 3;
+      e.invulnTimer = 0;
+
+      const evs = stepMatch(highMatch, { ...IDLE_INPUT, useStorm: true }, 0.02, makeSeededRng(43));
+      const stormEv = evs.find((ev) => ev.type === 'storm_cast');
+      expect(stormEv).toBeDefined();
+      if (stormEv && stormEv.type === 'storm_cast') {
+        expect(stormEv.radius).toBe(13.5);
+        expect(stormEv.boltTargets).toHaveLength(1);
+      }
+      expect(e.hitsRemaining).toBe(7); // 10 - 3 hits bypassing guard!
+      expect(e.action).toBe('staggered');
+      expect(e.actionTimer).toBeGreaterThan(0.5);
+      expect(e.z).toBeLessThan(-2.5); // pushed outward ~3.0u
+      expect(p.stormCooldown).toBeCloseTo(14.0, 2);
+      expect(p.flowCount).toBeGreaterThanOrEqual(2);
+      expect(highMatch.hitstopTimer).toBeGreaterThanOrEqual(0.09);
+
+      // Cooldown prevents immediate re-cast
+      highMatch.hitstopTimer = 0;
+      const secondEvs = stepMatch(highMatch, { ...IDLE_INPUT, useStorm: true }, 0.02, makeSeededRng(43));
+      expect(secondEvs.some((ev) => ev.type === 'storm_cast')).toBe(false);
+    }
   });
 });

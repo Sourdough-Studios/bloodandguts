@@ -130,6 +130,8 @@ export interface SoundEngine {
   playDungeonGateOpen(): void;
   /** Chamber transition whoosh + restorative healing harmonic chord on advancing to the next Dungeon floor. */
   playDungeonAdvance(): void;
+  /** Massive rolling thunderclap + multi-bolt electric crackle + tempest gale for the Ultimate Storm move. */
+  playStormCast(): void;
   /** Sparkling Hydrobucks coin cascade for shop purchases. */
   playPurchase(): void;
   /** Releases event listeners and closes the AudioContext cleanly. */
@@ -260,6 +262,7 @@ const THROTTLE_WINDOWS_SEC: Record<string, number> = {
   boss_jump_slam: 0.12,
   dungeon_gate: 0.25,
   dungeon_advance: 0.25,
+  storm_cast: 0.25,
   last_hit: 0.75,
   ko_thud: 0.16,
   ui_click: 0.065,
@@ -3631,6 +3634,88 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     }, 'dungeon_advance');
   };
 
+  const playStormCast = (): void => {
+    withAudio((audioCtx, bus, now) => {
+      // Immediate sky-splitting war-taiko crack + massive sub-bass thunderclap drop
+      playTaikoHit(audioCtx, bus, now, 1.0);
+      playTone(audioCtx, bus, {
+        type: 'sine',
+        startFreq: 118,
+        endFreq: 22,
+        startTime: now,
+        duration: 0.95,
+        peakGain: 0.58,
+        attack: 0.003,
+      });
+      // Staggered 4-bolt sky-to-ground electric crackle cascade
+      [0, 0.055, 0.115, 0.185].forEach((offset, idx) => {
+        const t = now + offset;
+        const j = pitchJitter(0.06);
+        playNoise(audioCtx, bus, {
+          buffer: whiteNoise,
+          startTime: t,
+          duration: 0.07,
+          peakGain: 0.34 - idx * 0.04,
+          attack: 0.001,
+          filterType: 'bandpass',
+          startFreq: (3200 + idx * 550) * j,
+          endFreq: (6400 - idx * 600) * j,
+          q: 2.8,
+        });
+        playTone(audioCtx, bus, {
+          type: 'triangle',
+          startFreq: (1950 + idx * 240) * j,
+          endFreq: (4400 - idx * 300) * j,
+          startTime: t + 0.004,
+          duration: 0.16,
+          peakGain: 0.14 - idx * 0.015,
+          attack: 0.002,
+          detune: detuneJitter(16),
+        });
+      });
+      // Rolling deep thunderclap rumble tail
+      playNoise(audioCtx, bus, {
+        buffer: rumbleNoise ?? whiteNoise,
+        startTime: now + 0.015,
+        duration: 1.25,
+        peakGain: 0.48,
+        attack: 0.015,
+        filterType: 'lowpass',
+        startFreq: 780,
+        endFreq: 75,
+        q: 0.9,
+      });
+      // Howling tempest gale sweep
+      playNoise(audioCtx, bus, {
+        buffer: whiteNoise,
+        startTime: now + 0.02,
+        duration: 0.95,
+        peakGain: 0.24,
+        attack: 0.05,
+        filterType: 'bandpass',
+        startFreq: 420,
+        endFreq: 2300,
+        q: 2.0,
+      });
+      // Regal storm power-fifth swell (D3 + A3 + D4)
+      [146.83, 220.0, 293.66].forEach((freq, idx) => {
+        playTone(audioCtx, bus, {
+          type: 'sawtooth',
+          startFreq: freq * 0.98,
+          endFreq: freq * 1.006,
+          startTime: now + 0.03,
+          duration: 0.85,
+          peakGain: 0.13 / (1 + idx * 0.28),
+          attack: 0.04,
+          filterType: 'lowpass',
+          filterStartFreq: 420,
+          filterEndFreq: 2100,
+          filterQ: 1.5,
+        });
+      });
+    }, 'storm_cast');
+  };
+
   const playVictory = (): void => {
     withAudio((audioCtx, bus, now) => {
       // Respect the 0.8s KO hit-stop/slow-mo impact beat before launching the Victory fanfare
@@ -3914,6 +3999,7 @@ export function createSoundEngine(options: SoundEngineOptions = {}): SoundEngine
     playBossJumpSlam,
     playDungeonGateOpen,
     playDungeonAdvance,
+    playStormCast,
     playVictory,
     playDefeat,
     playUiClick,

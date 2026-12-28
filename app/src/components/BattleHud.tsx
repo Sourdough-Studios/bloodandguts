@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  CloudLightning,
   Crown,
   Droplets,
   Eye,
@@ -43,6 +44,7 @@ export interface InterplayCallout {
 
 export interface BattleHudProps {
   onTriggerSpecial?: () => void;
+  onTriggerStorm?: () => void;
   onDrinkPotion?: (potionId: PotionId) => void;
   onExitBattle?: () => void;
   onPauseChange?: (paused: boolean) => void;
@@ -245,6 +247,7 @@ const EnemyCard: React.FC<{
 
 export const BattleHud: React.FC<BattleHudProps> = ({
   onTriggerSpecial,
+  onTriggerStorm,
   onDrinkPotion,
   onExitBattle,
   onPauseChange,
@@ -374,6 +377,7 @@ export const BattleHud: React.FC<BattleHudProps> = ({
   );
 
   const specialReady = player.specialCooldown <= 0.05 && player.alive;
+  const stormReady = Boolean(player.canUseStorm && player.stormCooldown <= 0.05 && player.alive);
   const dashReady = player.dashCooldown <= 0.05 && player.alive;
   const attackReady = player.attackCooldown <= 0.05 && player.alive;
   const viewLabel = viewMode.toUpperCase();
@@ -985,6 +989,46 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                   </div>
                 </button>
 
+                {/* Dedicated Ultimate Move: Storm Button (Shadow King & Golden Crown Armor) */}
+                {player.canUseStorm && (
+                  <button
+                    type="button"
+                    disabled={!stormReady}
+                    onClick={() => onTriggerStorm?.()}
+                    aria-label="Cast Ultimate Storm Move"
+                    className={`woodblock-panel font-stat flex min-h-[50px] min-w-[114px] items-center gap-2 px-2.5 py-2 text-left transition-colors ${FOCUS_RING} ${
+                      stormReady
+                        ? 'cursor-pointer border-[#67e8f9] bg-[#0b2736] text-[#e6fbff] shadow-[0_0_14px_rgba(103,232,249,0.45)] hover:border-[#f7de88]'
+                        : 'cursor-not-allowed border-[#67e8f9]/20 bg-[#121a20] text-[#7c949e]'
+                    }`}
+                  >
+                    <span
+                      className={`flex h-8 w-8 shrink-0 items-center justify-center border ${
+                        stormReady
+                          ? 'border-[#f7de88]/70 bg-[#123d52]'
+                          : 'border-[#67e8f9]/20 bg-[#182229]'
+                      }`}
+                    >
+                      <CloudLightning
+                        className={`h-4 w-4 ${stormReady ? 'text-[#67e8f9]' : 'text-[#5b717a]'}`}
+                        aria-hidden="true"
+                      />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="whitespace-nowrap text-[11px] font-extrabold uppercase tracking-wider">
+                        [Q] Storm
+                      </div>
+                      <div className="text-[10px] font-bold">
+                        {stormReady ? (
+                          <span className="text-[#f7de88]">READY</span>
+                        ) : (
+                          <span>{player.stormCooldown.toFixed(1)}s</span>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+                )}
+
                 {/* Reactive Counter Potion Bar */}
                 <div className="flex items-center gap-1 sm:gap-1.5" role="group" aria-label="Counter Potions">
                   {POTION_LIST.map((potion) => {
@@ -1060,6 +1104,12 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                 <span>Shift Dash</span>
                 <span>·</span>
                 <span>E Special</span>
+                {player.canUseStorm && (
+                  <>
+                    <span>·</span>
+                    <span className="text-[#67e8f9]">Q Storm</span>
+                  </>
+                )}
                 <span>·</span>
                 <span>1-3 Potions</span>
                 <span>·</span>

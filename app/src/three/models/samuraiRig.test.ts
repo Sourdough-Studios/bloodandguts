@@ -422,6 +422,13 @@ describe('combatVfx — Pooled 3D Combat & Special Ability VFX', () => {
     vfx.updateDungeonGate(true, true, 0, -19.5, 1.2);
     vfx.updateDungeonGate(false, false, 0, -19.5, 1.3);
 
+    // Ultimate Move "Storm": sky-to-ground jagged lightning pillars + cyan-gold vortex
+    vfx.spawnStormTempest(0, 0, 13.5, [
+      { x: 4, z: -3 },
+      { x: -5, z: 2 },
+    ]);
+    vfx.spawnStormTempest(2, -1, 13.5, []);
+
     expect(countPointLights(vfx.group)).toBe(0);
 
     // Advance 2 seconds in 60fps steps to exercise full lifecycle

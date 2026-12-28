@@ -11,6 +11,7 @@ import {
   WEAPONS,
   getMaxHitsForPosition,
   getWeaponDisplayName,
+  hasStormArmor,
 } from './catalog';
 import type {
   ActiveBossRing,
@@ -86,6 +87,8 @@ export const DUNGEON_GATE_X = 0;
 export const DUNGEON_GATE_Z = -19.5;
 export const DUNGEON_GATE_TRIGGER_RADIUS = 3.2;
 export const DUNGEON_HB_PER_FLOOR = 60;
+export const STORM_COOLDOWN_SECONDS = 14.0;
+export const STORM_RADIUS = 13.5;
 export const FFA_STORM_START_SECONDS = 45;
 export const FFA_STORM_SHRINK_DURATION = 35;
 export const FFA_STORM_MIN_RADIUS = 8.5;
@@ -420,6 +423,8 @@ function createFighter(params: {
     attackCooldown: 0,
     dashCooldown: 0,
     specialCooldown: params.isPlayer ? 0 : 4.2,
+    stormCooldown: 0,
+    canUseStorm: hasStormArmor(params.armorTier),
     armorLightningCooldown: 0,
     fireballCooldown: 0,
     hitFlashTimer: 0,
@@ -1134,6 +1139,7 @@ export function createMatch(options: CreateMatchOptions): MatchState {
       dash: 0,
       guard: 0,
       useSpecial: 0,
+      useStorm: 0,
       drinkPotion: null,
       drinkPotionTimer: 0,
     },
@@ -3874,6 +3880,93 @@ function stepFfaStorm(state: MatchState, dt: number, events: CombatEvent[]): voi
   }
 }
 
+export function triggerStorm(
+  caster: FighterState,
+  fighters: FighterState[],
+  events: CombatEvent[],
+  state: MatchState,
+): boolean {
+  if (!caster.alive || !hasStormArmor(caster.armorTier) || caster.stormCooldown > 0) {
+    return false;
+  }
+
+  caster.stormCooldown = STORM_COOLDOWN_SECONDS;
+  caster.canUseStorm = true;
+  setFighterAction(caster, 'casting_special', 0.42);
+  bumpFlow(caster, 2, events, state);
+  state.hitstopTimer = Math.max(state.hitstopTimer, 0.095);
+  state.hitstopActive = true;
+
+  const boltTargets: Array<{ x: number; z: number }> = [];
+  for (const target of fighters) {
+    if (!target.alive || target.id === caster.id || target.teamId === caster.teamId) continue;
+    const dx = target.x - caster.x;
+    const dz = target.z - caster.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > STORM_RADIUS) continue;
+    // Respect Dash i-frames
+    if (target.invulnTimer > 0) continue;
+
+    boltTargets.push({ x: target.x, z: target.z });
+
+    // Deal 3 hits bypassing Guard (respecting Dash i-frames checked above)
+    applyHitsToFighter(
+      target,
+      3,
+      caster.id,
+      caster.weaponId,
+      fighters,
+      events,
+      state,
+      caster.x,
+      caster.z,
+      false,
+      false,
+      true,
+    );
+
+    // 3.0u outward knockback + 0.65s staggered shock if still standing
+    if (target.alive) {
+      const nx = dist > 0.001 ? dx / dist : Math.sin(caster.facingAngle);
+      const nz = dist > 0.001 ? dz / dist : Math.cos(caster.facingAngle);
+      const pushed = clampToArena(
+        target.x + nx * 3.0,
+        target.z + nz * 3.0,
+        ARENA_RADIUS - 1.1,
+        state.pillars,
+      );
+      target.x = pushed.x;
+      target.z = pushed.z;
+      setFighterAction(target, 'staggered', 0.65);
+    }
+  }
+
+  // If no enemies were in range, still erupt 4 dramatic ring bolts around the caster
+  if (boltTargets.length === 0) {
+    for (let k = 0; k < 4; k += 1) {
+      const ang = caster.facingAngle + k * (Math.PI * 0.5);
+      const pt = clampToArena(
+        caster.x + Math.sin(ang) * 6.5,
+        caster.z + Math.cos(ang) * 6.5,
+        ARENA_RADIUS - 1.5,
+      );
+      boltTargets.push({ x: pt.x, z: pt.z });
+    }
+  }
+
+  events.push({
+    type: 'storm_cast',
+    casterId: caster.id,
+    casterName: caster.displayName,
+    x: caster.x,
+    z: caster.z,
+    radius: STORM_RADIUS,
+    boltTargets,
+  });
+
+  return true;
+}
+
 function checkMatchBounty(state: MatchState, events: CombatEvent[]): void {
   const bounty = state.bounty;
   if (!bounty || bounty.completed) return;
@@ -3987,6 +4080,7 @@ export function stepMatch(
   if (input.dash) buf.dash = INPUT_BUFFER_SECONDS;
   if (input.guard) buf.guard = INPUT_BUFFER_SECONDS;
   if (input.useSpecial) buf.useSpecial = INPUT_BUFFER_SECONDS;
+  if (input.useStorm) buf.useStorm = INPUT_BUFFER_SECONDS;
   if (input.drinkPotion) {
     buf.drinkPotion = input.drinkPotion;
     buf.drinkPotionTimer = INPUT_BUFFER_SECONDS;
@@ -4009,6 +4103,7 @@ export function stepMatch(
   buf.dash = Math.max(0, buf.dash - dt);
   buf.guard = Math.max(0, buf.guard - dt);
   buf.useSpecial = Math.max(0, buf.useSpecial - dt);
+  buf.useStorm = Math.max(0, buf.useStorm - dt);
   if (buf.drinkPotionTimer > 0) {
     buf.drinkPotionTimer = Math.max(0, buf.drinkPotionTimer - dt);
     if (buf.drinkPotionTimer <= 0) {
@@ -4021,6 +4116,7 @@ export function stepMatch(
     if (!f.alive) continue;
     f.attackCooldown = Math.max(0, f.attackCooldown - dt);
     f.dashCooldown = Math.max(0, f.dashCooldown - dt);
+    f.stormCooldown = Math.max(0, f.stormCooldown - dt);
     f.armorLightningCooldown = Math.max(0, f.armorLightningCooldown - dt);
     f.fireballCooldown = Math.max(0, f.fireballCooldown - dt);
     if (typeof f.bossRingCooldown === 'number') {
@@ -4295,12 +4391,16 @@ export function stepMatch(
       player.facingAngle = input.aimAngle;
     }
 
+    const wantsStorm = Boolean(input.useStorm) || buf.useStorm > 0;
     const wantsSpecial = Boolean(input.useSpecial) || buf.useSpecial > 0;
     const wantsHeavy = Boolean(input.heavyAttack) || buf.heavyAttack > 0;
     const wantsAttack = Boolean(input.attack) || buf.attack > 0;
 
     if (!playerLocked && !player.guardActive) {
-      if (wantsSpecial && (player.specialCooldown <= 0 || input.useSpecial)) {
+      if (wantsStorm && hasStormArmor(player.armorTier) && player.stormCooldown <= 0) {
+        buf.useStorm = 0;
+        triggerStorm(player, state.fighters, events, state);
+      } else if (wantsSpecial && (player.specialCooldown <= 0 || input.useSpecial)) {
         buf.useSpecial = 0;
         const explicitTarget =
           typeof input.aimX === 'number' && typeof input.aimZ === 'number'

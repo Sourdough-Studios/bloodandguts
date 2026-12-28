@@ -12,6 +12,7 @@ import {
 } from '../game/catalog';
 import {
   DASH_COOLDOWN,
+  STORM_COOLDOWN_SECONDS,
   advanceTournamentBracket,
   createMatch,
   createTournamentBracket,
@@ -98,6 +99,9 @@ export interface FighterHudSummary {
   attackMaxCooldown: number;
   specialCooldown: number;
   specialMaxCooldown: number;
+  stormCooldown: number;
+  stormMaxCooldown: number;
+  canUseStorm: boolean;
   dashCooldown: number;
   dashMaxCooldown: number;
   activeCounterPotion: PotionId | null;
@@ -335,6 +339,9 @@ export function buildMatchHudSnapshot(match: MatchState): MatchHudSnapshot {
       attackMaxCooldown: WEAPONS[f.weaponId].cooldown * weaponTierScale,
       specialCooldown: f.specialCooldown,
       specialMaxCooldown: SPECIAL_ABILITIES[f.specialAbility].cooldown * armorTierScale,
+      stormCooldown: f.stormCooldown,
+      stormMaxCooldown: STORM_COOLDOWN_SECONDS,
+      canUseStorm: f.canUseStorm,
       dashCooldown: f.dashCooldown,
       dashMaxCooldown: DASH_COOLDOWN,
       activeCounterPotion: f.activeCounterPotion,
@@ -1195,6 +1202,15 @@ export const useGameStore = create<GameState>((set, get) => ({
           subtext: 'PHASE II · RAGE UNLEASHED!',
           accentHex: '#dc2626',
           expiresAt: now + 2200,
+        });
+      } else if (ev.type === 'storm_cast') {
+        newBanners.push({
+          id: ++bannerSeq,
+          kind: 'start',
+          text: 'STORM!',
+          subtext: `${ev.casterName} unleashed the Tempest!`,
+          accentHex: '#38bdf8',
+          expiresAt: now + 2100,
         });
       } else if (ev.type === 'dungeon_gate_open') {
         newBanners.push({

@@ -45,6 +45,7 @@ import { createWeatherSystem, LIGHTING_PRESETS, type WeatherMood } from './weath
 
 export interface HudActionQueue {
   specialQueued: boolean;
+  stormQueued?: boolean;
   potionQueued: PotionId | null;
 }
 
@@ -634,6 +635,7 @@ export function SceneViewport({
     let queuedHeavy = false;
     let queuedDash = false;
     let queuedSpecial = false;
+    let queuedStorm = false;
     let queuedPotion: PotionId | null = null;
     let calloutSeq = 1;
 
@@ -706,8 +708,10 @@ export function SceneViewport({
         queuedHeavy = true;
       } else if ((code === 'ShiftLeft' || code === 'ShiftRight') && !e.repeat) {
         queuedDash = true;
-      } else if ((code === 'KeyE' || code === 'KeyQ' || key === 'e' || key === 'E') && !e.repeat) {
+      } else if ((code === 'KeyE' || key === 'e' || key === 'E') && !e.repeat) {
         queuedSpecial = true;
+      } else if ((code === 'KeyQ' || key === 'q' || key === 'Q') && !e.repeat) {
+        queuedStorm = true;
       } else if ((code === 'Digit1' || key === '1') && !e.repeat) {
         queuedPotion = 'flame_resistance_potion';
       } else if ((code === 'Digit2' || key === '2') && !e.repeat) {
@@ -1510,6 +1514,17 @@ export function SceneViewport({
               1.05,
             );
           }
+        } else if (ev.type === 'storm_cast') {
+          soundEngine.playStormCast();
+          hapticsEngine.stormCast();
+          vfx.spawnStormTempest(ev.x, ev.z, ev.radius, ev.boltTargets);
+          weather.triggerLightningFlash(0x7dd3fc);
+          arena.addBlastImpulse(ev.x, ev.z, ev.radius, 2.5);
+          triggerImpactFlash('rgba(56, 189, 248, 0.58)', 0.95);
+          cameraPunch = 1.0;
+          postImpactFlash = Math.max(postImpactFlash, 1.0);
+          shakeTrauma = Math.min(1, shakeTrauma + 0.85);
+          spawnPopup(ev.x, 2.5, ev.z, 'STORM!', '#7dd3fc', '#facc15', 1.42, 1.1);
         } else if (ev.type === 'potion_drink') {
           soundEngine.playPotionDrink();
           vfxOriginA.x = ev.x;
@@ -1977,6 +1992,7 @@ export function SceneViewport({
           playerInput.attack = !playerInput.heavyAttack && queuedAttack;
           playerInput.dash = queuedDash || touch.dashQueued;
           playerInput.useSpecial = queuedSpecial || touch.specialQueued || hudQ.specialQueued;
+          playerInput.useStorm = queuedStorm || Boolean(hudQ.stormQueued);
           playerInput.drinkPotion = queuedPotion ?? touch.potionQueued ?? hudQ.potionQueued;
 
           // Clear one-shot input latches
@@ -1984,6 +2000,7 @@ export function SceneViewport({
           queuedHeavy = false;
           queuedDash = false;
           queuedSpecial = false;
+          queuedStorm = false;
           queuedPotion = null;
           touch.attackQueued = false;
           touch.heavyQueued = false;
@@ -1991,6 +2008,7 @@ export function SceneViewport({
           touch.specialQueued = false;
           touch.potionQueued = null;
           hudQ.specialQueued = false;
+          hudQ.stormQueued = false;
           hudQ.potionQueued = null;
 
           // Step combat simulation

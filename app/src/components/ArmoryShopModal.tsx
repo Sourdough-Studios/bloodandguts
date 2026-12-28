@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Check,
+  CloudLightning,
   Coins,
   Crown,
   Droplets,
@@ -24,6 +25,7 @@ import {
   TIER_LIST,
   WEAPONS,
   WEAPON_LIST,
+  hasStormArmor,
 } from '../game/catalog';
 import type { PotionId, SpecialAbilityId, TierId, WeaponId } from '../game/types';
 import { useGameStore } from '../store/gameStore';
@@ -451,22 +453,35 @@ export const ArmoryShopModal: React.FC<ArmoryShopModalProps> = ({ onClose }) => 
                           {Math.round(tier.cooldownScale * 100)}%
                         </p>
 
-                        {tier.armorLightning && (
-                          <div
-                            title={`${tier.armorLightning.label} (Heavy, 3rd Hit, or Parry Riposte)`}
-                            className="font-stat mt-1.5 inline-flex max-w-full items-center gap-1 whitespace-nowrap border px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.04em]"
-                            style={{
-                              borderColor: `${tier.armorLightning.boltHex}88`,
-                              backgroundColor: `${tier.armorLightning.boltHex}1a`,
-                              color: tier.armorLightning.boltHex,
-                            }}
-                          >
-                            <Zap className="h-3 w-3 shrink-0" aria-hidden="true" />
-                            <span>
-                              {tier.armorLightning.piercing
-                                ? 'Piercing Lightning'
-                                : 'Shoots Lightning'}
-                            </span>
+                        {(tier.armorLightning || hasStormArmor(tier.id)) && (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                            {tier.armorLightning && (
+                              <div
+                                title={`${tier.armorLightning.label} (Heavy, 3rd Hit, or Parry Riposte)`}
+                                className="font-stat inline-flex max-w-full items-center gap-1 whitespace-nowrap border px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.04em]"
+                                style={{
+                                  borderColor: `${tier.armorLightning.boltHex}88`,
+                                  backgroundColor: `${tier.armorLightning.boltHex}1a`,
+                                  color: tier.armorLightning.boltHex,
+                                }}
+                              >
+                                <Zap className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                <span>
+                                  {tier.armorLightning.piercing
+                                    ? 'Piercing Lightning'
+                                    : 'Shoots Lightning'}
+                                </span>
+                              </div>
+                            )}
+                            {hasStormArmor(tier.id) && (
+                              <div
+                                title="Unlocks Ultimate Move: Storm ([Q] / Storm button — 3-hit tempest AOE)"
+                                className="font-stat inline-flex max-w-full items-center gap-1 whitespace-nowrap border border-[#67e8f9]/75 bg-[#0b2a3d] px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.04em] text-[#a5f3fc]"
+                              >
+                                <CloudLightning className="h-3 w-3 shrink-0 text-[#67e8f9]" aria-hidden="true" />
+                                <span>Storm Move</span>
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>

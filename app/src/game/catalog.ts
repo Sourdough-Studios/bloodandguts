@@ -803,6 +803,10 @@ export function isWeaponShopBuyable(weaponId: WeaponId): boolean {
   return Boolean(weapon.mustBuy) && !weapon.winOnly && !weapon.creatorOnly;
 }
 
+export function hasStormArmor(tierId: TierId): boolean {
+  return TIERS[tierId].rank >= TIERS.shadow_king.rank;
+}
+
 export function calculateWinStreakBonus(winStreak: number, infiniteHydrobucks = false): number {
   if (infiniteHydrobucks || winStreak < 2) return 0;
   return Math.min(150, 25 * (winStreak - 1));

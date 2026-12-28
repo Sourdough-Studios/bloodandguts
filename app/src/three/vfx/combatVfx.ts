@@ -90,6 +90,13 @@ export interface CombatVfxManager {
   spawnBossJumpSlam: (x: number, z: number, radius?: number) => void;
   /** Dungeon Crawl: Stone North Archway / Portal Gate (dim crimson when locked, emerald-gold beacon when open) */
   updateDungeonGate: (active: boolean, open: boolean, x: number, z: number, elapsed: number) => void;
+  /** Ultimate Move "Storm": vertical sky-to-ground jagged lightning pillars + swirling cyan-gold storm vortex + 36 sparks */
+  spawnStormTempest: (
+    x: number,
+    z: number,
+    radius: number,
+    boltTargets: ReadonlyArray<{ x: number; z: number }>
+  ) => void;
   spawnDashAfterimage: (origin: Vec3Like, yaw: number, colorHex?: number) => void;
   /** Phase 1 & Interplay VFX */
   spawnPerfectParry: (origin: Vec3Like) => void;
@@ -1846,6 +1853,172 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     gateBeam
   );
   group.add(dungeonGateGroup);
+
+  // --- POOL 16: ULTIMATE "STORM" VERTICAL SKY-TO-GROUND JAGGED LIGHTNING PILLARS (6 pooled slots, 0 PointLights) ---
+  const skyBoltCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.0, 14.0, 0.0),
+    new THREE.Vector3(-0.65, 11.4, 0.42),
+    new THREE.Vector3(0.72, 8.8, -0.38),
+    new THREE.Vector3(-0.52, 6.2, 0.46),
+    new THREE.Vector3(0.58, 3.6, -0.32),
+    new THREE.Vector3(-0.34, 1.4, 0.22),
+    new THREE.Vector3(0.0, 0.0, 0.0),
+  ]);
+  const skyBoltOuterGeo = trackGeo(new THREE.TubeGeometry(skyBoltCurve, 22, 0.24, 6, false));
+  const skyBoltCoreGeo = trackGeo(new THREE.TubeGeometry(skyBoltCurve, 22, 0.1, 5, false));
+
+  const stormPillarPool: Array<{
+    active: boolean;
+    age: number;
+    duration: number;
+    root: THREE.Group;
+    outer: THREE.Mesh;
+    outerMat: THREE.MeshBasicMaterial;
+    core: THREE.Mesh;
+    coreMat: THREE.MeshBasicMaterial;
+    ring: THREE.Mesh;
+    ringMat: THREE.MeshBasicMaterial;
+  }> = [];
+  for (let i = 0; i < 6; i++) {
+    const root = new THREE.Group();
+    root.name = `storm_sky_bolt_${i}`;
+    root.visible = false;
+
+    const outerMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    const outer = new THREE.Mesh(skyBoltOuterGeo, outerMat);
+    root.add(outer);
+
+    const coreMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.98,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    const core = new THREE.Mesh(skyBoltCoreGeo, coreMat);
+    root.add(core);
+
+    const ringMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xffd700,
+        transparent: true,
+        opacity: 0.94,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.08;
+    root.add(ring);
+
+    group.add(root);
+    stormPillarPool.push({
+      active: false,
+      age: 0,
+      duration: 0.48,
+      root,
+      outer,
+      outerMat,
+      core,
+      coreMat,
+      ring,
+      ringMat,
+    });
+  }
+
+  function spawnSkyLightningPillar(tx: number, tz: number, isGold = false): void {
+    const slot = stormPillarPool.find((s) => !s.active) ?? stormPillarPool[0];
+    slot.active = true;
+    slot.age = 0;
+    slot.duration = 0.48;
+    slot.root.visible = true;
+    slot.root.position.set(tx, 0, tz);
+    slot.root.rotation.y = nextRand() * Math.PI * 2;
+    slot.outerMat.color.setHex(isGold ? 0xffd700 : 0x38bdf8);
+    slot.outerMat.opacity = 0.94;
+    slot.coreMat.opacity = 1.0;
+    slot.ringMat.color.setHex(isGold ? 0xfff4a8 : 0x67e8f9);
+    slot.ringMat.opacity = 0.96;
+    slot.ring.scale.setScalar(0.5);
+  }
+
+  function spawnStormTempest(
+    x: number,
+    z: number,
+    radius: number,
+    boltTargets: ReadonlyArray<{ x: number; z: number }>
+  ): void {
+    const r = Math.max(4, radius);
+    const origin: Vec3Like = { x, y: 0, z };
+
+    // Expanding swirling cyan-gold storm vortex rings at caster
+    spawnAnimeCrossFlash({ x, y: 1.5, z }, 0x67e8f9, 2.45);
+    spawnBurstRing(origin, 0.2, 0x38bdf8, 0xffffff, 0.7, r * 1.12, 0.62);
+    spawnBurstRing(origin, 0.55, 0xffd700, 0x67e8f9, 0.45, r * 0.8, 0.48);
+
+    // Strike each target (or 4 surrounding ring points if empty) with vertical sky-to-ground jagged lightning pillars
+    const count = boltTargets.length > 0 ? Math.min(6, boltTargets.length) : 4;
+    for (let i = 0; i < count; i++) {
+      const tx = boltTargets.length > 0 ? boltTargets[i].x : x + Math.cos((i / 4) * Math.PI * 2) * (r * 0.48);
+      const tz = boltTargets.length > 0 ? boltTargets[i].z : z + Math.sin((i / 4) * Math.PI * 2) * (r * 0.48);
+      spawnSkyLightningPillar(tx, tz, i % 2 === 1);
+      spawnGroundDecal({ x: tx, z: tz }, 'scorch', 1.75);
+      spawnAnimeCrossFlash({ x: tx, y: 1.25, z: tz }, i % 2 === 1 ? 0xffd700 : 0x38bdf8, 1.9);
+    }
+
+    // 36 swirling electric tempest sparks across the storm radius
+    for (let i = 0; i < 36; i++) {
+      const a = (i / 36) * Math.PI * 2 + (nextRand() - 0.5) * 0.2;
+      const dist = 0.6 + nextRand() * (r * 0.65);
+      const swirlSpd = 6.2 + nextRand() * 5.2;
+      const outSpd = 3.2 + nextRand() * 4.5;
+      const col = i % 3 === 0 ? 0xffffff : i % 3 === 1 ? 0x38bdf8 : 0xffd700;
+      emitAdditive(
+        x + Math.cos(a) * dist,
+        0.3 + nextRand() * 2.4,
+        z + Math.sin(a) * dist,
+        -Math.sin(a) * swirlSpd + Math.cos(a) * outSpd,
+        2.8 + nextRand() * 5.4,
+        Math.cos(a) * swirlSpd + Math.sin(a) * outSpd,
+        0.36 + nextRand() * 0.28,
+        0.92 + nextRand() * 0.58,
+        -6,
+        0.94,
+        col
+      );
+    }
+
+    // 12 dark thundercloud swirl puffs for painterly daylight contrast
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const dist = 1.2 + nextRand() * (r * 0.45);
+      emitAlpha(
+        x + Math.cos(a) * dist,
+        0.4 + nextRand() * 1.4,
+        z + Math.sin(a) * dist,
+        -Math.sin(a) * 3.6 + Math.cos(a) * 1.8,
+        1.6 + nextRand() * 2.2,
+        Math.cos(a) * 3.6 + Math.sin(a) * 1.8,
+        0.55 + nextRand() * 0.25,
+        0.95 + nextRand() * 0.55,
+        -1.2,
+        0.94,
+        0x1c2433
+      );
+    }
+  }
 
   let lastGateElapsed = 0;
 
@@ -3950,6 +4123,24 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
       s.ringMat.opacity = (1 - p) * 0.96;
       s.flashMat.opacity = Math.max(0, 1 - p * 2.1);
     }
+
+    // Ultimate "Storm" Vertical Sky-to-Ground Lightning Pillars
+    for (let i = 0; i < stormPillarPool.length; i++) {
+      const s = stormPillarPool[i];
+      if (!s.active) continue;
+      s.age += safeDt;
+      const p = s.age / s.duration;
+      if (p >= 1) { s.active = false; s.root.visible = false; continue; }
+      const flicker = 0.78 + Math.sin(s.age * 95 + i * 2.1) * 0.32;
+      const widthScale = (1.25 - p * 0.75) * flicker;
+      s.outer.scale.set(widthScale, 1, widthScale);
+      s.core.scale.set(widthScale * 0.85, 1, widthScale * 0.85);
+      const fade = 1 - p;
+      s.outerMat.opacity = fade * 0.94;
+      s.coreMat.opacity = Math.max(0, 1 - p * 1.25);
+      s.ring.scale.setScalar(0.5 + (1 - fade * fade) * 3.8);
+      s.ringMat.opacity = fade * 0.94;
+    }
   }
 
   function clear(): void {
@@ -3981,6 +4172,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     for (const s of burstPool) { s.active = false; s.root.visible = false; }
     for (const h of hazardPool) { h.root.visible = false; }
     for (const b of bossRingPool) { b.root.visible = false; }
+    for (const sp of stormPillarPool) { sp.active = false; sp.root.visible = false; }
     stormRingGroup.visible = false;
     dungeonGateGroup.visible = false;
     spiritOrbGroup.visible = false;
@@ -4026,6 +4218,7 @@ export function createCombatVfx(scene: THREE.Scene): CombatVfxManager {
     spawnBossJumpLaunch,
     spawnBossJumpSlam,
     updateDungeonGate,
+    spawnStormTempest,
     spawnDashAfterimage,
     spawnPerfectParry,
     spawnGuardBlock,
